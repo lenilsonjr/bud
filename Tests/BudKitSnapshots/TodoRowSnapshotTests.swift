@@ -49,5 +49,38 @@ final class TodoRowSnapshotTests: XCTestCase {
             }
         }
     }
+    /// The card's pickers drawn open, each on the raised panel a popover gives it, since a
+    /// picture cannot draw a popover.
+    func testRendersTheCardsPickers() throws {
+        let folder = try pictureFolder()
+        let store = stillStore()
+        let now = store.now
+        let calendar = Calendar.current
+        let afternoon = calendar.date(bySettingHour: 14, minute: 0, second: 0, of: now)!
+        let areas = SidebarItem.areas(in: store.tree)
+        let counts = store.tree.tagCounts()
+        let pickers: [(String, AnyView)] = [
+            ("when", AnyView(TodoWhenPicker(when: now, length: nil, now: now) { _ in })),
+            ("when-time", AnyView(TodoWhenPicker(when: afternoon, length: 60, now: now, timing: true) { _ in })),
+            ("deadline", AnyView(TodoDeadlinePicker(due: calendar.date(byAdding: .day, value: 5, to: now), now: now) { _ in })),
+            ("tags", AnyView(TodoTagsPicker(carried: Array(counts.prefix(2).map(\.tag)), counts: counts) { _ in })),
+            ("tags-typed", AnyView(TodoTagsPicker(carried: [], counts: counts, query: "ad") { _ in })),
+            ("area", AnyView(TodoAreaPicker(areas: areas, current: areas.first?.id) { _ in })),
+            ("link", AnyView(TodoLinkPicker(link: URL(string: "https://www.example.org/drafts/7")) { _ in })),
+        ]
+        for (name, picker) in pickers {
+            for scheme in [ColorScheme.light, .dark] {
+                let view = picker
+                    .background(Theme.raised, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Theme.line, lineWidth: 1))
+                    .padding(24)
+                    .background(Theme.canvas)
+                let data = try png(stillImage(view, scheme: scheme, scale: 2))
+                let file = folder.appendingPathComponent("todo-picker-\(name)-\(scheme == .dark ? "dark" : "light").png")
+                try data.write(to: file)
+                XCTAssertGreaterThan(data.count, 3_000, "\(file.lastPathComponent) looks empty")
+            }
+        }
+    }
 }
 #endif

@@ -105,6 +105,65 @@ final class TodoCardTests: XCTestCase {
         let bareRow = TodoRowParts(review, in: lookup, mixesAreas: false, now: now, calendar: utc)
         XCTAssertEqual(TodoCardPart.parts(for: review, row: bareRow, now: now, calendar: utc).map(\.value), [nil, nil, nil, "Q4 roadmap", nil, nil])
     }
+
+    func testWhatEachWhenChoiceWrites() {
+        let afternoon = utc.date(from: DateComponents(year: 2026, month: 12, day: 3, hour: 14, minute: 30))!
+        let midnight = { (day: Int) in self.utc.date(from: DateComponents(year: 2026, month: day < 30 ? 12 : 11, day: day))! }
+        XCTAssertEqual(TodoWhen.today.write(now: now, calendar: utc), .init(when: midnight(30), length: nil))
+        XCTAssertEqual(TodoWhen.tomorrow.write(now: now, calendar: utc), .init(when: midnight(1), length: nil))
+        XCTAssertEqual(TodoWhen.day(afternoon).write(now: now, calendar: utc), .init(when: midnight(3), length: nil), "a day drops the time")
+        XCTAssertEqual(TodoWhen.time(afternoon, minutes: 90).write(now: now, calendar: utc), .init(when: afternoon, length: 90))
+        XCTAssertEqual(TodoWhen.time(afternoon, minutes: 0).write(now: now, calendar: utc), .init(when: afternoon, length: nil))
+        XCTAssertEqual(TodoWhen.none.write(now: now, calendar: utc), .init(when: nil, length: nil))
+    }
+
+    func testTheTimeDraftStepsAQuarterAndPicksADay() {
+        var fresh = TodoTimeDraft(when: nil, length: nil, now: now, calendar: utc)
+        XCTAssertEqual(fresh.text, "10:00, 1h", "the next whole hour, for an hour")
+        fresh.moveStart(by: 2)
+        fresh.moveLength(by: -4)
+        XCTAssertEqual(fresh.text, "10:30")
+        fresh.moveLength(by: -1)
+        XCTAssertEqual(fresh.length, 0, "a length stops at none")
+        let timed = utc.date(from: DateComponents(year: 2026, month: 11, day: 30, hour: 14))!
+        var own = TodoTimeDraft(when: timed, length: 45, now: now, calendar: utc)
+        XCTAssertEqual(own.text, "14:00, 45m")
+        own.moveLength(by: 1)
+        let friday = utc.date(from: DateComponents(year: 2026, month: 12, day: 4, hour: 8))!
+        XCTAssertEqual(own.choice(on: friday, calendar: utc), .time(utc.date(from: DateComponents(year: 2026, month: 12, day: 4, hour: 14))!, minutes: 60))
+        XCTAssertEqual(TodoTimeDraft(start: 24 * 60, length: 0).text, "23:45")
+    }
+
+    func testTheTagPickerTicksFiltersAndCreates() {
+        let counts = [TagCount(tag: "deep-work", buds: 22), TagCount(tag: "admin", buds: 14), TagCount(tag: "writing", buds: 9), TagCount(tag: "errand", buds: 6)]
+        let all = TodoTagLine.lines(for: "", in: counts, carried: ["writing", "admin"])
+        XCTAssertEqual(all, [
+            .tag(TagCount(tag: "admin", buds: 14), carried: true), .tag(TagCount(tag: "writing", buds: 9), carried: true),
+            .tag(TagCount(tag: "deep-work", buds: 22), carried: false), .tag(TagCount(tag: "errand", buds: 6), carried: false),
+        ], "the ones it carries first, then the rest by count")
+        XCTAssertEqual(TodoTagLine.lines(for: "ad", in: counts, carried: ["writing"]), [.tag(TagCount(tag: "admin", buds: 14), carried: false), .create("ad")])
+        XCTAssertEqual(TodoTagLine.lines(for: "#Admin", in: counts, carried: []), [.tag(TagCount(tag: "admin", buds: 14), carried: false)], "no create for a tag in use")
+        XCTAssertEqual(TodoTagLine.lines(for: "r", in: counts, carried: []).count, 4, "r: deep-work, writing, errand, and a new r")
+        XCTAssertEqual(TodoTagLine.lines(for: "two words", in: counts, carried: []), [], "not a tag")
+    }
+
+    func testTheLinkIsTheBodysFirstAddress() {
+        XCTAssertEqual(TodoLink.url(from: " example.org/plan "), URL(string: "https://example.org/plan"))
+        XCTAssertEqual(TodoLink.url(from: "http://example.org"), URL(string: "http://example.org"))
+        XCTAssertNil(TodoLink.url(from: "not a link"))
+        XCTAssertNil(TodoLink.url(from: ""))
+        let url = URL(string: "https://example.net/issue/7")!
+        XCTAssertEqual(TodoLink.body("", setting: url), "https://example.net/issue/7")
+        XCTAssertEqual(TodoLink.body("Check the drafts.", setting: url), "Check the drafts.\nhttps://example.net/issue/7")
+        XCTAssertEqual(TodoLink.body("See https://example.org/plan, then write.", setting: url), "See https://example.net/issue/7, then write.")
+        XCTAssertEqual(TodoLink.body("See https://example.org/plan, then write.", setting: nil), "See , then write.")
+        XCTAssertEqual(TodoLink.body("Check the drafts.\nhttps://example.org/plan", setting: nil), "Check the drafts.")
+        XCTAssertEqual(TodoLink.body("https://example.org/plan\nCheck the drafts.", setting: nil), "Check the drafts.")
+        XCTAssertEqual(TodoLink.body("No link here.", setting: nil), "No link here.")
+        var tree = tree()
+        tree.setBody(review.id, TodoLink.body("", setting: url))
+        XCTAssertEqual(TodoRowParts(tree.bud(review.id)!, in: TodoLookup(tree), mixesAreas: false, now: now).host, "example.net", "the row shows the link set")
+    }
 }
 
 #if canImport(SwiftUI)
@@ -124,6 +183,39 @@ final class TodoCardStoreTests: XCTestCase {
         store.toggle(line.bud.id)
         XCTAssertEqual(store.tree.bud(target.id)?.state, .done)
         XCTAssertEqual(store.tree.bud(holder.id)?.state, .open)
+    }
+    func testTheCardsPickersWriteTheTodosFile() async throws {
+        let vault = MemoryVault(tree: Tree.seed())
+        let store = BudStore(vault: vault)
+        await store.reload()
+        let todo = try XCTUnwrap(store.tree.walk(under: rootID).first { $0.text == "Pick a name" })
+        let roadmap = try XCTUnwrap(SidebarItem.areas(in: store.tree).first { $0.name == "Q4 roadmap" })
+        let calendar = Calendar.current
+        let at = calendar.date(bySettingHour: 14, minute: 0, second: 0, of: store.now)!
+        store.setWhen(todo.id, choosing: .time(at, minutes: 60))
+        let deadline = calendar.startOfDay(for: calendar.date(byAdding: .day, value: 5, to: store.now)!)
+        store.setDue(todo.id, deadline)
+        store.toggleTag(todo.id, "admin")
+        store.toggleTag(todo.id, "writing")
+        store.toggleTag(todo.id, "writing")
+        store.setLink(todo.id, URL(string: "https://example.org/names"))
+        XCTAssertTrue(store.move(todo.id, under: roadmap.id))
+        await store.settle()
+        let record = try XCTUnwrap(try await vault.snapshot().first { $0.path == todo.id.uuidString })
+        XCTAssertEqual(record.when, at)
+        XCTAssertEqual(record.length, 60)
+        XCTAssertEqual(record.due, deadline)
+        XCTAssertEqual(record.tags, ["admin"])
+        XCTAssertEqual(TodoText.firstURL(in: record.body), URL(string: "https://example.org/names"))
+        XCTAssertEqual(record.parent, roadmap.id.uuidString)
+
+        store.setWhen(todo.id, choosing: .none)
+        store.setLink(todo.id, nil)
+        await store.settle()
+        let cleared = try XCTUnwrap(try await vault.snapshot().first { $0.path == todo.id.uuidString })
+        XCTAssertNil(cleared.when)
+        XCTAssertNil(cleared.length)
+        XCTAssertNil(TodoText.firstURL(in: cleared.body))
     }
 }
 #endif
