@@ -3,7 +3,6 @@ import XCTest
 
 /// What a capture makes on today's page: a journal line, or a to-do when asked or typed as one.
 final class CaptureTests: XCTestCase {
-    @MainActor
     func testPlainTextIsAJournalLineAndABoxOrTheToggleAToDo() {
         XCTAssertEqual(CaptureRelay.Line(text: " Slept well. ").today.text, "Slept well.")
         XCTAssertFalse(CaptureRelay.Line(text: "Slept well.").today.todo)

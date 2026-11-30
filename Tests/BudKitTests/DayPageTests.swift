@@ -103,7 +103,8 @@ final class DayPageStoreVaultTests: XCTestCase {
     }
 
     private func record(_ vault: MemoryVault, titled title: String) async throws -> BudRecord {
-        try XCTUnwrap(try await vault.snapshot().first { $0.title == title })
+        let records = try await vault.snapshot()
+        return try XCTUnwrap(records.first { $0.title == title })
     }
 
     func testAToDoTypedOnThePageLandsInTheInboxWithWhenToday() async throws {
@@ -164,7 +165,8 @@ final class DayPageStoreVaultTests: XCTestCase {
         await store.settle()
         let lines = try await vault.journal(store.now)
         XCTAssertEqual(lines, [])
-        XCTAssertEqual(try await record(vault, titled: "Ask the printer about recycled paper").state, .open)
+        let saved = try await record(vault, titled: "Ask the printer about recycled paper")
+        XCTAssertEqual(saved.state, .open)
     }
 
     func testPullFromIsRemembered() async throws {
