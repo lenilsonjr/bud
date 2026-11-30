@@ -18,8 +18,13 @@ extension Tree {
     /// The to-dos `id` links to from the list lines of its body, in order, each once. A link to
     /// a note, to itself, or to no bud is left out.
     public func linkedTodos(of id: UUID) -> [Bud] {
+        linkedTodos(of: id, index: TitleIndex(self))
+    }
+
+    /// The same, with the titles read once by the caller, for a list that asks for many.
+    func linkedTodos(of id: UUID, index: TitleIndex) -> [Bud] {
         guard let holder = bud(id) else { return [] }
-        let found = linkedLines(in: holder.body, of: id, index: TitleIndex(self))
+        let found = linkedLines(in: holder.body, of: id, index: index)
         return Self.once(found).compactMap { bud($0) }
     }
 
@@ -120,13 +125,47 @@ extension Tree {
         }
         setBody(id, lines.compactMap { $0 }.joined(separator: "\n"))
     }
-    /// The to-dos among the children of `id` and the to-dos it links to, done out of all, each
-    /// counted once. Nothing here changes the bud's own state.
-    public func progress(of id: UUID) -> ProgressRecord {
-        var todos = children(of: id).filter { $0.state != nil }
-        for bud in linkedTodos(of: id) where !todos.contains(where: { $0.id == bud.id }) {
+    /// The to-dos inside `id`, one level down: its children that are to-dos, then the to-dos it
+    /// links to, each once.
+    public func todosInside(_ id: UUID) -> [Bud] {
+        todosInside(id, index: TitleIndex(self))
+    }
+
+    func todosInside(_ id: UUID, index: TitleIndex) -> [Bud] {
+        var todos = children(of: id).filter(\.isTodo)
+        for bud in linkedTodos(of: id, index: index) where !todos.contains(where: { $0.id == bud.id }) {
             todos.append(bud)
         }
-        return ProgressRecord(done: todos.filter { $0.state == .done }.count, total: todos.count)
+        return todos
+    }
+
+    /// The to-dos inside `id`, done out of all, each counted once. Nothing here changes the bud's
+    /// own state.
+    public func progress(of id: UUID) -> ProgressRecord {
+        progress(of: id, index: TitleIndex(self))
+    }
+
+    func progress(of id: UUID, index: TitleIndex) -> ProgressRecord {
+        let todos = todosInside(id, index: index)
+        return ProgressRecord(done: todos.filter(\.isDone).count, total: todos.count)
+    }
+
+    /// The note of `id`: its body without the list lines that hold only links to the to-dos it
+    /// counts inside, which a card shows as rows. Every other line stays. Nil when nothing is left.
+    func note(of id: UUID, index: TitleIndex) -> String? {
+        guard let holder = bud(id) else { return nil }
+        let found = linkedLines(in: holder.body, of: id, index: index)
+        var lines: [String?] = holder.body.unicodeScalars
+            .split(separator: "\n", omittingEmptySubsequences: false).map { String(String.UnicodeScalarView($0)) }
+        for (line, links) in Dictionary(grouping: found, by: \.line) {
+            guard let text = lines[line] else { continue }
+            var chars = Array(text)
+            for link in links.sorted(by: { $0.range.lowerBound > $1.range.lowerBound }) {
+                chars.removeSubrange(link.range)
+            }
+            if Self.bareItem(String(chars)) { lines[line] = nil }
+        }
+        let note = lines.compactMap { $0 }.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        return note.isEmpty ? nil : note
     }
 }

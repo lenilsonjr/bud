@@ -33,9 +33,10 @@ final class TodoRowSnapshotTests: XCTestCase {
         if let first = store.tree.todosInside(holder.id).first { store.toggle(first.id) }
 
         let ids = [holder.id, timed.id, noted.id, dueToday.id, late.id, linked.id]
-        for (name, open) in [("rows", Optional<UUID>.none), ("open", Optional(noted.id))] {
-            let focus = TodoFocus(open: open)
-            focus.toggleFold(holder.id)
+        for name in ["rows", "open"] {
+            let focus = TodoFocus()
+            focus.toggleFold(TodoLine.id(holder.id, under: nil))
+            if name == "open" { focus.toggleOpen(TodoLine(bud: try XCTUnwrap(store.tree.bud(noted.id)), depth: 0, under: nil, unfolded: false)) }
             for scheme in [ColorScheme.light, .dark] {
                 let view = TodoList(store: store, focus: focus, ids: ids, mixesAreas: true)
                     .padding(24)

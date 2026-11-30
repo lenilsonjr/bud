@@ -18,6 +18,7 @@ final class TodoCardTests: XCTestCase {
     private var utc: Calendar {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!
+        calendar.locale = Locale(identifier: "en_US_POSIX")
         return calendar
     }
 
@@ -25,50 +26,69 @@ final class TodoCardTests: XCTestCase {
 
     func testTheRowDrawsOnlyWhatIsSet() {
         let tree = tree()
-        let plain = TodoRowParts(review, in: tree, mixesAreas: false, now: now, calendar: utc)
+        let plain = TodoRowParts(review, in: TodoLookup(tree), mixesAreas: false, now: now, calendar: utc)
         XCTAssertFalse(plain.hasNote)
         XCTAssertNil(plain.count)
         XCTAssertNil(plain.host)
         XCTAssertEqual(plain.tags, [])
-        XCTAssertNil(plain.area, "a list of one area draws no area")
+        XCTAssertNil(plain.shownArea, "a list of one area draws no area")
+        XCTAssertEqual(plain.area?.name, "Q4 roadmap", "but the card still has it")
         XCTAssertNil(plain.time)
         XCTAssertNil(plain.deadline)
 
-        let full = TodoRowParts(friday, in: tree, mixesAreas: true, now: now, calendar: utc)
+        let full = TodoRowParts(friday, in: TodoLookup(tree), mixesAreas: true, now: now, calendar: utc)
         XCTAssertTrue(full.hasNote)
         XCTAssertEqual(full.count, "0/1", "a linked to-do counts inside")
         XCTAssertEqual(full.host, "example.org")
 
-        let mixed = TodoRowParts(issue, in: tree, mixesAreas: true, now: now, calendar: utc)
+        let mixed = TodoRowParts(issue, in: TodoLookup(tree), mixesAreas: true, now: now, calendar: utc)
         XCTAssertEqual(mixed.count, "1/2")
-        XCTAssertEqual(mixed.area?.emoji, "🚀")
+        XCTAssertEqual(mixed.shownArea?.emoji, "🚀")
         XCTAssertEqual(mixed.area?.name, "Launch the newsletter")
         XCTAssertEqual(mixed.tags, ["writing"])
     }
 
     func testTheCountUnfoldsOneLevelOnly() {
-        let tree = tree()
-        XCTAssertEqual(TodoLine.lines([issue.id, friday.id], in: tree, unfolded: []).map(\.bud.id), [issue.id, friday.id])
-        let lines = TodoLine.lines([issue.id, friday.id], in: tree, unfolded: [issue.id, sender.id, friday.id])
+        let lookup = TodoLookup(tree())
+        let top = { (id: UUID) in TodoLine.id(id, under: nil) }
+        XCTAssertEqual(TodoLine.lines([issue.id, friday.id], in: lookup, unfolded: []).map(\.bud.id), [issue.id, friday.id])
+        let unfolded: Set = [top(issue.id), TodoLine.id(sender.id, under: issue.id), top(friday.id)]
+        let lines = TodoLine.lines([issue.id, friday.id], in: lookup, unfolded: unfolded)
         XCTAssertEqual(lines.map(\.bud.id), [issue.id, pick.id, sender.id, friday.id, review.id])
         XCTAssertEqual(lines.map(\.depth), [0, 1, 1, 0, 1])
         XCTAssertEqual(lines[2].unfolded, false, "one level down stays folded")
-        XCTAssertEqual(TodoRowParts(sender, in: tree, mixesAreas: false, now: now).count, "0/1", "and still shows its count")
+        XCTAssertEqual(TodoRowParts(sender, in: lookup, mixesAreas: false, now: now).count, "0/1", "and still shows its count")
         XCTAssertEqual(Set(lines.map(\.id)).count, lines.count)
+        let open = TodoLine.lines([issue.id, friday.id], in: lookup, unfolded: unfolded, open: top(issue.id))
+        XCTAssertEqual(open.map(\.bud.id), [issue.id, friday.id, review.id], "the open card shows its own to-dos inside")
     }
 
-    func testOneCardIsOpenAtATime() {
+    func testOneCardIsOpenAtATimeByLine() {
+        let lookup = TodoLookup(tree())
+        let lines = TodoLine.lines([issue.id, friday.id], in: lookup, unfolded: [TodoLine.id(friday.id, under: nil)])
         let focus = TodoFocus()
-        focus.toggleOpen(issue.id)
-        XCTAssertEqual(focus.open, issue.id)
-        focus.toggleOpen(friday.id)
-        XCTAssertEqual(focus.open, friday.id)
-        focus.toggleOpen(friday.id)
+        focus.toggleOpen(lines[0])
+        XCTAssertEqual(focus.open, lines[0].id)
+        focus.toggleOpen(lines[1])
+        XCTAssertEqual(focus.open, lines[1].id)
+        XCTAssertEqual(focus.card, friday.id)
+        focus.goInside(review.id)
+        XCTAssertEqual(focus.card, review.id, "a title in the card goes inside in its place")
+        focus.toggleOpen(lines[1])
         XCTAssertNil(focus.open)
-        focus.toggleFold(issue.id)
-        XCTAssertEqual(focus.unfolded, [issue.id])
-        focus.toggleFold(issue.id)
+        XCTAssertNil(focus.card)
+        focus.toggleFold(lines[0].id)
+        XCTAssertEqual(focus.unfolded, [lines[0].id])
+        focus.toggleFold(lines[0].id)
         XCTAssertEqual(focus.unfolded, [])
+    }
+
+    func testTheNoteKeepsEveryLineThatIsNotATodoInside() {
+        var tree = tree()
+        tree.setBody(friday.id, "Warm.\n- [[Review the onboarding flow]]\n- [[Q4 roadmap]]\n- [[Nowhere]]\n- [[Friday focus]]\n```\n- [[Pick a name]]\n```")
+        XCTAssertEqual(TodoLookup(tree).note(of: friday.id), "Warm.\n- [[Q4 roadmap]]\n- [[Nowhere]]\n- [[Friday focus]]\n```\n- [[Pick a name]]\n```")
+        tree.setBody(friday.id, "- [[Review the onboarding flow]]\n")
+        XCTAssertNil(TodoLookup(tree).note(of: friday.id))
     }
 
     func testTheCardsRowOfIcons() {
@@ -76,11 +96,14 @@ final class TodoCardTests: XCTestCase {
         tree.setWhen(friday.id, utc.date(from: DateComponents(year: 2026, month: 11, day: 30, hour: 14))!)
         tree.setLength(friday.id, 60)
         tree.setDue(friday.id, utc.date(from: DateComponents(year: 2026, month: 12, day: 5))!)
-        let parts = TodoCardPart.parts(for: tree.bud(friday.id)!, in: tree, now: now, calendar: utc)
+        let lookup = TodoLookup(tree)
+        let bud = tree.bud(friday.id)!
+        let row = TodoRowParts(bud, in: lookup, mixesAreas: false, now: now, calendar: utc)
+        let parts = TodoCardPart.parts(for: bud, row: row, now: now, calendar: utc)
         XCTAssertEqual(parts.map(\.kind), [.when, .deadline, .tags, .area, .link, .repeats])
         XCTAssertEqual(parts.map(\.value), ["Today, 14:00, 1h", "Sat 5 Dec", nil, "Friday focus", "example.org", nil])
-        let bare = TodoCardPart.parts(for: review, in: tree, now: now, calendar: utc)
-        XCTAssertEqual(bare.map(\.value), [nil, nil, nil, "Q4 roadmap", nil, nil])
+        let bareRow = TodoRowParts(review, in: lookup, mixesAreas: false, now: now, calendar: utc)
+        XCTAssertEqual(TodoCardPart.parts(for: review, row: bareRow, now: now, calendar: utc).map(\.value), [nil, nil, nil, "Q4 roadmap", nil, nil])
     }
 }
 
@@ -95,7 +118,7 @@ final class TodoCardStoreTests: XCTestCase {
                 && !store.tree.ancestors(of: holder.id).contains($0.id)
         })
         store.setBody(holder.id, "- [[\(BudLinks.target(for: target, in: store.tree))]]")
-        let line = try XCTUnwrap(TodoLine.lines([holder.id], in: store.tree, unfolded: [holder.id]).first { $0.bud.id == target.id })
+        let line = try XCTUnwrap(TodoLine.lines([holder.id], in: TodoLookup(store.tree), unfolded: [TodoLine.id(holder.id, under: nil)]).first { $0.bud.id == target.id })
         store.toggle(line.bud.id)
         XCTAssertEqual(store.tree.bud(target.id)?.state, .done)
         XCTAssertEqual(store.tree.bud(holder.id)?.state, .open)

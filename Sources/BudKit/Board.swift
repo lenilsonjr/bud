@@ -194,13 +194,16 @@ extension Bud {
 }
 
 extension DayText {
+    /// Whole days on the calendar from `now`'s day to `date`'s: 0 on the same day, negative before.
+    public static func days(from now: Date, to date: Date, calendar: Calendar = .current) -> Int {
+        calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: date)).day ?? 0
+    }
+
     /// A day relative to now, as a card's tag reads it: "Today", "Tomorrow", "Yesterday", the
     /// weekday for the rest of the coming week ("Sat"), and the short date beyond ("3 Nov").
     public static func relative(_ date: Date, now: Date, calendar: Calendar = .current) -> String {
-        let today = calendar.startOfDay(for: now)
         let day = calendar.startOfDay(for: date)
-        let days = calendar.dateComponents([.day], from: today, to: day).day ?? 0
-        switch days {
+        switch days(from: now, to: date, calendar: calendar) {
         case 0: return "Today"
         case 1: return "Tomorrow"
         case -1: return "Yesterday"
