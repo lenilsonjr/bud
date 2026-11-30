@@ -803,14 +803,27 @@ impl Vault {
             None => place_root(tree.place(node).unwrap_or(Place::Everything)).map(str::to_string),
         };
         let title = tree.name(node).unwrap_or_else(|| "Untitled".to_string());
-        // A day of the journal comes back to the journal, written as a day.
+        // A day of the journal comes back to the journal, written as a day. A bud that would
+        // land in a repository here, or beside one as its owner, is not made: a repository is
+        // never written by sync.
         let journal = parent.is_none() && tree.place(node) == Some(Place::Journal);
         let dir = if journal {
             crate::JOURNAL.to_string()
         } else {
-            self.parent_dir(parent.as_deref())?
+            match self.parent_dir(parent.as_deref()) {
+                Err(Error::Invalid(_)) => return Ok(SyncReport::default()),
+                dir => dir?,
+            }
         };
         let leaf = crate::sanitize_filename(&title);
+        let folder = if dir.is_empty() {
+            leaf.clone()
+        } else {
+            format!("{dir}/{leaf}")
+        };
+        if crate::scan::is_repository(&self.root.join(folder)) {
+            return Ok(SyncReport::default());
+        }
         let path = if dir.is_empty() {
             format!("{leaf}.md")
         } else {
@@ -1191,7 +1204,11 @@ impl Vault {
             };
             if tree.trashed(node) {
                 if bud.place != Place::Trash {
-                    self.trash(&path)?;
+                    match self.trash(&path) {
+                        // A bud whose folder is a repository here stays where it is.
+                        Err(Error::Invalid(_)) => continue,
+                        done => done?,
+                    }
                     report.moved += 1;
                 }
                 continue;
@@ -1236,7 +1253,11 @@ impl Vault {
                     Some(parent) => Some(parent.as_str()),
                     None => place_root(tree.place(node).unwrap_or(Place::Everything)),
                 };
-                self.move_to(&path, target)?;
+                match self.move_to(&path, target) {
+                    // Never into a repository.
+                    Err(Error::Invalid(_)) => continue,
+                    done => done?,
+                };
                 report.moved += 1;
             }
         }

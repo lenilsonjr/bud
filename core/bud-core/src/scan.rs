@@ -131,9 +131,17 @@ pub fn is_ignored(relative: &Path) -> bool {
     })
 }
 
-/// True for a folder that holds `.git`, a folder or the file a worktree has.
+/// True for a folder that holds a `.git` folder, or the `.git` file pointing at one that a
+/// worktree or a submodule has. A stray empty `.git` file or a broken link is not a repository.
 pub fn is_repository(dir: &Path) -> bool {
-    std::fs::symlink_metadata(dir.join(".git")).is_ok()
+    let dot = dir.join(".git");
+    match std::fs::metadata(&dot) {
+        Ok(meta) if meta.is_dir() => true,
+        Ok(meta) if meta.is_file() => {
+            std::fs::read_to_string(&dot).is_ok_and(|text| text.trim_start().starts_with("gitdir:"))
+        }
+        _ => false,
+    }
 }
 
 /// The repository `relative` is, or sits inside: the shortest folder on its way down from the
@@ -152,6 +160,20 @@ pub fn repository_of(root: &Path, relative: &Path) -> Option<PathBuf> {
     None
 }
 
+/// What a change at `relative` stands for: a change inside a repository, or to the `.git` that
+/// makes a folder one, is a change to that whole folder, so its rows go when it becomes a
+/// repository and come back when it stops being one. Any other path stands for itself.
+pub fn change_scope(root: &Path, relative: PathBuf) -> PathBuf {
+    let mut dir = PathBuf::new();
+    for component in relative.components() {
+        if component.as_os_str() == ".git" && !dir.as_os_str().is_empty() {
+            return dir;
+        }
+        dir.push(component);
+    }
+    repository_of(root, &relative).unwrap_or(relative)
+}
+
 pub(crate) fn mtime_of(meta: &std::fs::Metadata) -> i64 {
     meta.modified()
         .ok()
@@ -160,7 +182,7 @@ pub(crate) fn mtime_of(meta: &std::fs::Metadata) -> i64 {
         .unwrap_or(0)
 }
 
-fn classify(
+pub(crate) fn classify(
     root: &Path,
     relative: &Path,
     is_dir: bool,

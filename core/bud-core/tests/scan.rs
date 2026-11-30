@@ -336,6 +336,11 @@ fn a_folder_with_git_is_one_repository_and_nothing_in_it_is_a_bud() {
     assert!(!listing.folders.iter().any(|f| inside(f)));
     assert!(!listing.buds.iter().any(|b| inside(b)));
     assert!(vault.listing("Launch the newsletter/Website").is_err());
+    put(root, "Launch the newsletter/Website.md", "The site.\n");
+    assert_eq!(
+        vault.listing("Launch the newsletter/Website.md").unwrap(),
+        Default::default()
+    );
 }
 
 #[test]
@@ -368,7 +373,19 @@ fn a_detached_head_shows_its_short_commit_and_a_worktree_follows_its_pointer() {
     std::fs::rename(root.join("Elsewhere"), root.join(".worktree")).unwrap();
     put(root, "Worktree/.git", "gitdir: ../.worktree\n");
     put(root, "Unreadable/.git/config", "");
-    let (vault, _index) = open(root);
+    put(root, "Stray/.git", "");
+    put(root, "Stray/Plan.md", "Plan.\n");
+    let (mut vault, _index) = open(root);
+    vault.rescan().unwrap();
+    assert!(
+        vault.bud("Stray/Plan.md").unwrap().is_some(),
+        "An empty .git file is no repository"
+    );
+    assert!(vault
+        .listing("")
+        .unwrap()
+        .folders
+        .contains(&"Stray".to_string()));
     let listing = vault.listing("").unwrap();
     let branches: Vec<(&str, Option<&str>)> = listing
         .repositories
@@ -432,6 +449,7 @@ fn a_listing_holds_folders_buds_files_and_keeps_pictures_as_attachments() {
     assert_eq!(
         files,
         vec![
+            ("Launch the newsletter/cover.png", "cover.png", "png", 3),
             ("Launch the newsletter/LICENSE", "LICENSE", "", 4),
             (
                 "Launch the newsletter/Media kit.PDF",
@@ -439,7 +457,6 @@ fn a_listing_holds_folders_buds_files_and_keeps_pictures_as_attachments() {
                 "pdf",
                 9
             ),
-            ("Launch the newsletter/cover.png", "cover.png", "png", 3),
         ]
     );
     assert!(listing.files.iter().all(|f| f.mtime > 0));
@@ -469,4 +486,25 @@ fn a_listing_holds_folders_buds_files_and_keeps_pictures_as_attachments() {
     assert!(vault.listing("../outside").is_err());
     assert!(vault.listing(".obsidian").is_err());
     assert!(vault.listing("Nowhere").is_err());
+}
+
+#[test]
+fn bud_never_writes_into_a_repository_nor_trashes_one() {
+    let copy = copy_of_fixture();
+    let root = copy.path();
+    put(
+        root,
+        "Launch the newsletter/Pick a name/.git/HEAD",
+        "ref: refs/heads/main\n",
+    );
+    let (mut vault, _index) = open(root);
+    vault.rescan().unwrap();
+    let owner = "Launch the newsletter/Pick a name.md";
+    let before = fingerprint(root);
+    assert!(vault
+        .create(Some(owner), "Ask readers", Kind::Note, None)
+        .is_err());
+    assert!(vault.move_to("Gift ideas.md", Some(owner)).is_err());
+    assert!(vault.trash(owner).is_err());
+    assert_eq!(fingerprint(root), before);
 }
