@@ -1,22 +1,67 @@
 import XCTest
 @testable import BudKit
 
-/// The name an area's page renames it to.
+/// The title and emoji an area's page renames it to, and the name it may not take.
 final class AreaNameTests: XCTestCase {
-    func testAnEmptyOrUnchangedNameRenamesNothing() {
-        let bud = Bud(text: "Routines")
-        XCTAssertNil(AreaRow.text(of: bud, named: ""))
-        XCTAssertNil(AreaRow.text(of: bud, named: "  \n"))
-        XCTAssertNil(AreaRow.text(of: bud, named: " Routines "))
-        XCTAssertEqual(AreaRow.text(of: bud, named: " Habits "), "Habits")
+    private func bud(_ text: String, emoji: String? = nil) -> Bud {
+        var bud = Bud(text: text)
+        bud.emoji = emoji
+        return bud
     }
 
-    func testAnEmojiTheNameStartsWithStaysInFront() {
-        XCTAssertEqual(AreaRow.text(of: Bud(text: "🌱 Routines"), named: "Habits"), "🌱 Habits")
-        XCTAssertNil(AreaRow.text(of: Bud(text: "🌱 Routines"), named: "Routines"))
-        var own = Bud(text: "Routines")
-        own.emoji = "🌿"
-        XCTAssertEqual(AreaRow.text(of: own, named: "Habits"), "Habits")
+    func testAnEmptyOrUnchangedNameRenamesNothing() {
+        let routines = bud("Routines")
+        XCTAssertNil(AreaRow.renamed(routines, to: ""))
+        XCTAssertNil(AreaRow.renamed(routines, to: "  \n"))
+        XCTAssertNil(AreaRow.renamed(routines, to: " Routines "))
+        XCTAssertNil(AreaRow.renamed(bud("Routines", emoji: "🌿"), to: "Routines"))
+        XCTAssertNil(AreaRow.renamed(bud("🌱 Routines"), to: "Routines"))
+        XCTAssertEqual(AreaRow.renamed(routines, to: " Habits ")?.text, "Habits")
+        XCTAssertNil(AreaRow.renamed(routines, to: "Habits")?.emoji)
+    }
+
+    func testTheEmojiAreaShowsBecomesItsOwnAndTheTitleCarriesNone() {
+        let renamed = AreaRow.renamed(bud("🌱 Routines"), to: "Habits")
+        XCTAssertEqual(renamed?.text, "Habits")
+        XCTAssertEqual(renamed?.emoji, "🌱")
+        let own = AreaRow.renamed(bud("Routines", emoji: "🌿"), to: "Habits")
+        XCTAssertEqual(own?.text, "Habits")
+        XCTAssertEqual(own?.emoji, "🌿")
+    }
+
+    func testANameTypedWithAnEmojiSetsThatEmojiOnce() {
+        let typed = AreaRow.renamed(bud("Routines", emoji: "🌿"), to: "🌻 Routines")
+        XCTAssertEqual(typed?.text, "Routines")
+        XCTAssertEqual(typed?.emoji, "🌻")
+        XCTAssertNil(AreaRow.renamed(bud("Routines", emoji: "🌻"), to: "🌻 Routines"))
+    }
+
+    func testPickingAnEmojiSetsItsOwnAndTakesOneOutOfTheTitle() {
+        let picked = AreaRow.picking("🌿", on: bud("🌱 Routines"))
+        XCTAssertEqual(picked?.text, "Routines")
+        XCTAssertEqual(picked?.emoji, "🌿")
+        let set = AreaRow.picking("🌿", on: bud("Routines"))
+        XCTAssertEqual(set?.text, "Routines")
+        XCTAssertEqual(set?.emoji, "🌿")
+        XCTAssertNil(AreaRow.picking("🌿", on: bud("Routines", emoji: "🌿")))
+        XCTAssertNil(AreaRow.picking("two words", on: bud("Routines")))
+    }
+
+    func testRemovingTheEmojiClearsBothPlaces() {
+        let cleared = AreaRow.picking(nil, on: bud("🌱 Routines", emoji: "🌿"))
+        XCTAssertEqual(cleared?.text, "Routines")
+        XCTAssertNil(cleared?.emoji)
+        XCTAssertEqual(AreaRow.picking("", on: bud("🌱 Routines"))?.text, "Routines")
+        XCTAssertNil(AreaRow.picking(nil, on: bud("Routines")))
+    }
+
+    func testASiblingByTheSameNameButForCaseIsTaken() throws {
+        let tree = Tree.seed()
+        let routines = try XCTUnwrap(tree.children(of: rootID).first { $0.text == "Routines" })
+        XCTAssertEqual(tree.sibling(of: routines.id, named: "gift IDEAS")?.text, "Gift ideas")
+        XCTAssertNil(tree.sibling(of: routines.id, named: "routines"))
+        XCTAssertNil(tree.sibling(of: routines.id, named: "Design notes"))
+        XCTAssertNil(tree.sibling(of: UUID(), named: "Gift ideas"))
     }
 }
 
@@ -110,6 +155,24 @@ final class AreaPageTests: XCTestCase {
         store.rename(area: routines.id)
         XCTAssertEqual(store.opened, .area(routines.id))
         XCTAssertEqual(store.naming, routines.id)
+        store.show(.today)
+        XCTAssertNil(store.naming)
+        store.rename(area: routines.id)
+        XCTAssertEqual(store.naming, routines.id)
+    }
+
+    func testPickingAnEmojiOnANameThatStartsWithOneWritesBothAtOnce() async throws {
+        let (store, vault) = await loaded()
+        let routines = try area("Routines", in: store)
+        store.update(routines.id, text: "🌱 Routines", todo: false)
+        await store.settle()
+        store.pickEmoji(routines.id, "🌿")
+        XCTAssertEqual(store.tree.bud(routines.id)?.text, "Routines")
+        XCTAssertEqual(store.tree.bud(routines.id)?.emoji, "🌿")
+        await store.settle()
+        let record = try await vault.snapshot().first { $0.path == routines.id.uuidString }
+        XCTAssertEqual(record?.title, "Routines")
+        XCTAssertEqual(record?.emoji, "🌿")
     }
 
     func testTheEmojiSlotSetsAndClearsOneEmoji() async throws {
