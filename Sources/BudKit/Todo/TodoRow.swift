@@ -1,0 +1,266 @@
+#if canImport(SwiftUI) && !os(tvOS)
+import SwiftUI
+
+/// One to-do in a list: checkbox, title, its marks and tags, and on the right its area, time and
+/// deadline. A part with no value is not drawn. The same row serves every depth.
+struct TodoRow: View {
+    let parts: TodoRowParts
+    var depth: Int = 0
+    var unfolded: Bool = false
+    var onCheck: () -> Void = {}
+    var onOpen: () -> Void = {}
+    var onCount: () -> Void = {}
+
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        HStack(spacing: 10) {
+            TodoCheckbox(done: parts.done, action: onCheck)
+            HStack(spacing: 10) {
+                Text(parts.title)
+                    .textRole(.body)
+                    .foregroundStyle(parts.done ? Theme.text3 : Theme.text)
+                    .lineLimit(1)
+                if parts.hasNote {
+                    Image(systemName: "doc.text")
+                        .foregroundStyle(Theme.text3)
+                        .accessibilityLabel("Has a note")
+                }
+                if let count = parts.count {
+                    Button(action: onCount) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "checklist")
+                            Text(count).textRole(.mono)
+                            Image(systemName: unfolded ? "chevron.down" : "chevron.right")
+                                .imageScale(.small)
+                        }
+                        .foregroundStyle(Theme.text3)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(count) to-dos inside")
+                }
+                if let link = parts.link, let host = parts.host {
+                    Button { openURL(link) } label: {
+                        Label(host, systemImage: "arrow.up.right")
+                            .labelStyle(TodoMarkLabel())
+                            .foregroundStyle(Theme.text3)
+                    }
+                    .buttonStyle(.plain)
+                }
+                ForEach(parts.tags, id: \.self) { TodoTag(text: $0) }
+            }
+            .contentShape(Rectangle())
+            .onTapGesture(perform: onOpen)
+            Spacer(minLength: 12)
+            TodoRowTrail(parts: parts)
+        }
+        .padding(.leading, CGFloat(depth) * 36)
+        .padding(.vertical, 6)
+    }
+}
+
+/// The right of a row: area, time and deadline.
+struct TodoRowTrail: View {
+    let parts: TodoRowParts
+
+    var body: some View {
+        HStack(spacing: 14) {
+            if let area = parts.area {
+                Text([area.emoji, area.name].compactMap { $0 }.joined(separator: " "))
+                    .textRole(.label)
+                    .foregroundStyle(Theme.text3)
+                    .lineLimit(1)
+            }
+            if let time = parts.time {
+                Text(time).textRole(.mono).foregroundStyle(Theme.text2)
+            }
+            if let deadline = parts.deadline {
+                Label(deadline.text, systemImage: "flag")
+                    .labelStyle(TodoMarkLabel())
+                    .foregroundStyle(TodoDeadlineInk.color(deadline.tone))
+            }
+        }
+    }
+}
+
+enum TodoDeadlineInk {
+    static func color(_ tone: DeadlineText.Tone) -> Color {
+        switch tone {
+        case .plain: return Theme.text2
+        case .attention: return Theme.pistil
+        case .danger: return Theme.rose
+        }
+    }
+}
+
+/// An icon and its text, close together, in the row's label type.
+struct TodoMarkLabel: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 4) {
+            configuration.icon.imageScale(.small)
+            configuration.title.textRole(.label)
+        }
+    }
+}
+
+/// The round-cornered box of a to-do; a click checks or unchecks it.
+struct TodoCheckbox: View {
+    let done: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .fill(Theme.leafFill.opacity(done ? 1 : 0))
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .strokeBorder(done ? Theme.leafFill : Theme.lineStrong, lineWidth: 1.5)
+                if done {
+                    Image(systemName: "checkmark")
+                        .font(Theme.font(TextStyle(typeface: .text, size: 10, weight: 700)))
+                        .foregroundStyle(Theme.onLeaf)
+                }
+            }
+            .frame(width: 18, height: 18)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(done ? "Done" : "Open")
+    }
+}
+
+/// A tag as an outlined capsule.
+struct TodoTag: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .textRole(.caption)
+            .foregroundStyle(Theme.text2)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 2)
+            .overlay(Capsule().strokeBorder(Theme.lineStrong, lineWidth: 1))
+    }
+}
+
+/// A to-do open in place: title, note and the to-dos inside, then the row of icons that carries
+/// When, Deadline, tags, area, link and repeat.
+struct TodoCard: View {
+    let bud: Bud
+    let tree: Tree
+    let now: Date
+    var onCheck: (UUID) -> Void = { _ in }
+    var onClose: () -> Void = {}
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                TodoCheckbox(done: bud.isDone) { onCheck(bud.id) }
+                Text(bud.text)
+                    .textRole(.heading)
+                    .foregroundStyle(bud.isDone ? Theme.text3 : Theme.text)
+                    .contentShape(Rectangle())
+                    .onTapGesture(perform: onClose)
+                Spacer(minLength: 0)
+            }
+            Group {
+                if let note = TodoText.note(bud.body) {
+                    RenderedBody(source: note, tree: tree)
+                }
+                let inside = tree.todosInside(bud.id)
+                if !inside.isEmpty {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(inside) { child in
+                            TodoRow(parts: TodoRowParts(child, in: tree, mixesAreas: false, now: now),
+                                    onCheck: { onCheck(child.id) })
+                        }
+                    }
+                }
+                TodoCardIcons(parts: TodoCardPart.parts(for: bud, in: tree, now: now))
+            }
+            .padding(.leading, 28)
+        }
+        .padding(16)
+        .background(Theme.raised, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Theme.line, lineWidth: 1))
+        .shadow(color: Theme.shadow, radius: 8, y: 2)
+    }
+}
+
+/// The one row of icons on an open to-do. A set part shows its value beside its icon, an unset
+/// one only the icon.
+struct TodoCardIcons: View {
+    let parts: [TodoCardPart]
+
+    var body: some View {
+        HStack(spacing: 16) {
+            ForEach(parts) { part in
+                HStack(spacing: 5) {
+                    Image(systemName: Self.icon(part.kind)).imageScale(.small)
+                    if let value = part.value {
+                        Text(value).textRole(.label).lineLimit(1)
+                    }
+                }
+                .foregroundStyle(part.value == nil ? Theme.text3 : Theme.text)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(Self.name(part.kind) + (part.value.map { ": \($0)" } ?? ""))
+            }
+        }
+    }
+
+    static func icon(_ kind: TodoCardPart.Kind) -> String {
+        switch kind {
+        case .when: return "calendar"
+        case .deadline: return "flag"
+        case .tags: return "tag"
+        case .area: return "folder"
+        case .link: return "arrow.up.right"
+        case .repeats: return "repeat"
+        }
+    }
+
+    static func name(_ kind: TodoCardPart.Kind) -> String {
+        switch kind {
+        case .when: return "When"
+        case .deadline: return "Deadline"
+        case .tags: return "Tags"
+        case .area: return "Area"
+        case .link: return "Link"
+        case .repeats: return "Repeat"
+        }
+    }
+}
+
+/// A list of to-dos wired to the store: a click on the box checks it (a linked to-do one level
+/// down is its target, so the target is checked), a click on the title opens it in place, and a
+/// click on the count unfolds the to-dos inside one level down.
+struct TodoList: View {
+    @ObservedObject var store: BudStore
+    @ObservedObject var focus: TodoFocus
+    let ids: [UUID]
+    var mixesAreas: Bool = false
+
+    var body: some View {
+        let tree = store.tree, now = store.now
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(TodoLine.lines(ids, in: tree, unfolded: focus.unfolded)) { line in
+                if focus.open == line.bud.id {
+                    TodoCard(bud: line.bud, tree: tree, now: now, onCheck: { store.toggle($0) }, onClose: { focus.close() })
+                        .padding(.leading, CGFloat(line.depth) * 36)
+                        .padding(.vertical, 6)
+                } else {
+                    TodoRow(
+                        parts: TodoRowParts(line.bud, in: tree, mixesAreas: mixesAreas, now: now),
+                        depth: line.depth,
+                        unfolded: line.unfolded,
+                        onCheck: { store.toggle(line.bud.id) },
+                        onOpen: { focus.toggleOpen(line.bud.id) },
+                        onCount: { if line.depth == 0 { focus.toggleFold(line.bud.id) } else { focus.toggleOpen(line.bud.id) } }
+                    )
+                }
+            }
+        }
+    }
+}
+#endif
