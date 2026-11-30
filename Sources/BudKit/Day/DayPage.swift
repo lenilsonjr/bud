@@ -48,11 +48,15 @@ struct DayPage: View {
     /// The day's calendar: today's timed to-dos and events by the hour.
     private var calendarColumn: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Calendar")
-                .textRole(.cardTitle)
-                .foregroundStyle(Theme.text2)
+            HStack {
+                Text("Calendar")
+                    .textRole(.cardTitle)
+                    .foregroundStyle(Theme.text2)
+                Spacer(minLength: 8)
+                if let day = store.todayDayColumn.day { NewTodoButton(store: store, day: day) }
+            }
             MaybeScroll {
-                DayColumnView(column: store.todayDayColumn)
+                DayColumnView(column: store.todayDayColumn, store: store, showsHead: false)
             }
         }
         .padding(.horizontal, 20)

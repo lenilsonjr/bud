@@ -62,6 +62,8 @@ struct DayColumnView: View {
     /// The store the column's New to-do, a to-do dropped on it, or a block's edge pulled writes
     /// to; nil to read only, with no head.
     var store: BudStore? = nil
+    /// Whether the column draws its own head with New to-do; off where the page draws one.
+    var showsHead = true
 
     static let gutter: CGFloat = 32
     static let hourHeight: CGFloat = 52
@@ -69,7 +71,7 @@ struct DayColumnView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let store {
+            if let store, showsHead {
                 HStack {
                     Text("Calendar")
                         .textStyle(TextStyle(typeface: .text, size: 13, weight: 600))
