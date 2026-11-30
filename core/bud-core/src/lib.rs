@@ -53,7 +53,7 @@ pub use peer::{
     Identity, JoinRequest, Node, NodeEvent, NodeListener, NodeOptions, NodeState, PeerInfo, Qr,
     Relay, RotateReport, RotationOutcome, Ticket, NODE_KEY_FILE, SESSION_TIMEOUT,
 };
-pub use query::{Counts, Hit, Lens, Row};
+pub use query::{AreaNext, Counts, Day, Hit, Lens, Project, Row};
 pub use sync::{Heads, SyncReport, Updates};
 pub use tags::{TagCount, TagEdit, TagOrigin};
 pub use watch::{VaultListener, Watch};

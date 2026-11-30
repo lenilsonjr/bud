@@ -185,6 +185,32 @@ final class RustVault: BudKit.Vault {
         try core.today(date: Self.day(date)).map(Self.row)
     }
 
+    func day(_ date: Date) async throws -> [BudKit.RowRecord] {
+        try core.day(day: Self.bounds(date)).map(Self.row)
+    }
+
+    func leftFrom(_ date: Date) async throws -> [BudKit.RowRecord] {
+        try core.leftFrom(day: Self.bounds(date)).map(Self.row)
+    }
+
+    func dueSoon(_ date: Date) async throws -> [BudKit.RowRecord] {
+        try core.dueSoon(day: Self.bounds(date)).map(Self.row)
+    }
+
+    func areaNextSteps() async throws -> [BudKit.AreaNextRecord] {
+        try core.areaNextSteps().map {
+            BudKit.AreaNextRecord(path: $0.path, title: $0.title, next: Self.row($0.next))
+        }
+    }
+
+    func projects(_ date: Date) async throws -> [BudKit.ProjectRecord] {
+        try core.projects(day: Self.bounds(date)).map {
+            BudKit.ProjectRecord(
+                row: Self.row($0.row), area: $0.area, done: Int($0.done), total: Int($0.total), next: $0.next.map(Self.row)
+            )
+        }
+    }
+
     func counts(_ path: String) async throws -> BudKit.CountsRecord {
         let counts = try core.counts(path: path)
         return BudKit.CountsRecord(inside: Int(counts.inside), openTodos: Int(counts.openTodos))
@@ -270,6 +296,13 @@ final class RustVault: BudKit.Vault {
     private static func day(_ date: Date) -> String {
         let parts = Calendar.current.dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+    }
+
+    /// The device's day around `date`: its date and the instants it starts and ends at.
+    private static func bounds(_ date: Date) -> DayRecord {
+        let start = Calendar.current.startOfDay(for: date)
+        let end = Calendar.current.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(86_400)
+        return DayRecord(date: day(date), start: Int64(start.timeIntervalSince1970), end: Int64(end.timeIntervalSince1970))
     }
 
     /// A date from the files: a day (`2026-11-04`, midnight in the device's calendar) or a moment

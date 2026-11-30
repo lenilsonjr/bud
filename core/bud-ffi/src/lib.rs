@@ -112,6 +112,43 @@ pub struct RowRecord {
     pub trail: Vec<String>,
 }
 
+/// A day as the device sees it: its date (`YYYY-MM-DD`) and the instants it starts and ends at,
+/// in seconds since the epoch.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct DayRecord {
+    pub date: String,
+    pub start: i64,
+    pub end: i64,
+}
+
+impl From<DayRecord> for bud_core::Day {
+    fn from(day: DayRecord) -> Self {
+        bud_core::Day {
+            date: day.date,
+            start: day.start,
+            end: day.end,
+        }
+    }
+}
+
+/// A root area of Everything and the open to-do to do next in it.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct AreaNextRecord {
+    pub path: String,
+    pub title: String,
+    pub next: RowRecord,
+}
+
+/// An open to-do that has to-dos inside, with its area, its progress and its next to-do.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ProjectRecord {
+    pub row: RowRecord,
+    pub area: Option<String>,
+    pub done: u64,
+    pub total: u64,
+    pub next: Option<RowRecord>,
+}
+
 /// A search result.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct HitRecord {
@@ -921,6 +958,16 @@ impl Vault {
             .collect())
     }
 
+    /// The to-dos whose `when` falls on the day, and no other.
+    pub fn day(&self, day: DayRecord) -> Result<Vec<RowRecord>> {
+        Ok(self
+            .core()
+            .day(&day.into())?
+            .into_iter()
+            .map(Into::into)
+            .collect())
+    }
+
     /// Writes `text` into the journal of `date` at `time` (`HH:MM`, local).
     pub fn add_journal_line(
         &self,
@@ -934,6 +981,46 @@ impl Vault {
     /// Takes `line` out of the journal of `date`. Returns whether it was there.
     pub fn remove_journal_line(&self, date: String, line: JournalLineRecord) -> Result<bool> {
         Ok(self.core().remove_journal_line(&date, &line.into())?)
+    }
+
+    /// The open to-dos whose `when` falls before the day.
+    pub fn left_from(&self, day: DayRecord) -> Result<Vec<RowRecord>> {
+        Ok(self
+            .core()
+            .left_from(&day.into())?
+            .into_iter()
+            .map(Into::into)
+            .collect())
+    }
+
+    /// The open to-dos due no later than seven days after the day.
+    pub fn due_soon(&self, day: DayRecord) -> Result<Vec<RowRecord>> {
+        Ok(self
+            .core()
+            .due_soon(&day.into())?
+            .into_iter()
+            .map(Into::into)
+            .collect())
+    }
+
+    /// Each root area with open to-dos, and the one to do next in it.
+    pub fn area_next_steps(&self) -> Result<Vec<AreaNextRecord>> {
+        Ok(self
+            .core()
+            .area_next_steps()?
+            .into_iter()
+            .map(Into::into)
+            .collect())
+    }
+
+    /// Every open to-do that has to-dos inside, the ones planned for the day first.
+    pub fn projects(&self, day: DayRecord) -> Result<Vec<ProjectRecord>> {
+        Ok(self
+            .core()
+            .projects(&day.into())?
+            .into_iter()
+            .map(Into::into)
+            .collect())
     }
 
     pub fn counts(&self, path: String) -> Result<CountsRecord> {
@@ -1219,6 +1306,28 @@ impl From<bud_core::Row> for RowRecord {
         RowRecord {
             bud: row.bud.into(),
             trail: row.trail,
+        }
+    }
+}
+
+impl From<bud_core::AreaNext> for AreaNextRecord {
+    fn from(area: bud_core::AreaNext) -> Self {
+        AreaNextRecord {
+            path: area.path,
+            title: area.title,
+            next: area.next.into(),
+        }
+    }
+}
+
+impl From<bud_core::Project> for ProjectRecord {
+    fn from(project: bud_core::Project) -> Self {
+        ProjectRecord {
+            row: project.row.into(),
+            area: project.area,
+            done: project.done as u64,
+            total: project.total as u64,
+            next: project.next.map(Into::into),
         }
     }
 }

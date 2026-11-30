@@ -80,6 +80,37 @@ public struct RowRecord: Hashable, Sendable {
     }
 }
 
+/// A root area of Everything and the open to-do to do next in it.
+public struct AreaNextRecord: Hashable, Sendable {
+    public var path: String
+    public var title: String
+    public var next: RowRecord
+
+    public init(path: String, title: String, next: RowRecord) {
+        self.path = path
+        self.title = title
+        self.next = next
+    }
+}
+
+/// An open to-do that has to-dos inside: the root area it sits in (itself at the root, nil
+/// outside Everything), how many of the to-dos inside are done and the one to do next.
+public struct ProjectRecord: Hashable, Sendable {
+    public var row: RowRecord
+    public var area: String?
+    public var done: Int
+    public var total: Int
+    public var next: RowRecord?
+
+    public init(row: RowRecord, area: String?, done: Int, total: Int, next: RowRecord?) {
+        self.row = row
+        self.area = area
+        self.done = done
+        self.total = total
+        self.next = next
+    }
+}
+
 /// A search result.
 public struct HitRecord: Hashable, Sendable {
     public var path: String
@@ -227,6 +258,17 @@ public protocol Vault: Sendable {
     func search(_ query: String, limit: Int) async throws -> [HitRecord]
     /// The open to-dos due on or before the day, and the buds scheduled for it.
     func today(_ date: Date) async throws -> [RowRecord]
+    /// The to-dos, open or done, whose `when` falls on the day, and no other: nothing rolls forward.
+    func day(_ date: Date) async throws -> [RowRecord]
+    /// Left from: the open to-dos whose `when` falls before the day, oldest first.
+    func leftFrom(_ date: Date) async throws -> [RowRecord]
+    /// Due soon: the open to-dos due no later than seven days after the day, overdue included.
+    func dueSoon(_ date: Date) async throws -> [RowRecord]
+    /// Each root area with an open to-do under it, oldest first, and the one to do next there.
+    /// A finished thread at the root is the Archive, not an area.
+    func areaNextSteps() async throws -> [AreaNextRecord]
+    /// Every open to-do that has to-dos inside, the ones planned for the day first.
+    func projects(_ date: Date) async throws -> [ProjectRecord]
     func counts(_ path: String) async throws -> CountsRecord
     /// The open to-do to do next under a bud, or anywhere when `under` is nil.
     func nextStep(under: String?, date: Date) async throws -> RowRecord?

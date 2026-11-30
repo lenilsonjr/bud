@@ -183,6 +183,90 @@ final class VaultTests: XCTestCase {
         XCTAssertNil(nowhere)
     }
 
+    func testTheDayPullFromAndProjectsAnswerFromTheTree() async throws {
+        let calendar = Calendar.current
+        let day = calendar.date(from: DateComponents(year: 2026, month: 11, day: 30))!
+        func on(_ offset: Int, hour: Int = 0) -> Date {
+            calendar.date(byAdding: DateComponents(day: offset, hour: hour), to: day)!
+        }
+        let vault = MemoryVault(tree: Tree())
+        try await vault.reset(to: [
+            BudRecord(path: "Launch", title: "Launch the newsletter", created: on(-60)),
+            BudRecord(path: "Name", parent: "Launch", title: "Pick a name", kind: .todo, state: .open,
+                      when: on(0), due: on(3), created: on(-59)),
+            BudRecord(path: "Readers", parent: "Name", title: "Ask readers", kind: .todo, state: .done, created: on(-58)),
+            BudRecord(path: "Domain", parent: "Name", title: "Check the domain", kind: .todo, state: .open,
+                      due: on(1), created: on(-57)),
+            BudRecord(path: "Shortlist", parent: "Name", title: "Shortlist", created: on(-56)),
+            BudRecord(path: "Welcome", parent: "Launch", title: "Write the welcome issue", kind: .todo, state: .open,
+                      when: on(-2), created: on(-55)),
+            BudRecord(path: "Draft", parent: "Welcome", title: "Draft it", kind: .todo, state: .open, created: on(-54)),
+            BudRecord(path: "Send", parent: "Launch", title: "Send at nine", kind: .todo, state: .done,
+                      when: on(0, hour: 9), created: on(-53)),
+            BudRecord(path: "Reading", title: "Reading", created: on(-52)),
+            BudRecord(path: "Essay", parent: "Reading", title: "Read the old essay", kind: .todo, state: .open,
+                      when: on(-10, hour: 8), due: on(20), created: on(-51)),
+            BudRecord(path: "Quiet", title: "Quiet", created: on(-50)),
+            BudRecord(path: "Shipped", title: "Shipped", kind: .todo, state: .done, created: on(-47)),
+            BudRecord(path: "Wrap", parent: "Shipped", title: "Wrap up", kind: .todo, state: .open, created: on(-46)),
+            BudRecord(path: "Thank", parent: "Wrap", title: "Thank the printer", kind: .todo, state: .open, created: on(-45)),
+            BudRecord(path: "Printer", title: "Call the printer", kind: .todo, state: .open, when: on(0),
+                      created: on(-49), place: .inbox),
+            BudRecord(path: "Reply", title: "Late reply", kind: .todo, state: .open, when: on(-1), due: on(-5),
+                      created: on(-48), place: .inbox),
+        ])
+
+        let today = try await vault.day(day)
+        XCTAssertEqual(today.map(\.bud.title), ["Pick a name", "Call the printer", "Send at nine"])
+        let rolled = try await vault.today(day)
+        XCTAssertTrue(rolled.contains { $0.bud.title == "Write the welcome issue" }, "Today still rolls forward")
+
+        let left = try await vault.leftFrom(day)
+        XCTAssertEqual(left.map(\.bud.title), ["Read the old essay", "Write the welcome issue", "Late reply"])
+
+        let due = try await vault.dueSoon(day)
+        XCTAssertEqual(due.map(\.bud.title), ["Late reply", "Check the domain", "Pick a name"])
+
+        let areas = try await vault.areaNextSteps()
+        XCTAssertEqual(areas.map(\.title), ["Launch the newsletter", "Reading"])
+        XCTAssertEqual(areas.map(\.next.bud.title), ["Check the domain", "Read the old essay"])
+
+        let projects = try await vault.projects(day)
+        XCTAssertEqual(projects.map(\.row.bud.title), ["Pick a name", "Write the welcome issue", "Wrap up"])
+        let launch = try XCTUnwrap(areas.first).path
+        XCTAssertEqual(projects.map(\.area), [launch, launch, nil], "a finished thread is the Archive, not an area")
+        XCTAssertEqual(projects.map { [$0.done, $0.total] }, [[1, 2], [0, 1], [0, 1]])
+        XCTAssertEqual(projects.map(\.next?.bud.title), ["Check the domain", "Draft it", "Thank the printer"])
+        XCTAssertEqual(projects.first?.row.bud.due, on(3))
+        let earlier = try await vault.projects(on(-2))
+        XCTAssertEqual(earlier.first?.row.bud.title, "Write the welcome issue")
+    }
+
+    func testAMomentFallsOnTheDayOfTheZoneItIsReadIn() throws {
+        func calendar(_ seconds: Int) -> Calendar {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = TimeZone(secondsFromGMT: seconds)!
+            return calendar
+        }
+        let utc = calendar(0)
+        let moment = { (text: String) in try XCTUnwrap(ISO8601DateFormatter().date(from: text)) }
+        let created = Date(timeIntervalSince1970: 0)
+        var tree = Tree()
+        tree.buds = [
+            Bud(text: "Early", state: .open, when: try moment("2026-12-01T00:30:00+02:00"), created: created),
+            Bud(text: "Late", state: .open, when: try moment("2026-11-30T23:30:00-05:00"), created: created),
+            Bud(text: "Bake", state: .open, when: try moment("2026-11-30T12:00:00Z"), created: created),
+            Bud(text: "Ask", state: .open, when: try moment("2026-11-30T12:00:00Z"), created: created),
+        ]
+        let thirtieth = try moment("2026-11-30T12:00:00Z")
+        let first = try moment("2026-12-01T12:00:00Z")
+        XCTAssertEqual(tree.day(on: thirtieth, calendar: utc).map(\.text), ["Ask", "Bake", "Early"],
+                       "ties go by title, as the core breaks them")
+        XCTAssertEqual(tree.day(on: first, calendar: utc).map(\.text), ["Late"])
+        XCTAssertEqual(tree.leftFrom(on: first, calendar: utc).map(\.text), ["Ask", "Bake", "Early"])
+        XCTAssertEqual(tree.day(on: first, calendar: calendar(7200)).map(\.text), ["Early", "Late"])
+    }
+
     func testWatchHearsExternalChangesUntilCancelled() async throws {
         let vault = vault()
         let heard = Counter()
