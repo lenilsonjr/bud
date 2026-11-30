@@ -94,6 +94,11 @@ public struct SettingsView: View {
             section("Appearance", caption: "Bud follows the system until you pick a side.") {
                 Segmented(selection: $flags.appearance, options: Appearance.allCases) { $0.rawValue }
             }
+            #if os(iOS)
+            section("Views", caption: "Today and the areas, or the canvas, Board and Files from before.") {
+                Segmented(selection: $flags.classic, options: [false, true]) { $0 ? "Classic" : "Day" }
+            }
+            #endif
             section("Vault", caption: "The folder of Markdown files Bud reads and writes.") {
                 Text(vaultPath)
                     .textRole(.mono)

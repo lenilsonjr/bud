@@ -16,7 +16,8 @@ struct DayFace: View {
         }
     }
 
-    @ViewBuilder private var page: some View {
+    /// The page the open row shows, or the project over it; the iPhone pushes it from the rows.
+    @ViewBuilder var page: some View {
         if let id = store.project, store.tree.bud(id) != nil {
             // A project opened from a list, over the row it was opened from, or its document
             // while it is edited.
@@ -68,7 +69,8 @@ struct DayFace: View {
 }
 
 /// The sidebar: the mark and Go anywhere, Today, Calendar and Projects, the areas and New area,
-/// and the Archive at the foot. Only the areas, with no count and nothing below them.
+/// and the Archive at the foot. Only the areas, with no count and nothing below them. On the
+/// iPhone and the iPad it carries Settings and Capture beside Go anywhere.
 struct DaySidebar: View {
     @ObservedObject var store: BudStore
     @Environment(\.goAnywhere) private var goAnywhere
@@ -123,15 +125,11 @@ struct DaySidebar: View {
                 .fill(Theme.hubAccent)
                 .frame(width: 5, height: 5)
             Spacer()
-            Button(action: goAnywhere) {
-                Image(systemName: "magnifyingglass")
-                    .foregroundStyle(Theme.hubMeta)
-                    .frame(width: 28, height: 28)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help("Go anywhere")
-            .accessibilityLabel("Go anywhere")
+            headerButton("Go anywhere", glyph: "magnifyingglass", action: goAnywhere)
+            #if os(iOS)
+            headerButton("Settings", glyph: "gearshape") { store.modal = .settings }
+            headerButton("Capture", glyph: "plus") { store.perform(.capture) }
+            #endif
         }
         .padding(.leading, 18)
         .padding(.trailing, 12)
@@ -140,6 +138,18 @@ struct DaySidebar: View {
         #if os(macOS)
         .background(WindowDragArea())
         #endif
+    }
+
+    private func headerButton(_ name: String, glyph: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: glyph)
+                .foregroundStyle(Theme.hubMeta)
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(name)
+        .accessibilityLabel(name)
     }
 
     /// Room for the window's controls above the mark, on the Mac.

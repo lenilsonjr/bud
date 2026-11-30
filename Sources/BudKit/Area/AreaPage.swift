@@ -13,10 +13,13 @@ import AppKit
 /// directly in it, then what it holds. Opening a folder goes inside it, a document or a project
 /// opens its page, a file goes to the system's default app; Space previews a file. Files and
 /// folders dropped from outside are moved into the folder on disk. Each folder shows as a list
-/// or a gallery, as it was shown last.
+/// or a gallery, as it was shown last. On the iPhone and the iPad a tap opens a row, a file opens
+/// in a preview, and a file this device does not hold says so and stays shut. The list drops
+/// its columns from the right as the page narrows, down to the name and the kind.
 struct AreaPage: View {
     let id: UUID
     @ObservedObject var store: BudStore
+    @Environment(\.compact) private var compact
     /// What the vault read of the folder: its files and repositories, and its buds' dates.
     @State var contents = FolderContents()
     /// Where each folder's view is remembered.
@@ -30,6 +33,11 @@ struct AreaPage: View {
     @State private var selected: String?
     @State private var preview: URL?
     @State private var dropping = false
+    /// The paths of the files and repositories listed that this device does not hold, read with
+    /// the listing.
+    @State private var away: Set<String> = []
+    /// The page's width, once laid out; nil until then, which draws every column.
+    @State private var width: CGFloat?
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -55,17 +63,22 @@ struct AreaPage: View {
                     .frame(maxWidth: .infinity)
                 #endif
             }
-            .padding(.horizontal, 48)
-            .padding(.top, 40)
+            .padding(.horizontal, compact ? 20 : 48)
+            .padding(.top, compact ? 20 : 40)
             .padding(.bottom, 48)
         }
+        .background(GeometryReader { geo in
+            Color.clear
+                .onAppear { width = geo.size.width }
+                .onChange(of: geo.size.width) { _, now in width = now }
+        })
         .background(dropping ? Theme.leafSoft : Color.clear)
         .focusable()
         .focused($focused)
         .focusEffectDisabled()
         .onKeyPress(.space) {
             guard let row = model.rows.first(where: { $0.id == selected }), let path = AreaListing.preview(for: row),
-                  let url = fileURL(path) else { return .ignored }
+                  !away.contains(path), let url = fileURL(path) else { return .ignored }
             preview = preview == nil ? url : nil
             return .handled
         }
@@ -73,7 +86,10 @@ struct AreaPage: View {
         #if os(macOS)
         .dropDestination(for: URL.self, action: { urls, _ in drop(urls) }, isTargeted: { dropping = $0 })
         #endif
-        .task(id: store.tree) { contents = await store.contents(of: id) }
+        .task(id: store.tree) {
+            contents = await store.contents(of: id)
+            away = await missing(contents.listing)
+        }
         .onChange(of: id) { _, _ in picked = nil }
         .onAppear { [views, tree = store.tree] in views.forget { tree.bud($0) != nil } }
     }
@@ -114,13 +130,26 @@ struct AreaPage: View {
                     Text(row?.name ?? "").textRole(.display).foregroundStyle(Theme.text).lineLimit(1)
                     Text(shownPath).textRole(.mono).foregroundStyle(Theme.text3).lineLimit(1).truncationMode(.middle)
                 }
-                Spacer(minLength: 16)
-                Segmented(
-                    selection: Binding(get: { shown }, set: { choose($0) }), options: AreaView.allCases,
-                    label: \.label, icon: { $0.icon })
-                newMenu
+                if !compact {
+                    Spacer(minLength: 16)
+                    controls
+                }
+            }
+            if compact {
+                HStack(spacing: 12) {
+                    controls
+                    Spacer(minLength: 0)
+                }
             }
         }
+    }
+
+    /// List or Gallery, and New.
+    @ViewBuilder private var controls: some View {
+        Segmented(
+            selection: Binding(get: { shown }, set: { choose($0) }), options: AreaView.allCases,
+            label: \.label, icon: { $0.icon })
+        newMenu
     }
 
     private var newMenu: some View {
@@ -153,6 +182,7 @@ struct AreaPage: View {
     }
 
     private func rowView(_ row: ListingRow) -> some View {
+        let gone = isAway(row)
         let name = HStack(spacing: 10) {
             Group {
                 if let emoji = row.emoji { Text(emoji) } else { Image(systemName: Self.icon(row.kind)) }
@@ -166,15 +196,17 @@ struct AreaPage: View {
         }
         return line(
             name: name,
-            kind: Text(row.kindText).textRole(.body).foregroundStyle(Theme.text2),
+            kind: Text(gone ? AreaListing.awayText : row.kindText).textRole(.body).foregroundStyle(Theme.text2),
             count: Text(row.count ?? "").textRole(.body).foregroundStyle(Theme.text2),
             modified: Text(row.modified.map { AreaListing.modified($0, now: store.now) } ?? "").textRole(.mono)
                 .foregroundStyle(Theme.text2)
         )
         .padding(.vertical, 10)
+        .opacity(gone ? 0.5 : 1)
         .background(selected == row.id ? Theme.leafSoft : Color.clear)
         .contentShape(Rectangle())
         .modifier(Opens(row: row, select: { select(row) }, open: { open(row) }))
+        .accessibilityHint(gone ? AreaListing.awayText : "")
     }
 
     /// Selecting a row or a card on a tap, opening it on a double tap, as List and Gallery share.
@@ -185,8 +217,17 @@ struct AreaPage: View {
 
         func body(content: Content) -> some View {
             content
+                #if os(macOS)
                 .onTapGesture(count: 2, perform: open)
                 .onTapGesture(perform: select)
+                #else
+                // A tap opens on a touch screen; it selects as well, so Space previews from a
+                // keyboard.
+                .onTapGesture {
+                    select()
+                    open()
+                }
+                #endif
                 .accessibilityElement(children: .combine)
                 .accessibilityAction { open() }
         }
@@ -198,11 +239,16 @@ struct AreaPage: View {
     }
 
     private func line(name: some View, kind: some View, count: some View, modified: some View) -> some View {
-        HStack(spacing: 12) {
+        let columns = compact ? 1 : AreaListing.columns(width: width.map(Double.init))
+        return HStack(spacing: 12) {
             name.frame(maxWidth: .infinity, alignment: .leading)
-            kind.frame(width: 200, alignment: .leading)
-            count.frame(width: 140, alignment: .leading)
-            modified.frame(width: 90, alignment: .leading)
+            if columns == 1 {
+                kind.lineLimit(1)
+            } else {
+                kind.frame(width: 200, alignment: .leading)
+            }
+            if columns >= 4 { count.frame(width: 140, alignment: .leading) }
+            if columns >= 3 { modified.frame(width: 90, alignment: .leading) }
         }
         .padding(.horizontal, 8)
     }
@@ -319,8 +365,28 @@ struct AreaPage: View {
         store.vaultFolder?.appendingPathComponent(path)
     }
 
+    /// Whether `row` is a file or repository this device does not hold.
+    private func isAway(_ row: ListingRow) -> Bool {
+        AreaListing.isAway(row, present: { !away.contains($0) })
+    }
+
+    /// The files and repositories in `listing` this device does not hold: none on the Mac, which
+    /// holds every one it lists, and none while the vault's folder is not known.
+    private func missing(_ listing: ListingRecord) async -> Set<String> {
+        #if os(macOS)
+        return []
+        #else
+        guard let root = store.vaultFolder else { return [] }
+        let paths = listing.files.map(\.path) + listing.repositories.map(\.path)
+        return await Task.detached {
+            Set(paths.filter { !FileManager.default.fileExists(atPath: root.appendingPathComponent($0).path) })
+        }.value
+        #endif
+    }
+
     private func open(_ row: ListingRow) {
-        switch AreaListing.action(for: row) {
+        guard let action = AreaListing.action(for: row, present: { !away.contains($0) }) else { return }
+        switch action {
         case .goInside(let folder), .openPage(let folder):
             store.openAsFile(folder)
         case .openFile(let path):

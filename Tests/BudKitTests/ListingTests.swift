@@ -174,6 +174,28 @@ final class ListingTests: XCTestCase {
         XCTAssertNil(AreaListing.preview(for: row("Issues")))
     }
 
+    func testAFileThisDeviceDoesNotHoldSaysSoAndDoesNotOpen() {
+        let rows = AreaListing(folder: area.id, tree: tree(), listing: record, isFolder: folders).rows
+        func row(_ name: String) -> ListingRow { rows.first { $0.name == name }! }
+        let present: (String) -> Bool = { $0 == "Newsletter/Cover.png" }
+        XCTAssertTrue(AreaListing.isAway(row("Masthead.pdf"), present: present))
+        XCTAssertNil(AreaListing.action(for: row("Masthead.pdf"), present: present), "A file that is away does not open")
+        XCTAssertTrue(AreaListing.isAway(row("site"), present: present))
+        XCTAssertFalse(AreaListing.isAway(row("Cover.png"), present: present))
+        XCTAssertEqual(AreaListing.action(for: row("Cover.png"), present: present), .openFile("Newsletter/Cover.png"))
+        XCTAssertFalse(AreaListing.isAway(row("Issues"), present: { _ in false }), "Buds travel, whatever the disk holds")
+        XCTAssertEqual(AreaListing.action(for: row("Voice and tone"), present: { _ in false }), .openPage(voice.id))
+        XCTAssertEqual(AreaListing.awayText, "Not on this device")
+    }
+
+    func testTheListDropsColumnsAsThePageNarrows() {
+        XCTAssertEqual(AreaListing.columns(width: nil), 4)
+        XCTAssertEqual(AreaListing.columns(width: 1100), 4)
+        XCTAssertEqual(AreaListing.columns(width: 780), 3)
+        XCTAssertEqual(AreaListing.columns(width: 600), 2)
+        XCTAssertEqual(AreaListing.columns(width: 393), 1)
+    }
+
     func testTheBreadcrumbAndThePath() {
         XCTAssertEqual(AreaListing.crumbs(issues.id, in: tree()), [area.id, issues.id])
         let disk = URL(fileURLWithPath: "/home/reader/Documents/Bud/Newsletter/Issues")

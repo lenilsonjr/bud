@@ -56,12 +56,17 @@ final class DayPageSnapshotTests: XCTestCase {
         store.pullFromShown = true
         XCTAssertFalse(store.pullFrom.groups.isEmpty)
         try render(store, folder: folder, name: "pull-from")
+        // The iPhone's width: neither the calendar nor Pull from beside the list.
+        try render(store, folder: folder, name: "compact", size: CGSize(width: 393, height: 852), compact: true)
     }
 
-    private func render(_ store: BudStore, folder: URL, name: String) throws {
+    private func render(
+        _ store: BudStore, folder: URL, name: String, size: CGSize = CGSize(width: 1240, height: 860), compact: Bool = false
+    ) throws {
         for scheme in [ColorScheme.light, .dark] {
             let view = DayPage(store: store)
-                .frame(width: 1240, height: 860)
+                .environment(\.compact, compact)
+                .frame(width: size.width, height: size.height)
                 .background(Theme.canvas)
             let data = try png(stillImage(view, scheme: scheme, scale: 1))
             let file = folder.appendingPathComponent("day-\(name)-\(scheme == .dark ? "dark" : "light").png")

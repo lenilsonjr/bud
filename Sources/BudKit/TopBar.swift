@@ -29,7 +29,6 @@ struct TopBar: View {
             }
             if compact && store.surface == .canvas && !store.canvasFacets.isEmpty { compactChips }
         }
-        .task { await store.devices.start() }
         .frame(maxWidth: .infinity)
         .background(Theme.window)
         .overlay(alignment: .bottom) { Theme.line.frame(height: 1) }

@@ -52,7 +52,10 @@ final class IOSCatalogTests: XCTestCase {
                     let store = stillStore()
                     store.sidebar = SidebarVisibility(followsWindow: shot.window.followsWindow)
                     try screen.prepare(store)
-                    let root = BudRootView(store: store, flags: stillFlags(shot.scheme), listensForCaptures: false)
+                    // The catalog's screens are the views from before the sidebar, as the Mac's are.
+                    let flags = stillFlags(shot.scheme)
+                    flags.classic = true
+                    let root = BudRootView(store: store, flags: flags, listensForCaptures: false)
                     let image = try picture(
                         of: root, size: shot.window.size, safeArea: shot.window.safeArea,
                         compact: shot.window.compact, scheme: shot.scheme)
@@ -65,6 +68,44 @@ final class IOSCatalogTests: XCTestCase {
         }
         for (screen, shot) in left {
             try Catalog.note(screen.name(shot), .skipped, because: Self.misfit(shot.window.size, in: room), in: out)
+        }
+    }
+
+    /// The day face: today's page and an area pushed on the iPhone, as the rows push them, and
+    /// the sidebar beside today's page and an area on the iPad.
+    func testTheDayFace() throws {
+        let out = try pictureFolder("catalog")
+        let room = try orient(.portrait)
+        for scheme in [ColorScheme.light, .dark] {
+            let suffix = scheme == .dark ? "dark" : "light"
+            for (name, open) in [("today", false), ("area", true)] {
+                let store = stillStore()
+                store.sidebar = SidebarVisibility(followsWindow: true)
+                store.dayFace = true
+                let area = try Catalog.newsletter(in: store).id
+                let item: SidebarItem = open ? .area(area) : .today
+                if open { store.add("Order the sticker proofs", todo: true, under: area) }
+                store.addJournalLine("Proofreading before lunch.")
+                store.show(item)
+                let flags = stillFlags(scheme)
+                flags.classic = false
+                let phone = Catalog.Window.phone
+                if Self.fits(phone.size, in: room) {
+                    let view = PhoneDayFace(store: store, atRows: .constant(false))
+                        .environmentObject(flags)
+                        .environment(\.compact, true)
+                        .textRole(.body)
+                        .tint(Theme.leaf)
+                    let image = try picture(of: view, size: phone.size, safeArea: phone.safeArea, compact: true, scheme: scheme)
+                    try keep(image, named: "day.\(name)-phone-\(suffix)", in: out)
+                }
+                let pad = Catalog.Window.padPortrait
+                if Self.fits(pad.size, in: room) {
+                    let root = BudRootView(store: store, flags: flags, listensForCaptures: false)
+                    let image = try picture(of: root, size: pad.size, safeArea: pad.safeArea, compact: false, scheme: scheme)
+                    try keep(image, named: "day.\(name)-\(pad.name)-\(suffix)", in: out)
+                }
+            }
         }
     }
 

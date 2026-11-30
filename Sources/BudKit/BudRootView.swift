@@ -2,8 +2,9 @@
 import Combine
 import SwiftUI
 
-/// The whole app. On the Mac, the sidebar and the page its row opens; with `Flags.classic`, and
-/// on the iPhone and the iPad, the bar across the top and the view it switches to below it.
+/// The whole app. On the Mac and the iPad, the sidebar and the page its row opens; on the
+/// iPhone, the rows, each pushing its page; with `Flags.classic`, the bar across the top and the
+/// view it switches to below it.
 public struct BudRootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var store: BudStore
@@ -14,6 +15,9 @@ public struct BudRootView: View {
     /// This window's place among the windows that listen for captures.
     @State private var listener: UUID?
     #if os(iOS)
+    /// Whether the iPhone shows the rows rather than a page over them, kept here so a turn of the
+    /// iPad that brings the iPhone's layout back finds the same page.
+    @State private var phoneAtRows = true
     @Environment(\.horizontalSizeClass) private var sizeClass
     private var compact: Bool { sizeClass == .compact }
     #else
@@ -37,7 +41,11 @@ public struct BudRootView: View {
     public var body: some View {
         VStack(spacing: 0) {
             if dayFace {
+                #if os(iOS)
+                if compact { PhoneDayFace(store: store, atRows: $phoneAtRows) } else { DayFace(store: store) }
+                #else
                 DayFace(store: store)
+                #endif
             } else {
                 TopBar(store: store, onAdd: { store.perform(.capture) }, onSearch: { store.perform(.goAnywhere) })
                 surface
@@ -80,6 +88,8 @@ public struct BudRootView: View {
         // Every keycap and key binding in the window reads the store's layout.
         .environment(\.keys, store.keys)
         .environment(\.goAnywhere, { store.perform(.goAnywhere) })
+        // The devices start once for the window, whichever face it shows.
+        .task { await store.devices.start() }
         .onAppear { store.dayFace = dayFace }
         .onChange(of: dayFace) { _, now in store.dayFace = now }
         .onAppear {
@@ -104,13 +114,13 @@ public struct BudRootView: View {
         }
     }
 
-    /// Whether the window is the sidebar's: on the Mac, at a full width, unless the classic views
-    /// are asked for.
+    /// Whether the window is the sidebar's: on the Mac at a full width, and on the iPhone and the
+    /// iPad, unless the classic views are asked for.
     private var dayFace: Bool {
         #if os(macOS)
         return !flags.classic && !compact
         #else
-        return false
+        return !flags.classic
         #endif
     }
 

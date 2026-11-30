@@ -74,6 +74,9 @@ public final class BudStore: ObservableObject {
     @Published public var opened: SidebarItem? = .today
     /// The to-do with to-dos inside whose page shows over the sidebar's row, opened from a list;
     /// nil for none. Another row or page closes it.
+    /// Counts each ask to open something: a row, a bud, a project, a place or a lens. The
+    /// iPhone pushes a page on each, even one already open.
+    @Published public private(set) var navigations = 0
     @Published public private(set) var project: UUID? {
         didSet { if project != oldValue { editingProject = false } }
     }
@@ -1291,6 +1294,7 @@ public final class BudStore: ObservableObject {
 
     /// Open as file: the Files view with this bud as the page. The center is the selection there.
     public func openAsFile(_ id: UUID) {
+        navigations += 1
         center = id
         clearPages()
         surface = .files
@@ -1309,6 +1313,7 @@ public final class BudStore: ObservableObject {
     /// Opens a row of the Mac's sidebar. An area becomes the center, so its page is the one
     /// shown and the document's commands act on it; the Archive is its page.
     public func show(_ item: SidebarItem) {
+        navigations += 1
         opened = item
         project = nil
         switch item {
@@ -1333,6 +1338,7 @@ public final class BudStore: ObservableObject {
     public func openProject(_ id: UUID) {
         guard tree.bud(id) != nil else { return }
         guard isProject(id) else { return openAsFile(id) }
+        navigations += 1
         project = id
     }
 
@@ -1383,6 +1389,7 @@ public final class BudStore: ObservableObject {
 
     /// The Files view on a lens.
     public func open(_ lens: Lens) {
+        navigations += 1
         self.lens = lens
         surface = .files
         if dayFace { opened = nil }
@@ -1391,6 +1398,7 @@ public final class BudStore: ObservableObject {
     /// The Files view on a place. On the sidebar the Archive is its row; the others are pages
     /// with no row.
     public func open(_ place: Place) {
+        navigations += 1
         lens = nil
         self.place = place
         surface = .files

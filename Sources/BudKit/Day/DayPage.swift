@@ -3,9 +3,12 @@ import SwiftUI
 
 /// Today: the date and the weekday, Left from when anything is, the to-dos whose `when` is
 /// today with a line to add one, the journal below, Pull from when shown, and the day's calendar
-/// on the right.
+/// on the right. A narrow page gives the list its room first: Pull from takes the calendar's
+/// place, or the calendar goes; at a compact width, an iPhone, neither shows beside the list and
+/// the calendar has its own row.
 struct DayPage: View {
     @ObservedObject var store: BudStore
+    @Environment(\.compact) private var compact
     @StateObject private var focus = TodoFocus()
     @State private var newTodo = ""
     @State private var newLine = ""
@@ -26,20 +29,19 @@ struct DayPage: View {
                     Theme.line.frame(height: 1).padding(.vertical, 24)
                     journal
                 }
-                .padding(.horizontal, 48)
-                .padding(.top, 40)
+                .padding(.horizontal, compact ? 20 : 48)
+                .padding(.top, compact ? 20 : 40)
                 .padding(.bottom, 48)
                 .frame(maxWidth: .infinity, alignment: .topLeading)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            if store.pullFromShown {
+            if showsPullFrom {
                 PullFromColumn(store: store)
                     .frame(width: PullFromColumn.width)
                     .frame(maxHeight: .infinity, alignment: .top)
                     .overlay(alignment: .leading) { Theme.line.frame(width: 1) }
             }
-            // On a narrow page Pull from takes the calendar's place, so the list keeps its width.
-            if !store.pullFromShown || width >= Self.listMinWidth + PullFromColumn.width + Self.calendarWidth {
+            if showsCalendar {
                 calendarColumn
                     .frame(width: Self.calendarWidth)
                     .frame(maxHeight: .infinity, alignment: .top)
@@ -63,6 +65,17 @@ struct DayPage: View {
 
     static let calendarWidth: CGFloat = 320
     static let listMinWidth: CGFloat = 520
+
+    /// Pull from beside the list when asked for, at any width but a compact one.
+    private var showsPullFrom: Bool { !compact && store.pullFromShown }
+
+    /// The calendar beside the list where the list keeps its room: beside Pull from on a wide
+    /// page, in its place on a narrower one, and gone below that.
+    private var showsCalendar: Bool {
+        guard !compact else { return false }
+        let beside = Self.listMinWidth + Self.calendarWidth + (showsPullFrom ? PullFromColumn.width : 0)
+        return width >= beside
+    }
 
     /// The day's calendar: today's timed to-dos and events by the hour.
     private var calendarColumn: some View {
@@ -101,11 +114,13 @@ struct DayPage: View {
                     .foregroundStyle(Theme.text)
             }
             Spacer(minLength: 16)
-            Button { store.pullFromShown.toggle() } label: {
-                Label("Pull from", systemImage: "sidebar.right")
+            if !compact {
+                Button { store.pullFromShown.toggle() } label: {
+                    Label("Pull from", systemImage: "sidebar.right")
+                }
+                .buttonStyle(.budSecondary)
+                .accessibilityAddTraits(store.pullFromShown ? .isSelected : [])
             }
-            .buttonStyle(.budSecondary)
-            .accessibilityAddTraits(store.pullFromShown ? .isSelected : [])
         }
         .padding(.bottom, 28)
     }

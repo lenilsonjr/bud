@@ -23,14 +23,18 @@ final class AreaPageSnapshotTests: XCTestCase {
                            modified: now.addingTimeInterval(-3 * 86_400)),
             ],
             repositories: [RepositoryRecord(path: "Launch the newsletter/site", name: "site", branch: "main", modified: now)])
-        for scheme in [ColorScheme.light, .dark] {
-            let view = AreaPage(id: area.id, store: store, contents: FolderContents(listing: listing))
-                .frame(width: 1100, height: 760)
-                .background(Theme.canvas)
-            let data = try png(stillImage(view, scheme: scheme, scale: 2))
-            let file = folder.appendingPathComponent("area-list-\(scheme == .dark ? "dark" : "light").png")
-            try data.write(to: file)
-            XCTAssertGreaterThan(data.count, 5_000, "\(file.lastPathComponent) looks empty")
+        // The Mac's width, and the iPhone's, where the table keeps the name and the kind.
+        for (name, size, compact) in [("area-list", CGSize(width: 1100, height: 760), false), ("area-compact", CGSize(width: 393, height: 852), true)] {
+            for scheme in [ColorScheme.light, .dark] {
+                let view = AreaPage(id: area.id, store: store, contents: FolderContents(listing: listing))
+                    .environment(\.compact, compact)
+                    .frame(width: size.width, height: size.height)
+                    .background(Theme.canvas)
+                let data = try png(stillImage(view, scheme: scheme, scale: 2))
+                let file = folder.appendingPathComponent("\(name)-\(scheme == .dark ? "dark" : "light").png")
+                try data.write(to: file)
+                XCTAssertGreaterThan(data.count, 5_000, "\(file.lastPathComponent) looks empty")
+            }
         }
     }
 }
