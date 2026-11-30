@@ -2,8 +2,9 @@
 //! thing written that day with the time it was written, as in `- 09:10 Slept well.`
 //!
 //! A day's file is a list any Markdown editor shows as one; lines that are not journal lines,
-//! such as a heading written by hand, stay where they are. The files sync like any bud and are
-//! indexed in the journal place, which no listing of buds shows.
+//! such as a heading written by hand, stay where they are. The day files sync like any bud and
+//! are indexed in the journal place, which no listing of buds shows. Anything else in `Journal/`
+//! is an ordinary bud.
 
 use crate::{edit, index_found, lock, scan, Error, Result, Vault};
 use std::path::Path;
@@ -37,7 +38,7 @@ impl JournalLine {
 }
 
 /// `2026-11-30`.
-fn is_date(date: &str) -> bool {
+pub(crate) fn is_date(date: &str) -> bool {
     let b = date.as_bytes();
     b.len() == 10
         && b.iter().enumerate().all(|(i, c)| {
@@ -97,7 +98,11 @@ impl Vault {
             time: time.to_string(),
             text,
         };
-        let old = std::fs::read_to_string(self.root.join(&path)).unwrap_or_default();
+        let old = match std::fs::read_to_string(self.root.join(&path)) {
+            Ok(text) => text,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(err) => return Err(err.into()),
+        };
         let mut lines: Vec<&str> = old.lines().collect();
         let parsed: Vec<Option<JournalLine>> = lines.iter().map(|l| JournalLine::read(l)).collect();
         let at = parsed
@@ -116,8 +121,10 @@ impl Vault {
     /// there was one.
     pub fn remove_journal_line(&mut self, date: &str, line: &JournalLine) -> Result<bool> {
         let path = day_path(date)?;
-        let Ok(old) = std::fs::read_to_string(self.root.join(&path)) else {
-            return Ok(false);
+        let old = match std::fs::read_to_string(self.root.join(&path)) {
+            Ok(text) => text,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+            Err(err) => return Err(err.into()),
         };
         let mut lines: Vec<&str> = old.lines().collect();
         let Some(at) = lines
@@ -132,7 +139,7 @@ impl Vault {
     }
 
     /// Write a day's file and let its row follow, so the next sync takes the change.
-    fn write_day(&mut self, path: &str, lines: &[&str]) -> Result<()> {
+    pub(crate) fn write_day(&mut self, path: &str, lines: &[&str]) -> Result<()> {
         let absolute = self.root.join(path);
         std::fs::create_dir_all(self.root.join(JOURNAL))?;
         let mut text = lines.join("\n");

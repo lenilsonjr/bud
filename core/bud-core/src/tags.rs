@@ -563,11 +563,11 @@ impl Vault {
     /// shown the way most of its buds write it (the first in order on a tie).
     pub fn tags(&self) -> Result<Vec<TagCount>> {
         let conn = lock(&self.conn);
-        let mut stmt = conn.prepare(
+        let mut stmt = conn.prepare(concat!(
             "SELECT bud_tags.key, bud_tags.tag, count(*) FROM bud_tags
-             JOIN buds ON buds.rowid = bud_tags.source WHERE buds.place NOT IN ('trash', 'journal')
-             GROUP BY bud_tags.key, bud_tags.tag ORDER BY bud_tags.key, count(*) DESC, bud_tags.tag",
-        )?;
+             JOIN buds ON buds.rowid = bud_tags.source WHERE buds.place NOT IN ", hidden_places!(), "
+             GROUP BY bud_tags.key, bud_tags.tag ORDER BY bud_tags.key, count(*) DESC, bud_tags.tag"
+        ))?;
         let rows: Vec<(String, String, i64)> = stmt
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
             .collect::<std::result::Result<_, _>>()?;
@@ -626,12 +626,13 @@ impl Vault {
         }
         let paths: Vec<String> = {
             let conn = lock(&self.conn);
-            let mut stmt = conn.prepare(
+            let mut stmt = conn.prepare(&format!(
                 "SELECT DISTINCT buds.path FROM bud_tags JOIN buds ON buds.rowid = bud_tags.source
-                 WHERE buds.place != 'trash' AND buds.path LIKE '%.md'
+                 WHERE buds.place NOT IN {} AND buds.path LIKE '%.md'
                  AND (bud_tags.key = ?1 OR substr(bud_tags.key, 1, length(?1) + 1) = ?1 || '/')
                  ORDER BY buds.path",
-            )?;
+                hidden_places!()
+            ))?;
             let rows = stmt.query_map(params![key(&from)], |r| r.get(0))?;
             rows.collect::<std::result::Result<_, _>>()?
         };
@@ -698,8 +699,9 @@ impl Vault {
         };
         let conn = lock(&self.conn);
         let mut stmt = conn.prepare(&format!(
-            "{SELECT} WHERE place NOT IN ('trash', 'journal') AND rowid IN
-             (SELECT source FROM bud_tags WHERE key = ?1) ORDER BY path"
+            "{SELECT} WHERE place NOT IN {} AND rowid IN
+             (SELECT source FROM bud_tags WHERE key = ?1) ORDER BY path",
+            hidden_places!()
         ))?;
         let rows = stmt.query_map(params![key(&tag)], read_bud)?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)

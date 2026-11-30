@@ -1,10 +1,12 @@
 //! Walk a vault folder and say which buds and pictures are in it, without reading any file body.
 //!
 //! The rules are ADR-002's: a Markdown file is a bud; a folder with the same name beside it holds
-//! its children; a folder with no such file is a bud of its own; `Inbox/`, `Archive/`,
-//! `Journal/` and `.trash/` at the root are places, not buds; other dot folders are skipped. A picture file is
+//! its children; a folder with no such file is a bud of its own; `Inbox/`, `Archive/` and
+//! `.trash/` at the root are places, not buds; a day of the journal, `Journal/2026-11-30.md`, is
+//! in the journal place, and `Journal/` is a bud only when it holds more than days; other dot folders are skipped. A picture file is
 //! an attachment, found by its extension; any other file is skipped.
 
+use crate::journal::{is_date, JOURNAL};
 use crate::{Attachment, Place};
 use std::path::{Component, Path, PathBuf};
 use std::time::UNIX_EPOCH;
@@ -30,7 +32,7 @@ pub struct Walked {
     pub pictures: Vec<Attachment>,
 }
 
-pub(crate) const RESERVED: [&str; 5] = ["Inbox", "Archive", "Warehouse", "Journal", ".trash"];
+pub(crate) const RESERVED: [&str; 4] = ["Inbox", "Archive", "Warehouse", ".trash"];
 
 /// The extensions, in lower case, of the files that are pictures.
 const PICTURES: [&str; 7] = ["png", "jpg", "jpeg", "gif", "heic", "webp", "svg"];
@@ -151,6 +153,10 @@ fn classify(
         if sibling_file(root, relative).exists() {
             return None;
         }
+        // The journal's folder holding only days is the place, not a bud.
+        if depth == 1 && name == JOURNAL && !holds_more_than_days(&absolute) {
+            return None;
+        }
         let parent = parent_bud(root, relative.parent().unwrap_or(Path::new("")));
         Some(Found {
             path: rel,
@@ -163,7 +169,11 @@ fn classify(
         })
     } else if is_file {
         let title = name.strip_suffix(".md")?.to_string();
-        let parent = parent_bud(root, relative.parent().unwrap_or(Path::new("")));
+        let parent = if is_journal_day(relative) {
+            None
+        } else {
+            parent_bud(root, relative.parent().unwrap_or(Path::new("")))
+        };
         Some(Found {
             path: rel,
             parent,
@@ -176,6 +186,33 @@ fn classify(
     } else {
         None
     }
+}
+
+/// True for `Journal/2026-11-30.md`: a day of the journal, not a bud.
+pub(crate) fn is_journal_day(relative: &Path) -> bool {
+    let mut parts = relative.components();
+    match (parts.next(), parts.next(), parts.next()) {
+        (Some(Component::Normal(dir)), Some(Component::Normal(file)), None) => {
+            dir == JOURNAL
+                && file
+                    .to_str()
+                    .and_then(|f| f.strip_suffix(".md"))
+                    .is_some_and(is_date)
+        }
+        _ => false,
+    }
+}
+
+/// Whether the journal's folder holds anything besides days and dot entries.
+fn holds_more_than_days(dir: &Path) -> bool {
+    std::fs::read_dir(dir).is_ok_and(|entries| {
+        entries.flatten().any(|entry| {
+            let name = entry.file_name().to_string_lossy().to_string();
+            let day = entry.file_type().is_ok_and(|t| t.is_file())
+                && name.strip_suffix(".md").is_some_and(is_date);
+            !name.starts_with('.') && !day
+        })
+    })
 }
 
 fn classify_picture(relative: &Path, size: u64, mtime: i64) -> Option<Attachment> {
@@ -212,12 +249,14 @@ pub(crate) fn sibling_file(root: &Path, dir: &Path) -> PathBuf {
 }
 
 pub(crate) fn place_of(relative: &Path) -> Place {
+    if is_journal_day(relative) {
+        return Place::Journal;
+    }
     match relative.components().next() {
         Some(Component::Normal(first)) => match first.to_string_lossy().as_ref() {
             "Inbox" => Place::Inbox,
             "Archive" => Place::Archive,
             "Warehouse" => Place::Warehouse,
-            "Journal" => Place::Journal,
             ".trash" => Place::Trash,
             _ => Place::Everything,
         },

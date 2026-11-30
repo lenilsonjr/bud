@@ -7,6 +7,17 @@
 //! [`Vault::rename`], [`Vault::move_to`], [`Vault::trash`] and [`Vault::restore`]: each changes
 //! the file first and the index row after.
 
+/// The places no listing of buds shows, as SQL for `place NOT IN`: the Trash and the journal.
+/// `hidden_places!(warehouse)` leaves the Warehouse's templates out too.
+macro_rules! hidden_places {
+    () => {
+        "('trash', 'journal')"
+    };
+    (warehouse) => {
+        "('trash', 'journal', 'warehouse')"
+    };
+}
+
 mod attachments;
 mod edit;
 mod frontmatter;

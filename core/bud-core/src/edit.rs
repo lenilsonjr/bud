@@ -450,7 +450,8 @@ impl Vault {
     pub fn planted(&self, from: &str) -> Result<Option<Bud>> {
         let conn = lock(&self.conn);
         let mut stmt = conn.prepare(&format!(
-            "{SELECT} WHERE planted_from = ?1 AND place != 'trash' ORDER BY path LIMIT 1"
+            "{SELECT} WHERE planted_from = ?1 AND place NOT IN {} ORDER BY path LIMIT 1",
+            hidden_places!()
         ))?;
         Ok(stmt.query_row(params![from], read_bud).optional()?)
     }
@@ -476,7 +477,7 @@ impl Vault {
     pub(crate) fn parent_dir(&self, parent: Option<&str>) -> Result<String> {
         match parent {
             None => Ok(String::new()),
-            Some(place @ ("Inbox" | "Archive" | "Warehouse" | "Journal")) => Ok(place.to_string()),
+            Some(place @ ("Inbox" | "Archive" | "Warehouse")) => Ok(place.to_string()),
             Some(path) => {
                 self.bud(path)?
                     .ok_or_else(|| Error::NoSuchBud(path.to_string()))?;

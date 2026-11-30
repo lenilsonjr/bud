@@ -479,7 +479,6 @@ fn place_root(place: Place) -> Option<&'static str> {
         Place::Inbox => Some("Inbox"),
         Place::Archive => Some("Archive"),
         Place::Warehouse => Some("Warehouse"),
-        Place::Journal => Some("Journal"),
         _ => None,
     }
 }
@@ -804,7 +803,13 @@ impl Vault {
             None => place_root(tree.place(node).unwrap_or(Place::Everything)).map(str::to_string),
         };
         let title = tree.name(node).unwrap_or_else(|| "Untitled".to_string());
-        let dir = self.parent_dir(parent.as_deref())?;
+        // A day of the journal comes back to the journal, written as a day.
+        let journal = parent.is_none() && tree.place(node) == Some(Place::Journal);
+        let dir = if journal {
+            crate::JOURNAL.to_string()
+        } else {
+            self.parent_dir(parent.as_deref())?
+        };
         let leaf = crate::sanitize_filename(&title);
         let path = if dir.is_empty() {
             format!("{leaf}.md")
@@ -818,7 +823,12 @@ impl Vault {
             }
             return self.adopt_doc(&path, id, bytes);
         }
-        let path = self.create(parent.as_deref(), &title, crate::Kind::Note, None)?;
+        let path = if journal {
+            self.write_day(&path, &[])?;
+            path
+        } else {
+            self.create(parent.as_deref(), &title, crate::Kind::Note, None)?
+        };
         // The file starts empty: what it holds comes from the document, not from the defaults
         // `create` writes, which would leave an empty property block behind.
         let absolute = self.root.join(&path);
@@ -1220,7 +1230,8 @@ impl Vault {
                     bud.parent.is_none() && bud.place == place
                 }
             };
-            if !settled {
+            let journal = parent.is_none() && tree.place(node) == Some(Place::Journal);
+            if !settled && !journal {
                 let target = match &parent {
                     Some(parent) => Some(parent.as_str()),
                     None => place_root(tree.place(node).unwrap_or(Place::Everything)),
