@@ -59,7 +59,7 @@ struct TodoCardPicker: View {
         case .link:
             TodoLinkPicker(link: TodoText.firstURL(in: bud.body)) { store.setLink(bud.id, $0); done() }
         case .repeats:
-            EmptyView()
+            TodoRepeatPicker(rule: store.repeatRule(of: bud.id), when: bud.when, now: store.now) { store.setRepeat(bud.id, $0); done() }
         }
     }
 }
@@ -452,6 +452,103 @@ struct TodoLinkPicker: View {
             .padding(.top, 6)
         }
         .onAppear { focused = true }
+    }
+}
+
+/// Every day, every week on a weekday or every month on a day, at a time, or no repeat. The
+/// choice waits for the button, so a weekday and a time are set together.
+struct TodoRepeatPicker: View {
+    let rule: Trigger.Rule?
+    let choose: (Trigger.Rule?) -> Void
+    @State private var draft: Trigger.Rule
+
+    init(rule: Trigger.Rule?, when: Date?, now: Date, calendar: Calendar = .current, choose: @escaping (Trigger.Rule?) -> Void) {
+        self.rule = rule
+        self.choose = choose
+        _draft = State(initialValue: rule ?? TodoRepeat.draft(when: when, now: now, calendar: calendar))
+    }
+
+    private static let names: [Trigger.Rule.Every: String] = [.day: "Every day", .week: "Every week", .month: "Every month"]
+
+    var body: some View {
+        let text = TodoRepeat.text(draft)
+        TodoPickerPanel(title: "Repeat") {
+            ForEach(Trigger.Rule.Every.allCases, id: \.self) { every in
+                TodoPickerLine(icon: nil, title: Self.names[every] ?? "", lit: draft.every == every) { draft.every = every }
+            }
+            switch draft.every {
+            case .day: EmptyView()
+            case .week:
+                HStack(spacing: 0) {
+                    ForEach(1...7, id: \.self) { day in
+                        cell(String(TodoRepeat.weekday(day).prefix(1)), picked: draft.weekday == day, label: TodoRepeat.weekday(day)) {
+                            draft.weekday = day
+                        }
+                    }
+                }
+                .padding(.vertical, 4)
+            case .month:
+                VStack(spacing: 2) {
+                    ForEach(0..<4, id: \.self) { week in
+                        HStack(spacing: 0) {
+                            ForEach(1...7, id: \.self) { column in
+                                let day = week * 7 + column
+                                cell("\(day)", picked: draft.day == day, label: "\(day)") { draft.day = day }
+                            }
+                        }
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+            HStack(spacing: 8) {
+                Text("At").textRole(.label).foregroundStyle(Theme.text3)
+                Spacer()
+                stepButton("minus", label: "Earlier") { draft = TodoRepeat.moved(draft, by: -1) }
+                Text(TodoRepeat.time(draft)).textRole(.mono).foregroundStyle(Theme.text).frame(minWidth: 64)
+                stepButton("plus", label: "Later") { draft = TodoRepeat.moved(draft, by: 1) }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            Button { choose(draft) } label: {
+                Text("Repeat \(text.prefix(1).lowercased() + text.dropFirst()), \(TodoRepeat.time(draft))")
+                    .textRole(.label)
+                    .foregroundStyle(Theme.onLeaf)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+                    .background(Theme.leafFill, in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 8)
+            .padding(.bottom, 4)
+            TodoPickerLine(icon: "xmark", title: "Doesn\u{2019}t repeat", lit: rule == nil) { choose(nil) }
+        }
+    }
+
+    private func cell(_ title: String, picked: Bool, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            ZStack {
+                Circle().fill(picked ? Theme.leafFill : .clear)
+                Text(title).textRole(.label).foregroundStyle(picked ? Theme.onLeaf : Theme.text)
+            }
+            .frame(width: 28, height: 28)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity)
+        .accessibilityLabel(label)
+    }
+
+    private func stepButton(_ icon: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .imageScale(.small)
+                .foregroundStyle(Theme.text2)
+                .frame(width: 24, height: 22)
+                .overlay(RoundedRectangle(cornerRadius: Radius.sm, style: .continuous).strokeBorder(Theme.line, lineWidth: 1))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
     }
 }
 #endif

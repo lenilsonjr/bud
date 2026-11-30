@@ -1834,7 +1834,9 @@ extension BudStore {
             var skipped: String?
             if let template = tree.templates().first(where: { $0.text == trigger.template }) {
                 if let place = place(of: trigger) {
-                    stamp(template.id, into: place, key: Tree.stampKey(template.text, at: occurrence), at: occurrence)
+                    let copy = stamp(template.id, into: place, key: Tree.stampKey(template.text, at: occurrence), at: occurrence)
+                    // A repeat's copy lands on the day and at the time it came round for.
+                    if trigger.todo != nil, let copy, copy.when == nil { put(copy.id, when: occurrence, length: nil) }
                 } else {
                     skipped = "\(trigger.intoName) is gone"
                 }
@@ -1855,6 +1857,78 @@ extension BudStore {
                 try? await Task.sleep(for: .seconds(60))
             }
         }
+    }
+}
+
+// MARK: a to-do's repeat
+
+extension BudStore {
+    /// The repeat a to-do belongs to: the one set on it, or the one that landed it as a copy.
+    public func repeatTrigger(of id: UUID) -> Trigger? {
+        guard let bud = tree.bud(id) else { return nil }
+        let at = path(id)
+        return triggers.first { $0.repeats(bud, at: at) }
+    }
+
+    public func repeatRule(of id: UUID) -> Trigger.Rule? { repeatTrigger(of: id)?.rule }
+
+    /// Makes a to-do repeat on `rule`, or stop repeating with nil. The to-do stays as it is, the
+    /// first of its copies; a copy of it as it is now, with the to-dos inside, goes to the
+    /// Warehouse, and a trigger lands a fresh copy of that where the to-do lives each time the
+    /// rule comes round. Setting it again takes a new copy and starts the schedule afresh.
+    /// Stopping drops the trigger and the Warehouse copy and keeps every copy already landed.
+    public func setRepeat(_ id: UUID, _ rule: Trigger.Rule?) {
+        guard let bud = tree.bud(id) else { return }
+        let old = repeatTrigger(of: id)
+        if let old {
+            deleteTrigger(old.id)
+            if let kept = tree.templates().first(where: { $0.text == old.template }) { remove(kept.id) }
+        }
+        guard let rule, let template = keepCopy(of: id) else { return }
+        let parent = tree.parent(of: id) ?? rootID
+        var trigger = Trigger(
+            name: bud.text, template: template.text, into: triggerPath(of: parent), intoName: tree.title(of: parent), rule: rule,
+            created: now
+        )
+        trigger.todo = old?.todo ?? path(id)
+        save(trigger)
+    }
+
+    /// Copies a bud and what is inside it into the Warehouse; the to-dos in the copy start open.
+    private func keepCopy(of id: UUID) -> Bud? {
+        guard let top = tree.bud(id) else { return nil }
+        let now = self.now
+        let inside = tree.walk(under: id)
+        var copies: [UUID: UUID] = [id: UUID()]
+        for bud in inside { copies[bud.id] = UUID() }
+        var made: Bud?
+        commit { tree in
+            made = tree.add(top.text, todo: top.isTodo, under: warehouseID, id: copies[id]!, created: now)
+            if !top.body.isEmpty { tree.setBody(copies[id]!, top.body) }
+            for bud in inside {
+                guard let copy = copies[bud.id], let up = copies[bud.parent] else { continue }
+                _ = tree.add(bud.text, todo: bud.isTodo, under: up, id: copy, created: now)
+                if !bud.body.isEmpty { tree.setBody(copy, bud.body) }
+            }
+        }
+        guard let made else { return nil }
+        write { [self] vault in
+            let file = try await vault.create(
+                parent: parentPath(warehouseID), title: top.text, kind: top.isTodo ? .todo : .note, source: nil,
+                preferredPath: made.id.uuidString
+            )
+            book.learn(made.id, at: file)
+            if !top.body.isEmpty { try await vault.setBody(file, top.body) }
+            for bud in inside {
+                guard let copy = copies[bud.id], let up = copies[bud.parent] else { continue }
+                let file = try await vault.create(
+                    parent: path(up), title: bud.text, kind: bud.isTodo ? .todo : .note, source: nil, preferredPath: copy.uuidString
+                )
+                book.learn(copy, at: file)
+                if !bud.body.isEmpty { try await vault.setBody(file, bud.body) }
+            }
+        }
+        return made
     }
 }
 

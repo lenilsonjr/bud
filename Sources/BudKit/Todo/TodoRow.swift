@@ -187,7 +187,7 @@ struct TodoCard: View {
                         }
                     }
                 }
-                TodoCardIcons(parts: TodoCardPart.parts(for: bud, row: row, now: now), bud: bud, area: row.area?.id, store: store)
+                TodoCardIcons(parts: TodoCardPart.parts(for: bud, row: row, now: now, repeats: store?.repeatRule(of: bud.id)), bud: bud, area: row.area?.id, store: store)
             }
             .padding(.leading, 28)
         }
@@ -199,7 +199,7 @@ struct TodoCard: View {
 }
 
 /// The one row of icons on an open to-do. A set part shows its value beside its icon, an unset
-/// one only the icon; a click on either opens its picker. Repeat only shows.
+/// one only the icon; a click on either opens its picker.
 struct TodoCardIcons: View {
     let parts: [TodoCardPart]
     var bud: Bud?
@@ -212,7 +212,7 @@ struct TodoCardIcons: View {
     var body: some View {
         HStack(spacing: 12) {
             ForEach(parts) { part in
-                if let bud, let store, part.kind != .repeats {
+                if let bud, let store {
                     Button { picking = part.kind } label: { label(part) }
                         .buttonStyle(.plain)
                         .popover(isPresented: still ? .constant(false) : opened(part.kind), arrowEdge: .bottom) {

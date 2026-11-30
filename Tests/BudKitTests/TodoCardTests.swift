@@ -106,6 +106,31 @@ final class TodoCardTests: XCTestCase {
         XCTAssertEqual(TodoCardPart.parts(for: review, row: bareRow, now: now, calendar: utc).map(\.value), [nil, nil, nil, "Q4 roadmap", nil, nil])
     }
 
+    func testTheRepeatShowsItsValueWithNoLabel() {
+        let lookup = TodoLookup(tree())
+        let row = TodoRowParts(review, in: lookup, mixesAreas: false, now: now, calendar: utc)
+        let value = { (rule: Trigger.Rule?) in
+            TodoCardPart.parts(for: self.review, row: row, now: self.now, calendar: self.utc, repeats: rule).last?.value
+        }
+        XCTAssertNil(value(nil), "a to-do that does not repeat shows the icon alone")
+        XCTAssertEqual(value(.init(every: .month, day: 15)), "Every month on the 15th")
+        XCTAssertEqual(value(.init(every: .week, weekday: 2)), "Every Monday")
+        XCTAssertEqual(value(.init(every: .day, hour: 7)), "Every day")
+        XCTAssertEqual(TodoCardPart.parts(for: review, row: row, now: now, calendar: utc, repeats: .init(every: .day)).last?.kind, .repeats)
+    }
+
+    func testTheRepeatPickerStartsFromTheTodosDayAndStepsAQuarter() {
+        let afternoon = utc.date(from: DateComponents(year: 2026, month: 12, day: 15, hour: 14, minute: 30))!
+        let draft = TodoRepeat.draft(when: afternoon, now: now, calendar: utc)
+        XCTAssertEqual(draft, Trigger.Rule(every: .week, hour: 14, minute: 30, weekday: 3, day: 15), "a Tuesday at 14:30")
+        let bare = TodoRepeat.draft(when: nil, now: now, calendar: utc)
+        XCTAssertEqual(TodoRepeat.time(bare), "09:00", "no time of its own starts at nine")
+        XCTAssertEqual(bare.weekday, 2, "on today's weekday")
+        XCTAssertEqual(TodoRepeat.time(TodoRepeat.moved(draft, by: 2)), "15:00")
+        XCTAssertEqual(TodoRepeat.time(TodoRepeat.moved(bare, by: -100)), "00:00")
+        XCTAssertEqual(TodoRepeat.time(TodoRepeat.moved(bare, by: 100)), "23:45")
+    }
+
     func testWhatEachWhenChoiceWrites() {
         let afternoon = utc.date(from: DateComponents(year: 2026, month: 12, day: 3, hour: 14, minute: 30))!
         let midnight = { (day: Int) in self.utc.date(from: DateComponents(year: 2026, month: day < 30 ? 12 : 11, day: day))! }

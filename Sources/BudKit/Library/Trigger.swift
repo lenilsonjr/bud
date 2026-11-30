@@ -21,6 +21,8 @@ public struct Trigger: Codable, Hashable, Sendable, Identifiable {
     public var holderName: String?
     /// The newest firings first, at most `kept`.
     public var log: [Firing]
+    /// The vault path of the to-do a repeat was set on; nil for a trigger made in the Library.
+    public var todo: String?
 
     public struct Firing: Codable, Hashable, Sendable {
         /// The occurrence it stamped, not when the device got to it.
@@ -47,6 +49,12 @@ public struct Trigger: Codable, Hashable, Sendable, Identifiable {
         self.enabled = enabled
         self.created = created
         log = []
+    }
+
+    /// Whether this is `bud`'s repeat: set on it, at `path`, or the one that landed it.
+    public func repeats(_ bud: Bud, at path: String) -> Bool {
+        guard let todo else { return false }
+        return todo == path || (bud.from?.hasPrefix("tpl/\(template)/") ?? false)
     }
 
     /// The last occurrence it stamped or skipped; its creation before the first.
