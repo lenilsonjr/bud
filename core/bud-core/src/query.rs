@@ -5,6 +5,7 @@
 //! Trails are computed in SQL: a recursive CTE walks `parent` up from each result, and the titles
 //! come back root first. The trail leaves out the bud itself and is empty at the top of a place.
 
+use crate::links::resolve;
 use crate::{lock, read_bud, Bud, Result, Vault, SELECT};
 use rusqlite::{params, Connection};
 use std::collections::{HashMap, HashSet};
@@ -91,60 +92,6 @@ const BY_URGENCY: &str = "ORDER BY due IS NULL, due, when_date IS NULL, when_dat
 const OPEN_TODO: &str = concat!(
     "state = 'open' AND place NOT IN ",
     hidden_places!(warehouse)
-);
-
-/// Each open to-do and a to-do inside it, as `inside(parent, path)`, each pair once: its to-do
-/// children, and the to-dos it links to from a list line of its body. A link resolves the way
-/// `links::resolve` resolves it: the title as written, then in any case, then the path, and only
-/// when one bud alone holds the best of those. A list line is one whose text before the link,
-/// spaces and tabs dropped, starts with `- `, `* ` or `+ `. The CTEs, to follow a `WITH`.
-const INSIDE: &str = concat!(
-    "listed(source, position, target, holder) AS MATERIALIZED (
-         SELECT source, position, target, holder FROM (
-             SELECT l.source, l.position, l.target, h.path AS holder,
-                    CAST(substr(CAST(h.body AS BLOB), 1, l.position) AS TEXT) AS head
-             FROM links l JOIN buds h ON h.rowid = l.source
-             WHERE l.kind = 'link' AND h.state = 'open'
-         )
-         WHERE substr(ltrim(substr(head, length(rtrim(head, replace(head, char(10), ''))) + 1),
-                            ' ' || char(9)), 1, 2) IN ('- ', '* ', '+ ')
-     ),
-     named(source, position, holder, path, title, target) AS (
-         SELECT l.source, l.position, l.holder, t.path, t.title, l.target
-         FROM listed l JOIN buds t ON t.title = l.target COLLATE NOCASE
-         UNION
-         SELECT l.source, l.position, l.holder, t.path, t.title, l.target
-         FROM listed l JOIN buds t ON t.path = l.target
-         UNION
-         SELECT l.source, l.position, l.holder, t.path, t.title, l.target
-         FROM listed l JOIN buds t ON t.path = l.target || '.md'
-     ),
-     found(source, position, holder, path, rank) AS MATERIALIZED (
-         SELECT n.source, n.position, n.holder, n.path,
-                CASE WHEN n.title = n.target THEN 0
-                     WHEN lower(n.title) = lower(n.target) THEN 1 ELSE 2 END
-         FROM named n JOIN buds t ON t.path = n.path
-         WHERE t.place NOT IN ",
-    hidden_places!(),
-    "
-     ),
-     best(source, position, rank) AS (
-         SELECT source, position, min(rank) FROM found GROUP BY source, position
-     ),
-     linked(parent, path) AS (
-         SELECT f.holder, f.path FROM found f
-         JOIN best b ON b.source = f.source AND b.position = f.position AND b.rank = f.rank
-         GROUP BY f.source, f.position HAVING count(*) = 1
-     ),
-     inside(parent, path) AS MATERIALIZED (
-         SELECT parent, path FROM buds WHERE ",
-    "state IS NOT NULL AND place NOT IN ",
-    hidden_places!(warehouse),
-    " AND parent IN (SELECT path FROM buds WHERE state = 'open')
-         UNION
-         SELECT l.parent, l.path FROM linked l JOIN buds t ON t.path = l.path
-         WHERE t.state IS NOT NULL AND t.path != l.parent
-     )"
 );
 
 /// Each bud under a root area of Everything, the area itself included, with that area. A
@@ -455,19 +402,49 @@ impl Vault {
     /// Every open to-do that has to-dos inside, children or linked, with its area, its progress
     /// and its next to-do among them. Those whose `when` falls on the day come first and those a
     /// trigger stamped (`from: tpl/...`) last, then by urgency. The link index is read in one
-    /// pass for every project.
+    /// pass for every project; a linked to-do in the Warehouse is left out, as a child there is.
     pub fn projects(&self, day: &Day) -> Result<Vec<Project>> {
         let conn = lock(&self.conn);
-        // The pairs are worked out once and kept for the questions below, on this connection
-        // alone.
-        conn.execute_batch(
+        // Each open to-do and the to-dos inside it, worked out once and kept for the questions
+        // below, on this connection alone: its to-do children, then the to-dos its list lines
+        // link to, each name resolved once by the links module's own rules.
+        conn.execute_batch(&format!(
             "CREATE TEMP TABLE IF NOT EXISTS projects_inside(parent TEXT NOT NULL, path TEXT NOT NULL);
-             DELETE FROM temp.projects_inside;",
-        )?;
-        conn.prepare_cached(&format!(
-            "WITH {INSIDE} INSERT INTO temp.projects_inside SELECT parent, path FROM inside"
-        ))?
-        .execute([])?;
+             DELETE FROM temp.projects_inside;
+             INSERT INTO temp.projects_inside SELECT parent, path FROM buds
+             WHERE state IS NOT NULL AND place NOT IN {hidden}
+               AND parent IN (SELECT path FROM buds WHERE state = 'open');",
+            hidden = hidden_places!(warehouse),
+        ))?;
+        let listed: Vec<(String, String)> = {
+            let mut stmt = conn.prepare_cached(
+                "SELECT h.path, l.target FROM links l JOIN buds h ON h.rowid = l.source
+                 WHERE l.kind = 'link' AND l.list_item = 1 AND h.state = 'open'",
+            )?;
+            let found = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+            found.collect::<std::result::Result<_, _>>()?
+        };
+        let mut named: HashMap<String, Option<String>> = HashMap::new();
+        let mut add = conn.prepare_cached(&format!(
+            "INSERT INTO temp.projects_inside SELECT ?1, path FROM buds
+             WHERE path = ?2 AND path != ?1 AND state IS NOT NULL AND place NOT IN {hidden}
+               AND NOT EXISTS (SELECT 1 FROM temp.projects_inside WHERE parent = ?1 AND path = ?2)",
+            hidden = hidden_places!(warehouse),
+        ))?;
+        for (holder, target) in listed {
+            let to = match named.get(&target) {
+                Some(to) => to.clone(),
+                None => {
+                    let to = resolve(&conn, &target)?;
+                    named.insert(target, to.clone());
+                    to
+                }
+            };
+            if let Some(to) = to {
+                add.execute(params![holder, to])?;
+            }
+        }
+        drop(add);
         let projects = rows(
             &conn,
             &format!(
@@ -494,31 +471,32 @@ impl Vault {
             let found = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
             found.collect::<std::result::Result<_, _>>()?
         };
-        // A linked to-do can be next in more than one project, so the pairs come apart from the
-        // rows.
-        let ranked = format!(
-            "WITH ranked(holder, path, n) AS MATERIALIZED (
-                 SELECT holder, path, row_number() OVER (PARTITION BY holder ORDER BY {order})
-                 FROM (SELECT i.parent AS holder, b.path, b.title, b.due, b.when_date, b.created
-                       FROM temp.projects_inside i JOIN buds b ON b.path = i.path WHERE b.state = 'open')
-             )",
-            order = by_urgency(),
-        );
-        let found: HashMap<String, Row> = rows(
-            &conn,
-            &format!("{ranked} {SELECT} WHERE path IN (SELECT path FROM ranked WHERE n = 1)"),
-            [],
-        )?
-        .into_iter()
-        .map(|row| (row.bud.path.clone(), row))
-        .collect();
-        let next: HashMap<String, String> = {
+        // A linked to-do can be next in more than one project, so each comes with its holder.
+        let mut next: HashMap<String, Row> = HashMap::new();
+        {
             let mut stmt = conn.prepare_cached(&format!(
-                "{ranked} SELECT holder, path FROM ranked WHERE n = 1"
+                "WITH ranked(holder, next, n) AS (
+                     SELECT holder, path, row_number() OVER (PARTITION BY holder ORDER BY {order})
+                     FROM (SELECT i.parent AS holder, b.path, b.title, b.due, b.when_date, b.created
+                           FROM temp.projects_inside i JOIN buds b ON b.path = i.path
+                           WHERE b.state = 'open')
+                 )
+                 {select} WHERE r.n = 1",
+                order = by_urgency(),
+                select = SELECT.replace(
+                    " FROM buds",
+                    ", r.holder AS holder FROM buds JOIN ranked r ON r.next = buds.path"
+                ),
             ))?;
-            let pairs = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
-            pairs.collect::<std::result::Result<_, _>>()?
-        };
+            let found = stmt.query_map([], |row| {
+                Ok((row.get::<_, String>("holder")?, read_bud(row)?))
+            })?;
+            for pair in found {
+                let (holder, bud) = pair?;
+                let trail = trail(&conn, &bud.path)?;
+                next.insert(holder, Row { bud, trail });
+            }
+        }
         Ok(projects
             .into_iter()
             .map(|row| {
@@ -528,7 +506,7 @@ impl Vault {
                     area: areas.get(path).cloned(),
                     done: done as usize,
                     total: total as usize,
-                    next: next.get(path).and_then(|p| found.get(p)).cloned(),
+                    next: next.remove(path),
                     row,
                 }
             })

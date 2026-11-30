@@ -216,7 +216,8 @@ pub(crate) fn relink(conn: &Connection, path: &str, body: &str) -> Result<()> {
     )?;
     conn.execute("DELETE FROM links WHERE source = ?1", params![row])?;
     let mut insert = conn.prepare_cached(
-        "INSERT INTO links (source, target, label, position, kind) VALUES (?1, ?2, ?3, ?4, ?5)",
+        "INSERT INTO links (source, target, label, position, kind, list_item)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
     )?;
     for parsed in parse(body) {
         insert.execute(params![
@@ -224,19 +225,23 @@ pub(crate) fn relink(conn: &Connection, path: &str, body: &str) -> Result<()> {
             parsed.target,
             parsed.label,
             parsed.position as i64,
-            parsed.kind.as_str()
+            parsed.kind.as_str(),
+            on_list_line(body, parsed.position)
         ])?;
     }
     Ok(())
 }
 
 /// The bud `target` names, by the order in the module comment.
-fn resolve(conn: &Connection, target: &str) -> Result<Option<String>> {
+pub(crate) fn resolve(conn: &Connection, target: &str) -> Result<Option<String>> {
+    // Three lookups, each on its own index, rather than one scan for the three at once.
     let mut stmt = conn.prepare_cached(concat!(
-        "SELECT path, title FROM buds WHERE place NOT IN ",
-        hidden_places!(),
-        "
-         AND (title = ?1 COLLATE NOCASE OR path = ?1 OR path = ?1 || '.md')"
+        "SELECT path, title FROM (
+             SELECT path, title, place FROM buds WHERE title = ?1 COLLATE NOCASE
+             UNION SELECT path, title, place FROM buds WHERE path = ?1
+             UNION SELECT path, title, place FROM buds WHERE path = ?1 || '.md'
+         ) WHERE place NOT IN ",
+        hidden_places!()
     ))?;
     let found: Vec<(String, String)> = stmt
         .query_map(params![target], |r| Ok((r.get(0)?, r.get(1)?)))?
