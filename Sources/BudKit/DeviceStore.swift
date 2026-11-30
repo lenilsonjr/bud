@@ -116,7 +116,7 @@ public final class DeviceStore: ObservableObject {
     /// any it reports that the list did not have, less those that said they removed this one.
     private var rotating: Set<String> = []
     /// Counts the starts, so one that finishes after a newer one began does not listen too.
-    private var starts = 0
+    private(set) var starts = 0
     /// Ends the launch fetch when nothing has moved for a while.
     private var launchFetchTimer: Task<Void, Never>?
     /// How long the launch fetch waits with no progress, once the node is up; nil before.

@@ -165,6 +165,33 @@ public struct AreaListing: Hashable, Sendable {
         }
     }
 
+    /// What a file or a repository says in place of its kind on a device that does not hold it:
+    /// only Markdown travels between devices, so the rest stays where it was put.
+    public static let awayText = "Not on this device"
+
+    /// How many of the list's columns fit a page `width` wide, from the left: the name with its
+    /// kind beside it, then the kind in its column, the modified date, and the count. Nil, a
+    /// page not yet laid out, draws them all.
+    public static func columns(width: Double?) -> Int {
+        guard let width else { return 4 }
+        if width < 560 { return 1 }
+        if width < 700 { return 2 }
+        return width < 860 ? 3 : 4
+    }
+
+    /// Whether `row` is a file or a repository this device does not hold. `present` says
+    /// whether a path in the vault is on this device.
+    public static func isAway(_ row: ListingRow, present: (String) -> Bool) -> Bool {
+        guard row.kind == .file || row.kind == .repository, case .path(let path) = row.target else { return false }
+        return !present(path)
+    }
+
+    /// What opening `row` does on a device that may not hold its file: nothing for one that is
+    /// away, else what `action(for:)` says.
+    public static func action(for row: ListingRow, present: (String) -> Bool) -> ListingAction? {
+        isAway(row, present: present) ? nil : action(for: row)
+    }
+
     /// The file Space previews: a file's path, nil for anything else.
     public static func preview(for row: ListingRow) -> String? {
         guard row.kind == .file, case .path(let path) = row.target else { return nil }
