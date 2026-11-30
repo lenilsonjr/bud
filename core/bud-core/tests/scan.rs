@@ -508,3 +508,20 @@ fn bud_never_writes_into_a_repository_nor_trashes_one() {
     assert!(vault.trash(owner).is_err());
     assert_eq!(fingerprint(root), before);
 }
+
+#[test]
+fn a_listing_leaves_the_journal_to_the_journal() {
+    let copy = copy_of_fixture();
+    let root = copy.path();
+    put(root, "Journal/2026-11-30.md", "- 09:10 Slept well.\n");
+    put(root, "Journal/Reading notes.md", "Notes.\n");
+    put(root, "Journal/scan.pdf", "pdf");
+    let (mut vault, _index) = open(root);
+    vault.rescan().unwrap();
+    let top = vault.listing("").unwrap();
+    assert!(!top.folders.iter().any(|f| f == "Journal"));
+    assert!(!top.buds.iter().any(|b| b.starts_with("Journal")));
+    let journal = vault.listing("Journal").unwrap();
+    assert_eq!(journal.buds, vec!["Journal/Reading notes.md"]);
+    assert_eq!(journal.files.len(), 1);
+}

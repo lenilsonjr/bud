@@ -3,6 +3,7 @@
 //! files that are not Markdown stay on the device that has them, and a repository is one row
 //! with its branch, never walked into.
 
+use crate::journal::JOURNAL;
 use crate::scan::{self, RESERVED};
 use crate::{Error, Result, Vault};
 use std::path::{Component, Path, PathBuf};
@@ -46,7 +47,8 @@ pub struct Repository {
 
 impl Vault {
     /// What the folder at `folder` holds; an empty path is the vault root, where the places are
-    /// not listed. A bud's file path names the folder beside it, which holds its children: a bud
+    /// not listed, the journal among them. The journal's days are not buds and are not listed
+    /// either, in the journal's folder or anywhere: the journal shows them. A bud's file path names the folder beside it, which holds its children: a bud
     /// with no such folder holds nothing yet.
     pub fn listing(&self, folder: &str) -> Result<Listing> {
         let dir = folder.strip_suffix(".md").unwrap_or(folder);
@@ -89,10 +91,13 @@ impl Vault {
                 continue;
             }
             let at_root = relative.as_os_str().is_empty();
-            if at_root && RESERVED.contains(&name.as_str()) {
+            if at_root && (RESERVED.contains(&name.as_str()) || name == JOURNAL) {
                 continue;
             }
             let rel = relative.join(&name);
+            if scan::is_journal_day(&rel) {
+                continue;
+            }
             let path = scan::relative_string(&rel);
             // Not followed: a link is neither a folder nor a file here, as in the walk.
             let Ok(meta) = std::fs::symlink_metadata(entry.path()) else {
