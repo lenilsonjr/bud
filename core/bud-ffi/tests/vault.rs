@@ -378,3 +378,46 @@ fn a_listing_reaches_the_bindings_with_files_and_repositories() {
         .unwrap()
         .is_none());
 }
+
+#[test]
+fn a_linked_todo_is_checked_where_it_lives() {
+    let f = fixture(&[
+        ("Friday focus.md", "---\nstate: open\n---\n"),
+        ("Q4 roadmap/Review the onboarding flow.md", OPEN_TODO),
+    ]);
+    let target = "Q4 roadmap/Review the onboarding flow.md".to_string();
+    f.vault
+        .link_todo("Friday focus.md".into(), target.clone())
+        .unwrap();
+    let linked = f.vault.linked_todos("Friday focus.md".into()).unwrap();
+    assert_eq!(linked.len(), 1);
+    assert_eq!(linked[0].path, target);
+    assert_eq!(linked[0].state, Some(BudState::Open));
+    f.vault
+        .check_linked("Friday focus.md".into(), target.clone(), BudState::Done)
+        .unwrap();
+    let progress = f.vault.progress("Friday focus.md".into()).unwrap();
+    assert_eq!((progress.done, progress.total), (1, 1));
+    assert_eq!(
+        f.vault
+            .bud(target.clone())
+            .unwrap()
+            .unwrap()
+            .parent
+            .as_deref(),
+        Some("Q4 roadmap")
+    );
+    f.vault
+        .unlink_todo("Friday focus.md".into(), target)
+        .unwrap();
+    assert!(f
+        .vault
+        .linked_todos("Friday focus.md".into())
+        .unwrap()
+        .is_empty());
+    assert!(f
+        .dir
+        .path()
+        .join("Q4 roadmap/Review the onboarding flow.md")
+        .exists());
+}

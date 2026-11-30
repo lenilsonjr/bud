@@ -194,6 +194,22 @@ final class RustVault: BudKit.Vault {
         try core.nextStep(under: under, date: Self.day(date)).map(Self.row)
     }
 
+    func linkedTodos(_ path: String) async throws -> [BudKit.BudRecord] {
+        try core.linkedTodos(path: path).map(Self.record)
+    }
+
+    func linkTodo(_ path: String, to target: String) async throws { try core.linkTodo(path: path, target: target) }
+    func unlinkTodo(_ path: String, from target: String) async throws { try core.unlinkTodo(path: path, target: target) }
+
+    func checkLinked(_ path: String, _ target: String, _ state: BudKit.BudState) async throws {
+        try core.checkLinked(path: path, target: target, state: Self.state(state))
+    }
+
+    func progress(_ path: String) async throws -> BudKit.ProgressRecord {
+        let progress = try core.progress(path: path)
+        return BudKit.ProgressRecord(done: Int(progress.done), total: Int(progress.total))
+    }
+
     func addTag(_ path: String, _ tag: String) async throws { try core.addTag(path: path, tag: tag) }
     func removeTag(_ path: String, _ tag: String) async throws -> BudKit.TagEditRecord? {
         try core.removeTag(path: path, tag: tag).map { BudKit.TagEditRecord(path: $0.path, before: $0.before, after: $0.after) }

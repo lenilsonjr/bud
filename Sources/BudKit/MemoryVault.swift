@@ -258,6 +258,34 @@ public actor MemoryVault: Vault {
         return tree.nextStep(under: root).map(row)
     }
 
+    public func linkedTodos(_ path: String) async throws -> [BudRecord] {
+        tree.linkedTodos(of: try known(path)).map { tree.record(of: $0, place: tree.place(of: $0.id)) }
+    }
+
+    public func linkTodo(_ path: String, to target: String) async throws {
+        guard tree.linkTodo(try known(path), to: try known(target)) else {
+            throw VaultError.refused("\(path) and \(target) must be two to-dos")
+        }
+        save()
+    }
+
+    public func unlinkTodo(_ path: String, from target: String) async throws {
+        tree.unlinkTodo(try known(path), from: try known(target))
+        save()
+    }
+
+    public func checkLinked(_ path: String, _ target: String, _ state: BudState) async throws {
+        let id = try known(target)
+        guard tree.linkedTodos(of: try known(path)).contains(where: { $0.id == id }) else {
+            throw VaultError.refused("\(path) holds no link to \(target)")
+        }
+        try await setState(target, state)
+    }
+
+    public func progress(_ path: String) async throws -> ProgressRecord {
+        tree.progress(of: try known(path))
+    }
+
     public func addTag(_ path: String, _ tag: String) async throws {
         guard BudTags.clean(tag) != nil else { throw VaultError.refused("Not a tag: \(tag)") }
         tree.addTag(try known(path), tag)
