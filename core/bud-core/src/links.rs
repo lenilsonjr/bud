@@ -228,10 +228,12 @@ pub(crate) fn relink(conn: &Connection, path: &str, body: &str) -> Result<()> {
 
 /// The bud `target` names, by the order in the module comment.
 fn resolve(conn: &Connection, target: &str) -> Result<Option<String>> {
-    let mut stmt = conn.prepare_cached(
-        "SELECT path, title FROM buds WHERE place NOT IN ('trash', 'journal')
-         AND (title = ?1 COLLATE NOCASE OR path = ?1 OR path = ?1 || '.md')",
-    )?;
+    let mut stmt = conn.prepare_cached(concat!(
+        "SELECT path, title FROM buds WHERE place NOT IN ",
+        hidden_places!(),
+        "
+         AND (title = ?1 COLLATE NOCASE OR path = ?1 OR path = ?1 || '.md')"
+    ))?;
     let found: Vec<(String, String)> = stmt
         .query_map(params![target], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<std::result::Result<_, _>>()?;
@@ -386,11 +388,19 @@ fn read_embeds(conn: &Connection, sql: &str, args: impl rusqlite::Params) -> Res
         .collect()
 }
 
-const LINKS: &str = "SELECT buds.path, links.target, links.label FROM links
-     JOIN buds ON buds.rowid = links.source WHERE buds.place != 'trash' AND links.kind = 'link'";
+const LINKS: &str = concat!(
+    "SELECT buds.path, links.target, links.label FROM links
+     JOIN buds ON buds.rowid = links.source WHERE buds.place NOT IN ",
+    hidden_places!(),
+    " AND links.kind = 'link'"
+);
 
-const EMBEDS: &str = "SELECT buds.path, links.target, links.label FROM links
-     JOIN buds ON buds.rowid = links.source WHERE buds.place != 'trash' AND links.kind = 'embed'";
+const EMBEDS: &str = concat!(
+    "SELECT buds.path, links.target, links.label FROM links
+     JOIN buds ON buds.rowid = links.source WHERE buds.place NOT IN ",
+    hidden_places!(),
+    " AND links.kind = 'embed'"
+);
 
 impl Vault {
     /// The links written in the bud at `path`, in the order they appear.

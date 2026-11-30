@@ -81,6 +81,7 @@ final class RustVault: BudKit.Vault {
     }
 
     func addJournalLine(_ text: String, at moment: Date) async throws -> BudKit.JournalLine {
+        guard let text = BudKit.JournalLine.clean(text) else { throw BudKit.JournalLine.empty }
         let line = try core.addJournalLine(
             date: BudKit.JournalLine.day(moment), time: BudKit.JournalLine.time(moment), text: text
         )

@@ -187,3 +187,119 @@ fn a_journal_line_reaches_the_peer_and_an_edit_there_comes_back() {
         ]
     );
 }
+
+#[test]
+fn a_link_or_tag_in_a_journal_day_is_no_backlink_and_no_rename() {
+    let mut replica = Replica::new();
+    replica
+        .vault
+        .add_journal_line(
+            "2026-11-30",
+            "09:10",
+            "Reread [[Gift ideas]] and [[Nowhere yet]]. #mood",
+        )
+        .unwrap();
+    replica.vault.rescan().unwrap();
+    assert!(replica
+        .vault
+        .backlinks("Gift ideas.md")
+        .unwrap()
+        .iter()
+        .all(|l| !l.from.starts_with("Journal")));
+    assert!(replica
+        .vault
+        .unresolved_links()
+        .unwrap()
+        .iter()
+        .all(|l| !l.from.starts_with("Journal")));
+    assert!(replica
+        .vault
+        .rename_tag("mood", "feeling")
+        .unwrap()
+        .is_empty());
+    assert!(replica.read("Journal/2026-11-30.md").contains("#mood"));
+}
+
+#[test]
+fn other_files_in_the_journal_folder_stay_ordinary_buds() {
+    let mut replica = Replica::new();
+    std::fs::create_dir_all(replica.dir.path().join("Journal")).unwrap();
+    replica.write("Journal/Ideas for issue three.md", "Interviews.\n");
+    replica
+        .vault
+        .add_journal_line("2026-11-30", "09:10", "Slept well.")
+        .unwrap();
+    replica.vault.rescan().unwrap();
+    let journal = replica.vault.bud("Journal").unwrap().unwrap();
+    assert_eq!(journal.place, Place::Everything);
+    let ideas = replica
+        .vault
+        .bud("Journal/Ideas for issue three.md")
+        .unwrap()
+        .unwrap();
+    assert_eq!(ideas.parent.as_deref(), Some("Journal"));
+    let children: Vec<String> = replica
+        .vault
+        .children("Journal")
+        .unwrap()
+        .into_iter()
+        .map(|b| b.path)
+        .collect();
+    assert_eq!(children, ["Journal/Ideas for issue three.md"]);
+
+    replica.write("Journal.md", "My own journal notes.\n");
+    replica.vault.rescan().unwrap();
+    assert!(replica.vault.bud("Journal.md").unwrap().is_some());
+    assert_eq!(
+        replica
+            .vault
+            .bud("Journal/Ideas for issue three.md")
+            .unwrap()
+            .unwrap()
+            .parent
+            .as_deref(),
+        Some("Journal.md")
+    );
+    assert_eq!(replica.vault.journal("2026-11-30").unwrap().len(), 1);
+}
+
+#[test]
+fn the_journal_is_not_a_place_to_create_or_move_into() {
+    let mut replica = Replica::new();
+    assert!(replica
+        .vault
+        .create(Some("Journal"), "2026-11-30", bud_core::Kind::Note, None)
+        .is_err());
+    assert!(replica
+        .vault
+        .move_to("Gift ideas.md", Some("Journal"))
+        .is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_day_that_cannot_be_read_is_an_error_and_is_not_written() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut replica = Replica::new();
+    std::fs::create_dir_all(replica.dir.path().join("Journal")).unwrap();
+    replica.write("Journal/2026-11-30.md", "- 09:10 Slept well.\n");
+    let day = replica.dir.path().join("Journal/2026-11-30.md");
+    std::fs::set_permissions(&day, std::fs::Permissions::from_mode(0o200)).unwrap();
+    if std::fs::read_to_string(&day).is_ok() {
+        // Running as a user that reads anything: nothing to prove here.
+        return;
+    }
+    assert!(replica
+        .vault
+        .add_journal_line("2026-11-30", "10:00", "Lunch.")
+        .is_err());
+    assert!(replica
+        .vault
+        .remove_journal_line("2026-11-30", &line("09:10", "Slept well."))
+        .is_err());
+    std::fs::set_permissions(&day, std::fs::Permissions::from_mode(0o644)).unwrap();
+    assert_eq!(
+        replica.read("Journal/2026-11-30.md"),
+        "- 09:10 Slept well.\n"
+    );
+}

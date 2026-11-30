@@ -132,7 +132,7 @@ public actor MemoryVault: Vault {
     }
 
     public func addJournalLine(_ text: String, at moment: Date) async throws -> JournalLine {
-        guard let text = JournalLine.clean(text) else { throw VaultError.refused("An empty journal line") }
+        guard let text = JournalLine.clean(text) else { throw JournalLine.empty }
         let line = JournalLine(time: JournalLine.time(moment), text: text)
         days[JournalLine.day(moment), default: []].append(line)
         return line

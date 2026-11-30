@@ -49,7 +49,10 @@ const BY_URGENCY: &str = "ORDER BY due IS NULL, due, when_date IS NULL, when_dat
      created IS NULL, created, path";
 
 /// Templates in the Warehouse are not to-dos until a copy is stamped.
-const OPEN_TODO: &str = "state = 'open' AND place NOT IN ('trash', 'warehouse')";
+const OPEN_TODO: &str = concat!(
+    "state = 'open' AND place NOT IN ",
+    hidden_places!(warehouse)
+);
 
 /// The first `days` characters of a date, so `2026-11-02T09:00` counts as the day `2026-11-02`.
 const DUE_DAY: &str = "substr(due, 1, 10)";
@@ -100,13 +103,15 @@ fn rows(conn: &Connection, sql: &str, args: impl rusqlite::Params) -> Result<Vec
 
 /// Matches of `expr` ranked best first, the title weighing more than the body, Trash left out.
 fn matches(conn: &Connection, expr: &str, limit: usize) -> Result<Vec<(String, String, String)>> {
-    let mut stmt = conn.prepare_cached(
+    let mut stmt = conn.prepare_cached(concat!(
         "SELECT b.path, b.title, snippet(buds_fts, 1, '', '', '...', 12)
          FROM buds_fts JOIN buds b ON b.rowid = buds_fts.rowid
-         WHERE buds_fts MATCH ?1 AND b.place NOT IN ('trash', 'journal')
+         WHERE buds_fts MATCH ?1 AND b.place NOT IN ",
+        hidden_places!(),
+        "
          ORDER BY bm25(buds_fts, 10.0, 1.0), b.path
-         LIMIT ?2",
-    )?;
+         LIMIT ?2"
+    ))?;
     let found = stmt.query_map(params![expr, limit as i64], |row| {
         Ok((row.get(0)?, row.get(1)?, row.get(2)?))
     })?;
@@ -214,8 +219,9 @@ impl Vault {
         let sql = match lens {
             Lens::Todos => format!("{SELECT} WHERE {OPEN_TODO} {BY_URGENCY}"),
             Lens::Pinned => format!(
-                "{SELECT} WHERE pinned = 1 AND place NOT IN ('trash', 'warehouse')
-                 ORDER BY created IS NULL, created, title COLLATE NOCASE, path"
+                "{SELECT} WHERE pinned = 1 AND place NOT IN {}
+                 ORDER BY created IS NULL, created, title COLLATE NOCASE, path",
+                hidden_places!(warehouse)
             ),
         };
         rows(&lock(&self.conn), &sql, [])

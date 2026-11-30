@@ -7,15 +7,15 @@ final class JournalTests: XCTestCase {
     }
 
     func testALineIsNamedByItsLocalDayAndTime() throws {
-        var utc = Calendar(identifier: .gregorian)
-        utc.timeZone = try XCTUnwrap(TimeZone(identifier: "UTC"))
-        var later = utc
-        later.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 3 * 3600))
-        let moment = try XCTUnwrap(utc.date(from: DateComponents(year: 2026, month: 11, day: 30, hour: 22, minute: 5)))
-        XCTAssertEqual(JournalLine.day(moment, calendar: utc), "2026-11-30")
-        XCTAssertEqual(JournalLine.time(moment, calendar: utc), "22:05")
-        XCTAssertEqual(JournalLine.day(moment, calendar: later), "2026-12-01")
-        XCTAssertEqual(JournalLine.time(moment, calendar: later), "01:05")
+        let utc = try XCTUnwrap(TimeZone(identifier: "UTC"))
+        let later = try XCTUnwrap(TimeZone(secondsFromGMT: 3 * 3600))
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = utc
+        let moment = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 11, day: 30, hour: 22, minute: 5)))
+        XCTAssertEqual(JournalLine.day(moment, in: utc), "2026-11-30")
+        XCTAssertEqual(JournalLine.time(moment, in: utc), "22:05")
+        XCTAssertEqual(JournalLine.day(moment, in: later), "2026-12-01")
+        XCTAssertEqual(JournalLine.time(moment, in: later), "01:05")
     }
 
     func testTextIsKeptToOneLine() {
@@ -60,7 +60,7 @@ final class JournalTests: XCTestCase {
             _ = try await vault.addJournalLine(" \n", at: try at(30, 9, 10))
             XCTFail("An empty line was saved")
         } catch {
-            XCTAssertEqual(error as? VaultError, .refused("An empty journal line"))
+            XCTAssertEqual(error as? VaultError, JournalLine.empty)
         }
     }
 
