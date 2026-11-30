@@ -4,6 +4,20 @@
 /// Each line of `body` outside fenced code, with its byte offset and its code spans blanked.
 /// Offsets into a returned line are offsets into the original line.
 pub(crate) fn lines(body: &str) -> Vec<(usize, String)> {
+    scan(body).0
+}
+
+/// The fence `body` ends inside, as the line that would close it; none when every fence is
+/// closed.
+pub(crate) fn open_fence(body: &str) -> Option<String> {
+    scan(body)
+        .1
+        .map(|(c, len)| String::from(c as char).repeat(len))
+}
+
+/// The prose lines of `body`, and the fence left open at its end.
+#[allow(clippy::type_complexity)]
+fn scan(body: &str) -> (Vec<(usize, String)>, Option<(u8, usize)>) {
     let mut out = Vec::new();
     // The fence that is open: its character and the length of its run.
     let mut fence: Option<(u8, usize)> = None;
@@ -26,7 +40,7 @@ pub(crate) fn lines(body: &str) -> Vec<(usize, String)> {
         }
         out.push((start, blank_code(line)));
     }
-    out
+    (out, fence)
 }
 
 /// `line` with each code span, backticks included, as spaces of the same length. A run of

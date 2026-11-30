@@ -83,4 +83,40 @@ final class LinkedTodoTests: XCTestCase {
         let state = await vault.tree.bud(launch.id)?.state
         XCTAssertEqual(state, .open, "a to-do with open to-dos inside stays open")
     }
+
+    func testAShortTitleSharedByTwoTodosLinksByPathOnce() {
+        let water = Bud(text: "Water", state: .open)
+        let kitchen = Bud(text: "Kitchen")
+        let other = Bud(text: "Water", state: .open, parent: kitchen.id)
+        var tree = Tree(buds: [focus, water, kitchen, other])
+        XCTAssertTrue(tree.linkTodo(focus.id, to: water.id))
+        XCTAssertTrue(tree.linkTodo(focus.id, to: water.id))
+        XCTAssertEqual(tree.bud(focus.id)?.body, "The block for the week.\n- [[Water.md]]\n")
+        XCTAssertEqual(tree.linkedTodos(of: focus.id).map(\.id), [water.id])
+    }
+
+    func testATitleNoLinkCanNameIsRefused() {
+        let hash = Bud(text: "Fix bug #12", state: .open)
+        let plain = Bud(text: "Fix bug", state: .open)
+        var tree = Tree(buds: [focus, hash, plain])
+        XCTAssertFalse(tree.linkTodo(focus.id, to: hash.id))
+        XCTAssertEqual(tree.bud(focus.id)?.body, focus.body)
+    }
+
+    func testAnOpenFenceIsClosedBeforeTheLink() {
+        var tree = Tree(buds: [focus, roadmap, review])
+        tree.setBody(focus.id, "~~~~\nsome code")
+        XCTAssertTrue(tree.linkTodo(focus.id, to: review.id))
+        XCTAssertEqual(tree.bud(focus.id)?.body, "~~~~\nsome code\n~~~~\n- [[Review the onboarding flow]]\n")
+        XCTAssertEqual(tree.linkedTodos(of: focus.id).map(\.id), [review.id])
+    }
+
+    func testUnlinkingKeepsTheRestOfALineAndItsEndings() {
+        let ten = Bud(text: "Ten minutes a day", state: .done)
+        var tree = Tree(buds: [focus, roadmap, review, ten])
+        tree.setBody(focus.id, "- [ ] [[Review the onboarding flow]]\r\n- [[Review the onboarding flow]] before lunch\r\n- [[Ten minutes a day]] and [[Review the onboarding flow]]\r\nEnd.\r\n")
+        tree.unlinkTodo(focus.id, from: review.id)
+        XCTAssertEqual(tree.bud(focus.id)?.body, "-  before lunch\r\n- [[Ten minutes a day]] and \r\nEnd.\r\n")
+        XCTAssertEqual(tree.linkedTodos(of: focus.id).map(\.id), [ten.id])
+    }
 }
