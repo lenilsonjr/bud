@@ -124,13 +124,6 @@ public struct CalendarDays: Equatable, Sendable {
         return CalendarDays(from: calendar.startOfDay(for: start), days: 7, now: now, entries: entries, state: state, events: events, calendar: calendar)
     }
 
-    /// The span of time `count` days from the one holding `start` cover: what to ask the
-    /// events for.
-    public static func range(from start: Date, days count: Int, calendar: Calendar = .current) -> Range<Date> {
-        let first = calendar.startOfDay(for: start)
-        return first..<(calendar.date(byAdding: .day, value: max(1, count), to: first) ?? first)
-    }
-
     /// `count` days from the one holding `start`, with the entries the state shows placed and
     /// the events beside them.
     public init(
@@ -191,24 +184,22 @@ public struct CalendarDays: Equatable, Sendable {
                 entry: entry.id, title: entry.title, tone: entry.tone, column: column,
                 start: startMinutes, end: endMinutes ?? min(24 * 60, startMinutes + Self.blockLength),
                 time: endMinutes.map { "\(Self.time(startMinutes))–\(Self.time($0))" } ?? Self.time(startMinutes),
-                lane: 0, lanes: 1, isDone: entry.isDone, isDue: isDue, isLate: isDue && entry.isLate(now: now, calendar: calendar)
+                lane: 0, lanes: 1, isDone: entry.isDone, isDue: isDue,
+                isLate: state.shows(.due) && entry.due == day && entry.isLate(now: now, calendar: calendar)
             ))
         }
-        // The events: a timed one in the hours of each day it touches, cut at the day's ends.
+        // The events: one within a day is a block in its hours; one over days, or all day, a
+        // bar in the all-day row, as a bud that spans days.
         var allDayEvents: [CalendarEvent] = []
         for event in events {
-            if event.isAllDay { allDayEvents.append(event); continue }
-            let label = "\(Self.time(Self.minutes(of: event.start, calendar: calendar)))–\(Self.time(Self.minutes(of: event.end, calendar: calendar)))"
-            for (column, day) in days.enumerated() {
-                let next = calendar.date(byAdding: .day, value: 1, to: day.date) ?? day.date
-                guard event.start < next, event.end > day.date else { continue }
-                let from = event.start > day.date ? Self.minutes(of: event.start, calendar: calendar) : 0
-                let to = event.end < next ? Self.minutes(of: event.end, calendar: calendar) : 24 * 60
-                timed.append(Block(
-                    entry: Self.noBud, title: event.title, tone: .leaf, column: column, start: from, end: max(to, from + 15),
-                    time: label, lane: 0, lanes: 1, isDone: false, isDue: false, event: event.id
-                ))
-            }
+            if event.spansDays(calendar: calendar) { allDayEvents.append(event); continue }
+            guard let column = column(of: calendar.startOfDay(for: event.start)) else { continue }
+            let from = Self.minutes(of: event.start, calendar: calendar)
+            let to = calendar.startOfDay(for: event.end) == event.end ? 24 * 60 : Self.minutes(of: event.end, calendar: calendar)
+            timed.append(Block(
+                entry: Self.noBud, title: event.title, tone: .leaf, column: column, start: from, end: min(24 * 60, max(to, from + 15)),
+                time: "\(Self.time(from))–\(Self.time(to % (24 * 60)))", lane: 0, lanes: 1, isDone: false, isDue: false, event: event.id
+            ))
         }
         lying += oneDay.sorted { ($0.start, $0.entry.title) < ($1.start, $1.entry.title) }
         var bars: [Bar] = []
@@ -331,19 +322,17 @@ extension BudStore {
     /// The day on show with its buds placed, after the threads and switches, and the events
     /// the soil last read beside them.
     public var dayPlan: CalendarDays {
-        let day = calendar.startOfDay(for: calendarFocus)
-        return CalendarDays.day(
-            containing: day, now: now, entries: CalendarEntry.all(in: tree, calendar: calendar), state: calendarState,
-            events: calendarEvents(in: CalendarDays.range(from: day, days: 1, calendar: calendar)), calendar: calendar
+        CalendarDays.day(
+            containing: calendarFocus, now: now, entries: CalendarEntry.all(in: tree, calendar: calendar), state: calendarState,
+            events: calendarEvents, calendar: calendar
         )
     }
 
     /// The week on show with its buds placed.
     public var weekPlan: CalendarDays {
-        let start = calendar.dateInterval(of: .weekOfYear, for: calendarFocus)?.start ?? calendarFocus
-        return CalendarDays.week(
+        CalendarDays.week(
             containing: calendarFocus, now: now, entries: CalendarEntry.all(in: tree, calendar: calendar), state: calendarState,
-            events: calendarEvents(in: CalendarDays.range(from: start, days: 7, calendar: calendar)), calendar: calendar
+            events: calendarEvents, calendar: calendar
         )
     }
 
@@ -351,14 +340,8 @@ extension BudStore {
     public var todayColumn: CalendarDays {
         CalendarDays.day(
             containing: now, now: now, entries: CalendarEntry.all(in: tree, calendar: calendar), state: CalendarState(),
-            events: calendarEvents(in: CalendarDays.range(from: now, days: 1, calendar: calendar)), calendar: calendar
+            events: calendarEvents, calendar: calendar
         )
-    }
-
-    /// The events the connected calendars last read that touch `range`. None when no calendar
-    /// is connected or none could be read: the views show the buds alone.
-    public func calendarEvents(in range: Range<Date>) -> [CalendarEvent] {
-        CalendarEvent.list(in: sources, overlapping: range, calendar: calendar)
     }
 }
 #endif

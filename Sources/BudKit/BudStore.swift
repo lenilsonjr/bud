@@ -184,7 +184,12 @@ public final class BudStore: ObservableObject {
     }
     /// The accounts this device reads below the soil. Nothing in them reaches the vault until an
     /// item is planted.
-    @Published public var sources: [SourceAccount] = []
+    @Published public var sources: [SourceAccount] = [] {
+        didSet { calendarEvents = CalendarEvent.list(in: sources, calendar: calendar) }
+    }
+    /// The events the connected calendars last read, made once per read of the soil. None when no
+    /// calendar is connected or none could be read: the calendar shows the buds alone.
+    public private(set) var calendarEvents: [CalendarEvent] = []
     /// Whether the soil is folded into its strip. Kept on this device only.
     @Published public var soilFolded = UserDefaults.standard.bool(forKey: BudStore.soilFoldedKey) {
         didSet { UserDefaults.standard.set(soilFolded, forKey: Self.soilFoldedKey) }

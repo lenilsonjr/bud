@@ -155,6 +155,8 @@ public struct MonthGrid: Equatable, Sendable {
         /// The due day, when it falls in this piece: the piece draws a flag and says "due 4 Dec".
         public let dueLabel: String?
         public let isDone: Bool
+        /// True when the due day falls in this piece and has passed with the bud open.
+        public let isLate: Bool
         /// The end of this piece the scheduled day sits at, when it is in this piece: the handle
         /// there drags `when`. Nil where the piece's ends are only the week's edges.
         public let whenEnd: End?
@@ -217,7 +219,8 @@ public struct MonthGrid: Equatable, Sendable {
     public let state: CalendarState
     /// The calendar events on the grid, by day, timed ones in order of their start.
     public let events: [CalendarEvent]
-    public let eventItems: [EventItem]
+    /// The events by cell, `[row][column]`, made once with the grid.
+    public let eventCells: [[[EventItem]]]
 
     /// The month as it would stand with a drag dropped where it is: the bud in hand placed with
     /// its day on the one under the pointer. Itself while the pointer is off the grid.
@@ -233,17 +236,21 @@ public struct MonthGrid: Equatable, Sendable {
         self.state = state
         self.events = events
         let calendar = month.calendar
-        var eventItems: [EventItem] = []
+        var eventCells = Array(repeating: Array(repeating: [EventItem](), count: CalendarMonth.columns), count: CalendarMonth.rows)
+        let lastDay = calendar.date(byAdding: .day, value: -1, to: month.gridEnd) ?? month.gridStart
         for event in events {
             let days = event.days(calendar: calendar)
-            for (row, week) in month.weeks.enumerated() {
-                for (column, day) in week.enumerated() where days.contains(day.date) {
-                    let time = !event.isAllDay && day.date == days.lowerBound ? CalendarDays.time(CalendarDays.minutes(of: event.start, calendar: calendar)) : nil
-                    eventItems.append(EventItem(event: event.id, title: event.title, time: time, row: row, column: column))
+            var day = max(days.lowerBound, month.gridStart)
+            while day <= min(days.upperBound, lastDay) {
+                if let cell = month.cell(of: day) {
+                    let time = !event.isAllDay && day == days.lowerBound ? CalendarDays.time(CalendarDays.minutes(of: event.start, calendar: calendar)) : nil
+                    eventCells[cell.row][cell.column].append(EventItem(event: event.id, title: event.title, time: time, row: cell.row, column: cell.column))
                 }
+                guard let next = calendar.date(byAdding: .day, value: 1, to: day) else { break }
+                day = next
             }
         }
-        self.eventItems = eventItems
+        self.eventCells = eventCells
         var bars: [Bar] = []
         var items: [Item] = []
         // The columns each lane of each row has taken, so a new piece finds the first free lane.
@@ -270,6 +277,7 @@ public struct MonthGrid: Equatable, Sendable {
                     starts: whenHere,
                     dueLabel: dueHere ? "due \(DayText.short(span.entry.due!, calendar: calendar))" : nil,
                     isDone: span.entry.isDone,
+                    isLate: dueHere && state.shows(.due) && span.entry.isLate(now: month.now, calendar: calendar),
                     whenEnd: whenHere ? (span.entry.when == span.start ? .leading : .trailing) : nil,
                     dueEnd: dueHere ? (span.entry.due == span.end ? .trailing : .leading) : nil
                 ))
@@ -281,7 +289,7 @@ public struct MonthGrid: Equatable, Sendable {
             let dates = state.dates(of: entry)
             guard let day = dates.first, let cell = month.cell(of: day) else { continue }
             let isDue = state.shows(.due) && entry.due == day
-            let isLate = isDue && !entry.isDone && day < month.today
+            let isLate = isDue && entry.isLate(now: month.now, calendar: calendar)
             items.append(Item(
                 entry: entry.id, title: entry.title, tone: entry.tone, row: cell.row, column: cell.column, isDone: entry.isDone, isDue: isDue, isLate: isLate
             ))
@@ -293,7 +301,22 @@ public struct MonthGrid: Equatable, Sendable {
 
     /// The calendar events in one cell, in order of their start.
     public func events(row: Int, column: Int) -> [EventItem] {
-        eventItems.filter { $0.row == row && $0.column == column }
+        eventCells.indices.contains(row) && eventCells[row].indices.contains(column) ? eventCells[row][column] : []
+    }
+
+    /// What one cell has room to list under the bars it shows, when it has `fits` lanes: the
+    /// buds first, then the events, and how many bars, buds and events the "+2 more" stands for.
+    /// Nothing is left out without being counted.
+    public func contents(row: Int, column: Int, fitting fits: Int) -> (items: [Item], events: [EventItem], more: Int) {
+        let items = items(row: row, column: column), events = events(row: row, column: column)
+        let bars = overflow(row: row, column: column, fitting: fits)
+        // One line per lane the bars leave free, and the item room every cell keeps.
+        let lines = max(0, fits - min(lanes[row], fits)) + 1
+        let crowded = bars > 0 || items.count + events.count > lines
+        let room = crowded ? max(0, lines - 1) : lines
+        let shownItems = Array(items.prefix(room))
+        let shownEvents = Array(events.prefix(room - shownItems.count))
+        return (shownItems, shownEvents, bars + items.count - shownItems.count + events.count - shownEvents.count)
     }
 
     /// The items in one cell, in title order.

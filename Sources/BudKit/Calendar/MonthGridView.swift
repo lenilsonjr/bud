@@ -109,8 +109,7 @@ struct MonthGridView: View {
         let quiet = !day.inMonth || day.isWeekend
         let target = moving?.over.map { grid.month.calendar.startOfDay(for: $0) } == day.date
         let room = min(grid.lanes[row], fits)
-        let more = grid.overflow(row: row, column: column, fitting: fits)
-        let items = grid.items(row: row, column: column)
+        let (items, events, more) = grid.contents(row: row, column: column, fitting: fits)
         // The bud in hand as an item here, when this cell is a new place for it.
         let landing = (preview?.items(row: row, column: column) ?? []).filter { item in
             item.entry == moving?.entry && !items.contains { $0.entry == item.entry }
@@ -132,7 +131,7 @@ struct MonthGridView: View {
                     .foregroundStyle(Theme.text3)
                     .padding(.horizontal, 2)
             }
-            ForEach(grid.events(row: row, column: column)) { event in
+            ForEach(events) { event in
                 eventRow(event)
             }
             ForEach(items) { item in
@@ -269,7 +268,7 @@ struct BarPiece: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Radius.chip, style: .continuous)
-        let tone = Color(bar.tone.tone)
+        let tone = bar.isLate ? Theme.rose : Color(bar.tone.tone)
         HStack(spacing: 5) {
             if let symbol = leading {
                 Image(systemName: symbol)
@@ -296,7 +295,7 @@ struct BarPiece: View {
         .overlay(shape.stroke(lifted ? Theme.leaf : tone, lineWidth: lifted ? 1.5 : 1))
         .clipShape(shape)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(label)
+        .accessibilityLabel(bar.isLate ? "\(label), late" : label)
     }
 
     /// The arrow where the bud is scheduled; else the flag where it is due; else nothing.

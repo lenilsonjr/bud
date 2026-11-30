@@ -84,16 +84,28 @@ final class CalendarTests: XCTestCase {
         let events = ICS.events(in: report)
         XCTAssertEqual(events.first { $0.uid == "standup" }?.end, at(3, 10))
         XCTAssertEqual(events.first { $0.uid == "review" }?.end, at(3, 14, 30))
-        XCTAssertEqual(ICS.seconds("PT1H30M"), 5_400)
-        XCTAssertEqual(ICS.seconds("P1DT2H"), 93_600)
-        XCTAssertNil(ICS.seconds("1H"))
+        XCTAssertEqual(ICS.duration("PT1H30M")?.seconds, 5_400)
+        XCTAssertEqual(ICS.duration("P1DT2H").map { [Double($0.days), $0.seconds] }, [1, 7_200])
+        XCTAssertEqual(ICS.duration("P1W")?.days, 7)
+        XCTAssertNil(ICS.duration("1H"))
+    }
+
+    /// Lisbon leaves summer time on Sunday 25 October 2026: a day from Saturday 09:00 is 25 hours,
+    /// and ends Sunday 09:00 on the clock, not 08:00.
+    func testADurationInDaysKeepsTheClockAcrossASummerTimeChange() throws {
+        let text = "BEGIN:VEVENT\nUID:fair\nSUMMARY:Book fair\nDTSTART;TZID=Europe/Lisbon:20261024T090000\nDURATION:P1D\nEND:VEVENT\n"
+        let event = try XCTUnwrap(ICS.events(in: text).first)
+        var lisbon = Calendar(identifier: .gregorian)
+        lisbon.timeZone = try XCTUnwrap(TimeZone(identifier: "Europe/Lisbon"))
+        let start = try XCTUnwrap(event.start), end = try XCTUnwrap(event.end)
+        XCTAssertEqual(end.timeIntervalSince(start), 25 * 3_600)
+        XCTAssertEqual(lisbon.dateComponents([.day, .hour], from: end), DateComponents(day: 25, hour: 9))
     }
 
     func testTheDayShowsEventsBesideTimedBuds() async throws {
         let account = await account([(report, 207)])
-        let range = CalendarDays.range(from: now, days: 1, calendar: calendar)
-        let events = CalendarEvent.list(in: [account], overlapping: range, calendar: calendar)
-        XCTAssertEqual(events.map(\.title), ["Writers standup", "Launch review"])
+        let events = CalendarEvent.list(in: [account], calendar: calendar)
+        XCTAssertEqual(events.map(\.title), ["Writers standup", "Launch review", "Print run"])
 
         let day = CalendarDays.day(containing: now, now: now, entries: entries(world()), state: CalendarState(), events: events, calendar: calendar)
         let standup = try XCTUnwrap(day.blocks.first { $0.title == "Writers standup" })
@@ -115,7 +127,7 @@ final class CalendarTests: XCTestCase {
         let account = await account([(report, 207)])
         let week = CalendarDays.week(
             containing: now, now: now, entries: entries(world()), state: CalendarState(),
-            events: CalendarEvent.list(in: [account], overlapping: CalendarDays.range(from: at(2), days: 7, calendar: calendar), calendar: calendar),
+            events: CalendarEvent.list(in: [account], calendar: calendar),
             calendar: calendar
         )
         let print = try XCTUnwrap(week.bars.first { $0.event == "cal-1/print" })
@@ -124,7 +136,7 @@ final class CalendarTests: XCTestCase {
         XCTAssertNotEqual(print.id, week.bars.first { $0.event == nil }?.id)
 
         let month = CalendarMonth(containing: now, now: now, calendar: calendar)
-        let events = CalendarEvent.list(in: [account], overlapping: month.gridStart..<month.gridEnd, calendar: calendar)
+        let events = CalendarEvent.list(in: [account], calendar: calendar)
         let grid = MonthGrid(month: month, entries: entries(world()), state: CalendarState(), events: events)
         let tuesday = try XCTUnwrap(month.cell(of: at(3)))
         XCTAssertEqual(grid.events(row: tuesday.row, column: tuesday.column).map(\.time), ["09:30", "13:30"])
@@ -141,9 +153,8 @@ final class CalendarTests: XCTestCase {
         // Unreachable: the stub answers 500, the read throws, and the account holds nothing.
         let down = await account([("", 500)])
         XCTAssertTrue(down.items.isEmpty)
-        let range = CalendarDays.range(from: now, days: 1, calendar: calendar)
         for accounts in [[], [down]] {
-            let events = CalendarEvent.list(in: accounts, overlapping: range, calendar: calendar)
+            let events = CalendarEvent.list(in: accounts, calendar: calendar)
             XCTAssertTrue(events.isEmpty)
             let day = CalendarDays.day(containing: now, now: now, entries: entries(tree), state: CalendarState(), events: events, calendar: calendar)
             XCTAssertEqual(day, alone)
@@ -151,7 +162,7 @@ final class CalendarTests: XCTestCase {
         }
         // Only calendar accounts give events.
         let mail = SourceAccount(id: "mail-1", kind: .mail, items: [SourceItem(id: "M1", title: "Hello", date: now)])
-        XCTAssertTrue(CalendarEvent.list(in: [mail], overlapping: range, calendar: calendar).isEmpty)
+        XCTAssertTrue(CalendarEvent.list(in: [mail], calendar: calendar).isEmpty)
     }
 
     func testOnlyAPassedDueIsLateNeverAPassedWhen() throws {
@@ -185,13 +196,62 @@ final class CalendarTests: XCTestCase {
         XCTAssertFalse(done.isLate(now: now, calendar: calendar))
     }
 
+    func testAPassedDueIsLateEvenWithATimedWhen() throws {
+        var tree = world()
+        let name = tree.walk(under: rootID).first { $0.text == "Pick a name" }!
+        tree.setWhen(name.id, at(3, 8))
+        tree.setDue(name.id, at(3, 9))
+        let day = CalendarDays.day(containing: now, now: now, entries: entries(tree), state: CalendarState(), calendar: calendar)
+        let block = try XCTUnwrap(day.blocks.first { $0.title == "Pick a name" })
+        XCTAssertEqual([block.start, block.end], [8 * 60, 9 * 60])
+        XCTAssertTrue(block.isLate)
+
+        // Over days in the month: the piece holding the passed due day is late.
+        tree.setWhen(name.id, at(1))
+        tree.setDue(name.id, at(2))
+        let grid = MonthGrid(month: CalendarMonth(containing: now, now: now, calendar: calendar), entries: entries(tree), state: CalendarState())
+        XCTAssertEqual(grid.bars.filter { $0.title == "Pick a name" }.map(\.isLate), [false, true])
+    }
+
+    func testATimedEventOverDaysIsABarAndStretchesNoHours() throws {
+        let late = CalendarEvent(id: "cal/late", title: "Night print", start: at(3, 22), end: at(4, 2), calendar: calendar)
+        let short = CalendarEvent(id: "cal/short", title: "Proof check", start: at(3, 23, 30), end: at(4), calendar: calendar)
+        let week = CalendarDays.week(containing: now, now: now, entries: [], state: CalendarState(), events: [late, short], calendar: calendar)
+        let bar = try XCTUnwrap(week.bars.first { $0.event == "cal/late" })
+        XCTAssertEqual([bar.from, bar.to], [1, 2])
+        XCTAssertFalse(week.blocks.contains { $0.event == "cal/late" })
+        // Ending at midnight, it stays one day's block and ends at 24:00.
+        let block = try XCTUnwrap(week.blocks.first { $0.event == "cal/short" })
+        XCTAssertEqual([block.start, block.end], [23 * 60 + 30, 24 * 60])
+        XCTAssertEqual(block.time, "23:30–00:00")
+    }
+
+    func testAMonthCellListsBudsBeforeEventsAndCountsTheRest() throws {
+        var tree = world()
+        let address = tree.walk(under: rootID).first { $0.text == "Verify the address" }!
+        tree.setDue(address.id, at(3))
+        let only = entries(tree).filter { $0.id == address.id }
+        let events = (0..<3).map { CalendarEvent(id: "cal/\($0)", title: "Meeting \($0)", start: at(3, 9 + $0), calendar: calendar) }
+        let month = CalendarMonth(containing: now, now: now, calendar: calendar)
+        let grid = MonthGrid(month: month, entries: only, state: CalendarState(), events: events)
+        let cell = try XCTUnwrap(month.cell(of: at(3)))
+        let roomy = grid.contents(row: cell.row, column: cell.column, fitting: 3)
+        XCTAssertEqual([roomy.items.count, roomy.events.count, roomy.more], [1, 3, 0])
+        let tight = grid.contents(row: cell.row, column: cell.column, fitting: 2)
+        XCTAssertEqual(tight.items.map(\.title), ["Verify the address"])
+        XCTAssertEqual(tight.events.map(\.title), ["Meeting 0"])
+        XCTAssertEqual(tight.more, 2)
+        let none = grid.contents(row: cell.row, column: cell.column, fitting: 0)
+        XCTAssertEqual([none.items.count, none.events.count, none.more], [0, 0, 4])
+    }
+
     func testTheDayColumnKeepsToEightToEight() async throws {
         let account = await account([(report, 207)])
         var tree = world()
         let address = tree.walk(under: rootID).first { $0.text == "Verify the address" }!
         tree.setWhen(address.id, at(3, 7))
         tree.setLength(address.id, 90)
-        let events = CalendarEvent.list(in: [account], overlapping: CalendarDays.range(from: now, days: 1, calendar: calendar), calendar: calendar)
+        let events = CalendarEvent.list(in: [account], calendar: calendar)
         let column = DayColumn(CalendarDays.day(containing: now, now: now, entries: entries(tree), state: CalendarState(), events: events, calendar: calendar))
         XCTAssertEqual(DayColumn.hours.first, "08")
         XCTAssertEqual(DayColumn.hours.last, "20")

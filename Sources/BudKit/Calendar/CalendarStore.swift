@@ -16,7 +16,7 @@ extension BudStore {
         let month = CalendarMonth(containing: calendarFocus, now: now, calendar: calendar)
         return MonthGrid(
             month: month, entries: CalendarEntry.all(in: tree, calendar: calendar), state: calendarState,
-            events: calendarEvents(in: month.gridStart..<month.gridEnd)
+            events: calendarEvents
         )
     }
 
