@@ -248,6 +248,28 @@ public actor MemoryVault: Vault {
         return (day.due + day.scheduled).map(row)
     }
 
+    public func day(_ date: Date) async throws -> [RowRecord] {
+        tree.day(on: date).map(row)
+    }
+
+    public func leftFrom(_ date: Date) async throws -> [RowRecord] {
+        tree.leftFrom(on: date).map(row)
+    }
+
+    public func dueSoon(_ date: Date) async throws -> [RowRecord] {
+        tree.dueSoon(on: date).map(row)
+    }
+
+    public func areaNextSteps() async throws -> [AreaNextRecord] {
+        tree.areaNextSteps().map { AreaNextRecord(path: $0.area.path, title: $0.area.text, next: row($0.next)) }
+    }
+
+    public func projects(_ date: Date) async throws -> [ProjectRecord] {
+        tree.projects(on: date).map {
+            ProjectRecord(row: row($0.project), area: $0.area?.path, done: $0.done, total: $0.total, next: $0.next.map(row))
+        }
+    }
+
     public func counts(_ path: String) async throws -> CountsRecord {
         let id = try known(path)
         return CountsRecord(inside: tree.descendants(of: id).count, openTodos: tree.openCount(under: id))

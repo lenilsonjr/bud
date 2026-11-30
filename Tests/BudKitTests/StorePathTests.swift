@@ -151,6 +151,11 @@ private actor FolderVault: Vault {
     func text(_ path: String) async throws -> String { try records[index(path)].body }
     func search(_ query: String, limit: Int) async throws -> [HitRecord] { [] }
     func today(_ date: Date) async throws -> [RowRecord] { [] }
+    func day(_ date: Date) async throws -> [RowRecord] { [] }
+    func leftFrom(_ date: Date) async throws -> [RowRecord] { [] }
+    func dueSoon(_ date: Date) async throws -> [RowRecord] { [] }
+    func areaNextSteps() async throws -> [AreaNextRecord] { [] }
+    func projects(_ date: Date) async throws -> [ProjectRecord] { [] }
     func counts(_ path: String) async throws -> CountsRecord { CountsRecord(inside: 0, openTodos: 0) }
     func nextStep(under: String?, date: Date) async throws -> RowRecord? { nil }
     func watch(_ onChange: @escaping @Sendable () -> Void) async throws -> VaultWatch { VaultWatch {} }

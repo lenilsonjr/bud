@@ -143,7 +143,7 @@ public struct Tree: Codable, Equatable, Sendable {
 
     /// Every bud's children in their order, in one pass over the tree: what a walk reads, so it
     /// does not filter the whole tree at every step.
-    private func childIndex() -> [UUID: [Bud]] {
+    func childIndex() -> [UUID: [Bud]] {
         var index = Dictionary(grouping: buds, by: \.parent)
         for (parent, kids) in index { index[parent] = kids.sorted(by: Self.siblingOrder) }
         return index

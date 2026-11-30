@@ -1,7 +1,7 @@
 //! The FFI surface, called the way Swift calls it: through `Vault` and the records.
 
 use bud_ffi::{
-    open_vault, BudKind, BudPlace, BudState, Vault, VaultError, VaultLens, VaultListener,
+    open_vault, BudKind, BudPlace, BudState, DayRecord, Vault, VaultError, VaultLens, VaultListener,
 };
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex};
@@ -420,4 +420,52 @@ fn a_linked_todo_is_checked_where_it_lives() {
         .path()
         .join("Q4 roadmap/Review the onboarding flow.md")
         .exists());
+}
+
+#[test]
+fn day_queries_answer_from_the_index() {
+    let f = fixture(&[
+        ("Newsletter.md", "A note about the newsletter.\n"),
+        (
+            "Newsletter/Issue one.md",
+            "---\nstate: open\nwhen: 2026-11-30\ndue: 2026-12-02\n---\n",
+        ),
+        ("Newsletter/Issue one/Draft.md", OPEN_TODO),
+        ("Newsletter/Issue one/Send.md", DONE_TODO),
+        (
+            "Newsletter/Thank readers.md",
+            "---\nstate: open\nwhen: 2026-11-28T09:00\n---\n",
+        ),
+    ]);
+    let on = |date: &str, start: i64| DayRecord {
+        date: date.into(),
+        start,
+        end: start + 86_400,
+    };
+    let today = on("2026-11-30", 1_795_996_800);
+    let day = f.vault.day(today.clone()).unwrap();
+    assert_eq!(day.len(), 1);
+    assert_eq!(day[0].bud.path, "Newsletter/Issue one.md");
+
+    let left = f.vault.left_from(today.clone()).unwrap();
+    assert_eq!(left[0].bud.path, "Newsletter/Thank readers.md");
+
+    let due = f.vault.due_soon(today.clone()).unwrap();
+    let due: Vec<&str> = due.iter().map(|r| r.bud.title.as_str()).collect();
+    assert_eq!(due, ["Draft", "Issue one"]);
+
+    let areas = f.vault.area_next_steps().unwrap();
+    assert_eq!(areas.len(), 1);
+    assert_eq!(
+        (areas[0].title.as_str(), areas[0].next.bud.title.as_str()),
+        ("Newsletter", "Draft")
+    );
+
+    let projects = f.vault.projects(today.clone()).unwrap();
+    assert_eq!(projects.len(), 1);
+    let project = &projects[0];
+    assert_eq!(project.row.bud.title, "Issue one");
+    assert_eq!(project.area.as_deref(), Some("Newsletter.md"));
+    assert_eq!((project.done, project.total), (1, 2));
+    assert_eq!(project.next.as_ref().unwrap().bud.title, "Draft");
 }

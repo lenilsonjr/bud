@@ -1,12 +1,13 @@
 //! The questions the views ask of the index: search, Today, the counts on a card, the Next step
-//! pill and the Todos and Pinned lenses. Every query reads the index and nothing else.
+//! pill, the Todos and Pinned lenses, the day page, Pull from and Projects. Every query reads the
+//! index and nothing else.
 //!
 //! Trails are computed in SQL: a recursive CTE walks `parent` up from each result, and the titles
 //! come back root first. The trail leaves out the bud itself and is empty at the top of a place.
 
 use crate::{lock, read_bud, Bud, Result, Vault, SELECT};
 use rusqlite::{params, Connection};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// A search result: where the bud is, what it is called, what holds it and why it matched.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,6 +35,44 @@ pub struct Counts {
     pub open_todos: usize,
 }
 
+/// A root area of Everything and the open to-do to do next in it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AreaNext {
+    pub path: String,
+    pub title: String,
+    pub next: Row,
+}
+
+/// An open to-do that has to-dos inside: where it is, how far along and what comes next.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Project {
+    pub row: Row,
+    /// The root area of Everything it sits in, itself when it is at the root; None outside
+    /// Everything.
+    pub area: Option<String>,
+    /// The to-dos inside it that are done, and all of them.
+    pub done: usize,
+    pub total: usize,
+    /// The open to-do inside it to do next.
+    pub next: Option<Row>,
+}
+
+/// A day as the device sees it: its date (`YYYY-MM-DD`) and the instants it starts and ends at,
+/// in seconds since the epoch. A `when` written as a moment with an offset falls on the day when
+/// it is in `[start, end)`; a date, or a time with no offset, when its date is the day.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Day {
+    pub date: String,
+    pub start: i64,
+    pub end: i64,
+}
+
+impl Day {
+    fn params(&self) -> (&str, i64, i64) {
+        (self.date.as_str(), self.start, self.end)
+    }
+}
+
 /// The lenses of the sidebar that are a plain list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Lens {
@@ -53,6 +92,71 @@ const OPEN_TODO: &str = concat!(
     "state = 'open' AND place NOT IN ",
     hidden_places!(warehouse)
 );
+
+/// The to-dos inside an open to-do: the rows a project counts and picks its next one from.
+const TODO_INSIDE: &str = concat!(
+    "state IS NOT NULL AND place NOT IN ",
+    hidden_places!(warehouse),
+    " AND parent IN (SELECT path FROM buds WHERE state = 'open')"
+);
+
+/// Each bud under a root area of Everything, the area itself included, with that area. A
+/// finished thread at the root is the Archive and has none.
+const AREAS: &str = "WITH RECURSIVE areas(bud, area) AS (
+         SELECT path, path FROM buds
+         WHERE parent IS NULL AND place = 'everything' AND state IS NOT 'done'
+         UNION ALL
+         SELECT b.path, areas.area FROM buds b JOIN areas ON b.parent = areas.bud
+     )";
+
+/// Ties broken the same way everywhere: oldest `created`, then the title, then the path.
+const TIE: &str = "created IS NULL, created, title COLLATE NOCASE, path";
+
+/// Whether `column` is a moment with an offset (`...Z`, `...+01:00`), whose day depends on where
+/// it is read.
+fn moment(column: &str) -> String {
+    format!("({column} GLOB '*[Zz]' OR {column} GLOB '*[+-][0-9][0-9]:[0-9][0-9]')")
+}
+
+/// `column` in seconds since the epoch: a moment as written, a date or a time with no offset in
+/// the device's own zone.
+fn at(column: &str) -> String {
+    format!(
+        "CASE WHEN {moment} THEN unixepoch({column}) ELSE unixepoch({column}, 'utc') END",
+        moment = moment(column)
+    )
+}
+
+/// Whether `column` falls on the day `?1`, which runs from `?2` to `?3`.
+fn on(column: &str) -> String {
+    format!(
+        "CASE WHEN {moment} THEN unixepoch({column}) >= ?2 AND unixepoch({column}) < ?3
+              ELSE substr({column}, 1, 10) = ?1 END",
+        moment = moment(column)
+    )
+}
+
+/// Whether `column` falls before the day `?1`, which starts at `?2`.
+fn before(column: &str) -> String {
+    format!(
+        "CASE WHEN {moment} THEN unixepoch({column}) < ?2 ELSE substr({column}, 1, 10) < ?1 END",
+        moment = moment(column)
+    )
+}
+
+/// By `when`: the earliest first, a date before a time on the same day.
+fn by_when() -> String {
+    format!("{at}, length(when_date) > 10, {TIE}", at = at("when_date"))
+}
+
+/// Soonest `due`, then soonest `when`, a bud with none of a key after those that have it.
+fn by_urgency() -> String {
+    format!(
+        "due IS NULL, {due}, when_date IS NULL, {when}, {TIE}",
+        due = at("due"),
+        when = at("when_date")
+    )
+}
 
 /// The first `days` characters of a date, so `2026-11-02T09:00` counts as the day `2026-11-02`.
 const DUE_DAY: &str = "substr(due, 1, 10)";
@@ -99,6 +203,24 @@ fn rows(conn: &Connection, sql: &str, args: impl rusqlite::Params) -> Result<Vec
             Ok(Row { bud, trail })
         })
         .collect()
+}
+
+/// The open to-do to do next anywhere under `path`, by urgency.
+fn next_under(conn: &Connection, path: &str) -> Result<Option<Row>> {
+    let found = rows(
+        conn,
+        &format!(
+            "WITH RECURSIVE sub(path) AS (
+                 SELECT path FROM buds WHERE parent = ?1
+                 UNION ALL
+                 SELECT b.path FROM buds b JOIN sub ON b.parent = sub.path
+             )
+             {SELECT} WHERE {OPEN_TODO} AND path IN (SELECT path FROM sub)
+             {BY_URGENCY} LIMIT 1"
+        ),
+        params![path],
+    )?;
+    Ok(found.into_iter().next())
 }
 
 /// Matches of `expr` ranked best first, the title weighing more than the body, Trash left out.
@@ -191,27 +313,157 @@ impl Vault {
     /// an overdue to-do already sorts first, so the order does not depend on it.
     pub fn next_step(&self, under: Option<&str>, _date: &str) -> Result<Option<Row>> {
         let conn = lock(&self.conn);
-        let found = match under {
-            Some(path) => rows(
-                &conn,
-                &format!(
-                    "WITH RECURSIVE sub(path) AS (
-                         SELECT path FROM buds WHERE parent = ?1
-                         UNION ALL
-                         SELECT b.path FROM buds b JOIN sub ON b.parent = sub.path
-                     )
-                     {SELECT} WHERE {OPEN_TODO} AND path IN (SELECT path FROM sub)
-                     {BY_URGENCY} LIMIT 1"
-                ),
-                params![path],
-            )?,
-            None => rows(
+        match under {
+            Some(path) => next_under(&conn, path),
+            None => Ok(rows(
                 &conn,
                 &format!("{SELECT} WHERE {OPEN_TODO} {BY_URGENCY} LIMIT 1"),
                 [],
-            )?,
+            )?
+            .into_iter()
+            .next()),
+        }
+    }
+
+    /// The list of the day: the to-dos, open or done, whose `when` falls on it, and no other. An
+    /// overdue to-do does not roll into it. Untimed first, then by time.
+    pub fn day(&self, day: &Day) -> Result<Vec<Row>> {
+        let sql = format!(
+            "{SELECT} WHERE state IS NOT NULL AND place NOT IN {hidden}
+               AND {on} ORDER BY {order}",
+            hidden = hidden_places!(warehouse),
+            on = on("when_date"),
+            order = by_when(),
+        );
+        rows(&lock(&self.conn), &sql, day.params())
+    }
+
+    /// Left from: every open to-do whose `when` falls before the day, in any place, oldest
+    /// first.
+    pub fn left_from(&self, day: &Day) -> Result<Vec<Row>> {
+        let sql = format!(
+            "{SELECT} WHERE {OPEN_TODO} AND {before} ORDER BY {order}",
+            before = before("when_date"),
+            order = by_when(),
+        );
+        rows(&lock(&self.conn), &sql, (day.date.as_str(), day.start))
+    }
+
+    /// Due soon: every open to-do due no later than seven days after the day, the overdue ones
+    /// included, soonest first.
+    pub fn due_soon(&self, day: &Day) -> Result<Vec<Row>> {
+        let sql = format!(
+            "{SELECT} WHERE {OPEN_TODO} AND CASE WHEN {moment} THEN unixepoch(due) < ?3 + 7 * 86400
+                 ELSE {DUE_DAY} <= date(?1, '+7 days') END
+             ORDER BY {order}",
+            moment = moment("due"),
+            order = by_urgency(),
+        );
+        rows(&lock(&self.conn), &sql, day.params())
+    }
+
+    /// Each root area of Everything that has an open to-do under it, with the one to do next,
+    /// areas oldest first. A finished thread at the root is the Archive, not an area.
+    pub fn area_next_steps(&self) -> Result<Vec<AreaNext>> {
+        let conn = lock(&self.conn);
+        let ranked = format!(
+            "{AREAS}, ranked(area, path, n) AS (
+                 SELECT areas.area, path,
+                        row_number() OVER (PARTITION BY areas.area ORDER BY {order})
+                 FROM buds JOIN areas ON areas.bud = buds.path
+                 WHERE {OPEN_TODO} AND areas.bud != areas.area
+             )",
+            order = by_urgency(),
+        );
+        let next: HashMap<String, Row> = rows(
+            &conn,
+            &format!("{ranked} {SELECT} WHERE path IN (SELECT path FROM ranked WHERE n = 1)"),
+            [],
+        )?
+        .into_iter()
+        .map(|row| (row.bud.path.clone(), row))
+        .collect();
+        let mut stmt = conn.prepare_cached(&format!(
+            "{ranked} SELECT a.path, a.title, r.path FROM ranked r JOIN buds a ON a.path = r.area
+             WHERE r.n = 1
+             ORDER BY a.created IS NULL, a.created, a.title COLLATE NOCASE, a.path"
+        ))?;
+        let found = stmt.query_map([], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get::<_, String>(2)?))
+        })?;
+        let mut out = Vec::new();
+        for area in found {
+            let (path, title, next_path) = area?;
+            if let Some(next) = next.get(&next_path) {
+                out.push(AreaNext {
+                    path,
+                    title,
+                    next: next.clone(),
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    /// Every open to-do that has to-dos as children, with its area, its progress and its next
+    /// to-do among them. Those whose `when` falls on the day come first, then by urgency.
+    pub fn projects(&self, day: &Day) -> Result<Vec<Project>> {
+        let conn = lock(&self.conn);
+        let projects = rows(
+            &conn,
+            &format!(
+                "{SELECT} WHERE {OPEN_TODO} AND path IN (SELECT parent FROM buds WHERE {TODO_INSIDE})
+                 ORDER BY coalesce({on}, 0) DESC, {order}",
+                on = on("when_date"),
+                order = by_urgency(),
+            ),
+            day.params(),
+        )?;
+        let progress: HashMap<String, (i64, i64)> = {
+            let mut stmt = conn.prepare_cached(&format!(
+                "SELECT parent, coalesce(sum(state = 'done'), 0), count(*) FROM buds
+                 WHERE {TODO_INSIDE} GROUP BY parent"
+            ))?;
+            let found = stmt.query_map([], |row| Ok((row.get(0)?, (row.get(1)?, row.get(2)?))))?;
+            found.collect::<std::result::Result<_, _>>()?
         };
-        Ok(found.into_iter().next())
+        let areas: HashMap<String, String> = {
+            let mut stmt = conn.prepare_cached(&format!(
+                "{AREAS} SELECT bud, area FROM areas
+                 WHERE bud IN (SELECT parent FROM buds WHERE {TODO_INSIDE})"
+            ))?;
+            let found = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+            found.collect::<std::result::Result<_, _>>()?
+        };
+        let mut next: HashMap<String, Row> = rows(
+            &conn,
+            &format!(
+                "WITH ranked(path, n) AS (
+                     SELECT path, row_number() OVER (PARTITION BY parent ORDER BY {order})
+                     FROM buds WHERE {TODO_INSIDE} AND state = 'open'
+                 )
+                 {SELECT} WHERE path IN (SELECT path FROM ranked WHERE n = 1)",
+                order = by_urgency(),
+            ),
+            [],
+        )?
+        .into_iter()
+        .filter_map(|row| Some((row.bud.parent.clone()?, row)))
+        .collect();
+        Ok(projects
+            .into_iter()
+            .map(|row| {
+                let path = &row.bud.path;
+                let (done, total) = progress.get(path).copied().unwrap_or_default();
+                Project {
+                    area: areas.get(path).cloned(),
+                    done: done as usize,
+                    total: total as usize,
+                    next: next.remove(path),
+                    row,
+                }
+            })
+            .collect())
     }
 
     /// A lens that is a plain list: every open to-do, or every pinned bud. Trash is left out.
