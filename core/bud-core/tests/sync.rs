@@ -793,3 +793,22 @@ fn a_folder_file_deleted_outside_leaves_the_bud_at_its_folder_with_its_identity(
     assert!(!a.dir.path().join("Routines.md").exists());
     assert!(!b.dir.path().join("Routines.md").exists());
 }
+
+#[test]
+fn a_journal_day_written_outside_gets_a_document_like_any_file() {
+    let mut replica = Replica::new();
+    replica.vault.sync().unwrap();
+    std::fs::create_dir_all(replica.dir.path().join("Journal")).unwrap();
+    replica.write("Journal/2026-11-30.md", "- 09:10 Slept well.\n");
+    let report = replica.rescan_and_sync();
+    assert_eq!(report.created, 1);
+    assert_eq!(
+        replica
+            .vault
+            .doc_text("Journal/2026-11-30.md")
+            .unwrap()
+            .as_deref(),
+        Some("- 09:10 Slept well.\n")
+    );
+    assert_eq!(replica.vault.pending_changes().unwrap(), 0);
+}

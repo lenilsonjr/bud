@@ -479,6 +479,7 @@ fn place_root(place: Place) -> Option<&'static str> {
         Place::Inbox => Some("Inbox"),
         Place::Archive => Some("Archive"),
         Place::Warehouse => Some("Warehouse"),
+        Place::Journal => Some("Journal"),
         _ => None,
     }
 }
@@ -491,7 +492,7 @@ impl Vault {
         let mut report = SyncReport::default();
         let mut tree = self.load_tree()?;
         self.forget_gone(&tree, &mut report)?;
-        let buds = self.all()?;
+        let buds = self.indexed()?;
         let live: std::collections::HashSet<&str> = buds.iter().map(|b| b.path.as_str()).collect();
         let mut stale: Vec<String> = {
             let conn = lock(&self.conn);
@@ -579,7 +580,7 @@ impl Vault {
             rows.collect::<std::result::Result<_, _>>()?
         };
         let mut pending = 0;
-        for bud in self.all()? {
+        for bud in self.indexed()? {
             if !bud.path.ends_with(".md") {
                 continue;
             }

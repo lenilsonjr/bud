@@ -229,7 +229,7 @@ pub(crate) fn relink(conn: &Connection, path: &str, body: &str) -> Result<()> {
 /// The bud `target` names, by the order in the module comment.
 fn resolve(conn: &Connection, target: &str) -> Result<Option<String>> {
     let mut stmt = conn.prepare_cached(
-        "SELECT path, title FROM buds WHERE place != 'trash'
+        "SELECT path, title FROM buds WHERE place NOT IN ('trash', 'journal')
          AND (title = ?1 COLLATE NOCASE OR path = ?1 OR path = ?1 || '.md')",
     )?;
     let found: Vec<(String, String)> = stmt

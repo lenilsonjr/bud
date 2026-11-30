@@ -6,8 +6,9 @@ public enum BudKind: String, Codable, Sendable {
 }
 
 /// Where a bud lives: Everything's tree, the Inbox, the Archive (a finished thread) or the Trash.
+/// The journal's days are in a place of their own and never come back as buds.
 public enum BudPlace: String, Codable, Sendable {
-    case everything, inbox, archive, warehouse, trash
+    case everything, inbox, archive, warehouse, trash, journal
 }
 
 /// One bud as a vault has it, flat. It mirrors the record the Rust bindings export, with dates
@@ -206,6 +207,15 @@ public protocol Vault: Sendable {
     /// The first picture the bud at `path` embeds, as the file holds it: what its board card
     /// shows. Nil when it embeds none, or the vault keeps no pictures.
     func picture(of path: String) async throws -> Data?
+    /// The journal lines of the day `date` falls on, earliest first.
+    func journal(_ date: Date) async throws -> [JournalLine]
+    /// Writes `text` into the journal of the day `moment` falls on, with its local time. Line
+    /// breaks become spaces; empty text is refused. Returns the line as saved.
+    func addJournalLine(_ text: String, at moment: Date) async throws -> JournalLine
+    /// Takes `line` out of the journal of the day `date` falls on, so it can become a to-do or
+    /// move into an area. Returns whether it was there.
+    @discardableResult
+    func removeJournalLine(_ line: JournalLine, on date: Date) async throws -> Bool
 }
 
 /// The maps a vault keeps beside the buds.

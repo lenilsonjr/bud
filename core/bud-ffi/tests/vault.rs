@@ -305,3 +305,46 @@ fn tags_are_added_removed_and_renamed() {
         .unwrap());
     assert_eq!(read(), "---\ntags: [errands]\n---\nMilk #home\n");
 }
+
+#[test]
+fn a_journal_line_is_written_read_in_time_order_and_removed() {
+    let f = newsletter();
+    let late = f
+        .vault
+        .add_journal_line(
+            "2026-11-30".into(),
+            "14:05".into(),
+            "Sent the issue.".into(),
+        )
+        .unwrap();
+    f.vault
+        .add_journal_line("2026-11-30".into(), "09:10".into(), "Slept well.".into())
+        .unwrap();
+    let times: Vec<String> = f
+        .vault
+        .journal("2026-11-30".into())
+        .unwrap()
+        .into_iter()
+        .map(|l| l.time)
+        .collect();
+    assert_eq!(times, ["09:10", "14:05"]);
+    assert!(f
+        .vault
+        .snapshot()
+        .unwrap()
+        .iter()
+        .all(|b| !b.path.starts_with("Journal")));
+    assert!(f
+        .vault
+        .remove_journal_line("2026-11-30".into(), late)
+        .unwrap());
+    assert_eq!(
+        std::fs::read_to_string(f.dir.path().join("Journal/2026-11-30.md")).unwrap(),
+        "- 09:10 Slept well.\n"
+    );
+    assert!(matches!(
+        f.vault
+            .add_journal_line("2026-11-30".into(), "9:10".into(), "x".into()),
+        Err(VaultError::Invalid { .. })
+    ));
+}
