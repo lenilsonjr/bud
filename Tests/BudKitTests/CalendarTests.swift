@@ -262,4 +262,23 @@ final class CalendarTests: XCTestCase {
         XCTAssertEqual(column.now, 10 * 60)
         XCTAssertEqual(DayColumn.position(ofMinutes: 14 * 60), 0.5)
     }
+
+    func testAScheduledToDoThatEndsWithOpenToDosInsideStaysOpen() throws {
+        var tree = world()
+        let pick = tree.walk(under: rootID).first { $0.text == "Pick a name" }!
+        let review = tree.walk(under: rootID).first { $0.text == "Review the onboarding flow" }!
+        var draft = NewTodoDraft(name: "Planning hour", slot: HourSlot(day: at(3), start: 8 * 60, length: 60))
+        draft.picked = [pick.id, review.id]
+        let hour = try XCTUnwrap(tree.plant(draft, created: now, calendar: calendar))
+        tree.toggle(review.id)
+        // Ten o'clock: the hour ended at nine with one to-do inside still open.
+        let plan = CalendarDays.day(containing: now, now: now, entries: entries(tree), state: CalendarState(), calendar: calendar)
+        let block = try XCTUnwrap(plan.blocks.first { $0.entry == hour.id })
+        XCTAssertEqual([block.start, block.end], [8 * 60, 9 * 60])
+        XCTAssertFalse(block.isDone)
+        XCTAssertFalse(block.isLate, "A passed when is not late")
+        XCTAssertEqual(tree.bud(hour.id)?.state, .open, "Nothing closes it")
+        XCTAssertEqual(tree.progress(of: hour.id), ProgressRecord(done: 1, total: 2))
+        XCTAssertEqual(tree.bud(pick.id)?.parent, pick.parent, "The linked to-dos stay in their areas")
+    }
 }

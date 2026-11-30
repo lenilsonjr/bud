@@ -41,6 +41,34 @@ extension BudStore {
         })
     }
 
+    /// Puts a to-do dropped on the hours into its slot: its `when` at the slot's start and its
+    /// length the slot's, and offers to put both back. A note, or a drop where it already is,
+    /// changes nothing. False when nothing was dropped.
+    @discardableResult
+    public func schedule(_ id: UUID, in slot: HourSlot) -> Bool {
+        guard let bud = tree.bud(id), bud.isTodo else { return false }
+        let new = slot.when(calendar: calendar)
+        let (oldWhen, oldLength) = (bud.when, bud.length)
+        guard new != oldWhen || slot.length != oldLength else { return true }
+        setWhen(id, new)
+        if slot.length != oldLength { setLength(id, slot.length) }
+        let label = "\(DayText.short(new, calendar: calendar)), \(CalendarDays.time(slot.start))"
+        toasts.show(Undoable(message: "Scheduled \(bud.text) for \(label)", systemImage: "calendar") { [weak self] in
+            Task { @MainActor in
+                self?.setWhen(id, oldWhen)
+                if slot.length != oldLength { self?.setLength(id, oldLength) }
+            }
+        })
+        return true
+    }
+
+    /// Gives a timed to-do a new length, from its block's bottom edge. A note, a to-do with no
+    /// time, or the length it has changes nothing.
+    public func resize(_ id: UUID, to minutes: Int) {
+        guard let bud = tree.bud(id), bud.isTodo, bud.when != nil, bud.length != minutes else { return }
+        setLength(id, minutes)
+    }
+
     /// The one day's write, here and in the vault, without a toast.
     private func set(_ key: DateKey, of id: UUID, to date: Date?) {
         switch key {
