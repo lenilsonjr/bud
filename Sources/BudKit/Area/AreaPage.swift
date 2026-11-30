@@ -83,7 +83,8 @@ struct AreaPage: View {
         .focused($focused)
         .focusEffectDisabled()
         .onKeyPress(.space) {
-            guard let row = model.rows.first(where: { $0.id == selected }), let path = AreaListing.preview(for: row),
+            // Space is the name's own while it is typed.
+            guard !naming, let row = model.rows.first(where: { $0.id == selected }), let path = AreaListing.preview(for: row),
                   !away.contains(path), let url = fileURL(path) else { return .ignored }
             preview = preview == nil ? url : nil
             return .handled
@@ -185,12 +186,10 @@ struct AreaPage: View {
                     return .handled
                 }
                 #endif
-                .onChange(of: naming) { _, now in if !now { commitName() } }
-                .task {
-                    naming = true
-                    try? await Task.sleep(for: .milliseconds(50))
-                    selectAllText()
+                .onChange(of: naming) { _, now in
+                    if now { selectAllText() } else { commitName() }
                 }
+                .onAppear { naming = true }
         } else {
             Text(name)
                 .textRole(.display)
@@ -217,10 +216,13 @@ struct AreaPage: View {
         draft = store.tree.bud(id).map { AreaRow($0).name } ?? ""
     }
 
-    /// Selects the whole name in the field that just took focus, so typing replaces it.
+    /// Selects the whole name in the field that just took focus, so typing replaces it: on the
+    /// Mac its field editor, once the window has made it the first responder.
     private func selectAllText() {
         #if os(macOS)
-        NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil)
+        DispatchQueue.main.async {
+            (NSApp.keyWindow?.firstResponder as? NSTextView)?.selectAll(nil)
+        }
         #elseif os(iOS)
         UIApplication.shared.sendAction(#selector(UIResponder.selectAll(_:)), to: nil, from: nil, for: nil)
         #endif

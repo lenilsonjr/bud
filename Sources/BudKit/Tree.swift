@@ -158,6 +158,14 @@ public struct Tree: Codable, Equatable, Sendable {
         return index
     }
 
+    /// A bud beside `id`, under the same parent, whose title is `title` but for case: the name a
+    /// rename to `title` would collide with, as a folder on disk would.
+    public func sibling(of id: UUID, named title: String) -> Bud? {
+        guard let parent = bud(id)?.parent else { return nil }
+        let key = title.lowercased()
+        return buds.first { $0.parent == parent && $0.id != id && $0.text.lowercased() == key }
+    }
+
     public func hasChildren(_ id: UUID) -> Bool {
         buds.contains { $0.parent == id }
     }

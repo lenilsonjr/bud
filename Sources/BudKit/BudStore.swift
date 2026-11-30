@@ -78,7 +78,10 @@ public final class BudStore: ObservableObject {
     /// nil for none. Another row or page closes it.
     /// Counts each ask to open something: a row, a bud, a project, a place or a lens. The
     /// iPhone pushes a page on each, even one already open.
-    @Published public private(set) var navigations = 0
+    @Published public private(set) var navigations = 0 {
+        // Going anywhere drops a name field asked for and not yet taken.
+        didSet { naming = nil }
+    }
     @Published public private(set) var project: UUID? {
         didSet { if project != oldValue { editingProject = false } }
     }
@@ -498,17 +501,12 @@ public final class BudStore: ObservableObject {
 
     /// Runs a vault write after the ones before it, then reloads. A write the vault refuses is
     /// undone by that reload, which shows what the vault holds.
-    /// `failed` runs when the vault refuses it, before that reload.
-    private func write(failed: (@MainActor () -> Void)? = nil, _ operation: @escaping @MainActor (Vault) async throws -> Void) {
+    private func write(_ operation: @escaping @MainActor (Vault) async throws -> Void) {
         inFlight += 1
         let previous = pending
         pending = Task { @MainActor [self] in
             await previous?.value
-            do {
-                try await operation(vault)
-            } catch {
-                failed?()
-            }
+            try? await operation(vault)
             inFlight -= 1
             await reload()
         }
@@ -906,17 +904,43 @@ public final class BudStore: ObservableObject {
     /// are written only once the vault has taken the new title; `refused` runs when it does not.
     public func update(_ id: UUID, text: String, todo: Bool, refused: (@MainActor () -> Void)? = nil) {
         guard let before = tree.bud(id) else { return }
+        retitle(id, text: text, todo: todo, emoji: before.emoji, refused: refused)
+    }
+
+    /// The one write that renames a bud: its title, its state and its own emoji, then the links
+    /// the new title would break. `refused` runs when the vault refuses the title, which the
+    /// reload then puts back; links it could not rewrite after that are said in a toast of their
+    /// own, and the new title stays.
+    private func retitle(_ id: UUID, text: String, todo: Bool, emoji: String?, refused: (@MainActor () -> Void)?) {
+        guard let before = tree.bud(id) else { return }
         let relinked = text != before.text ? tree.relinked(renaming: id, to: text) : [:]
         let bodies = relinked.keys.reduce(into: [UUID: String]()) { $0[$1] = tree.bud($1)?.body }
         commit { tree in
             tree.update(id, text: text, todo: todo)
+            if emoji != before.emoji { tree.setEmoji(id, emoji) }
             for (other, body) in relinked { tree.setBody(other, body) }
         }
-        write(failed: refused) { [self] vault in
-            if text != before.text { try await relocate(id) { try await $0.rename($1, to: text) } }
+        write { [self] vault in
+            if text != before.text {
+                do {
+                    try await relocate(id) { try await $0.rename($1, to: text) }
+                } catch {
+                    refused?()
+                    throw error
+                }
+            }
+            if emoji != before.emoji { try await edit(id) { try await $0.setEmoji($1, emoji) } }
             if todo, before.state == nil { try await edit(id) { try await $0.setState($1, .open) } }
             if !todo, before.state != nil { try await edit(id) { try await $0.setState($1, nil) } }
-            for (other, body) in relinked { try await edit(other) { try await $0.setBody($1, body) } }
+            var missed = 0
+            for (other, body) in relinked {
+                do { try await edit(other) { try await $0.setBody($1, body) } } catch { missed += 1 }
+            }
+            if missed > 0 {
+                toasts.show(Undoable(
+                    message: missed == 1 ? "Renamed, but 1 link could not be updated" : "Renamed, but \(missed) links could not be updated",
+                    systemImage: "exclamationmark.triangle"))
+            }
         }
         guard !relinked.isEmpty else { return }
         let count = relinked.count
@@ -926,30 +950,43 @@ public final class BudStore: ObservableObject {
         })
     }
 
-    /// Renames an area or a folder from its page: an empty name or the one it shows changes
-    /// nothing. A name a bud beside it already has, or one the vault refuses, keeps the old name
-    /// and says so. Returns whether the rename went to the vault.
+    /// Renames an area or a folder from its page. An emoji the name starts with becomes its own
+    /// emoji; an empty name or the one it shows changes nothing. Returns whether the rename went
+    /// to the vault.
     @discardableResult
     public func rename(_ id: UUID, to name: String) -> Bool {
-        guard let bud = tree.bud(id), let text = AreaRow.text(of: bud, named: name) else { return false }
-        let shown = AreaRow(bud).name, wanted = AreaRow.split(text).1
-        let taken = tree.children(of: tree.parent(of: id) ?? rootID).contains {
-            $0.id != id && $0.text.lowercased() == text.lowercased()
-        }
-        guard !taken else {
-            toasts.show(Undoable(message: "“\(wanted)” is already there", systemImage: "exclamationmark.triangle"))
+        guard let bud = tree.bud(id), let named = AreaRow.renamed(bud, to: name) else { return false }
+        return rename(id, text: named.text, emoji: named.emoji)
+    }
+
+    /// An area's or a folder's own emoji from its page, nil to clear it; one its name starts with
+    /// leaves the name, so the bud carries one emoji in one place.
+    public func pickEmoji(_ id: UUID, _ emoji: String?) {
+        guard let bud = tree.bud(id), let picked = AreaRow.picking(emoji, on: bud) else { return }
+        rename(id, text: picked.text, emoji: picked.emoji)
+    }
+
+    /// Every rename from an area's page: a title a bud beside it already has, or one the vault
+    /// refuses, keeps the old name and says so. A rename with no links to rewrite offers its own
+    /// Undo.
+    @discardableResult
+    private func rename(_ id: UUID, text: String, emoji: String?) -> Bool {
+        guard let bud = tree.bud(id), text != bud.text || emoji != bud.emoji else { return false }
+        let shown = AreaRow(bud).name
+        if text != bud.text, tree.sibling(of: id, named: text) != nil {
+            toasts.show(Undoable(message: "“\(text)” is already there", systemImage: "exclamationmark.triangle"))
             return false
         }
         let before = toasts.current?.id
-        update(id, text: text, todo: bud.isTodo) { [weak self] in
+        retitle(id, text: text, todo: bud.isTodo, emoji: emoji) { [weak self] in
             self?.toasts.show(Undoable(message: "Could not rename “\(shown)”", systemImage: "exclamationmark.triangle"))
         }
         // The links' toast takes the rename back with them; without one, this one does.
-        if toasts.current?.id == before {
-            toasts.show(Undoable(message: "Renamed to “\(wanted)”", systemImage: "pencil") { [weak self] in
+        if text != bud.text, toasts.current?.id == before {
+            toasts.show(Undoable(message: "Renamed to “\(text)”", systemImage: "pencil") { [weak self] in
                 Task { @MainActor in
                     guard let self, let now = self.tree.bud(id), now.text == text else { return }
-                    self.update(id, text: bud.text, todo: now.isTodo)
+                    self.retitle(id, text: bud.text, todo: now.isTodo, emoji: bud.emoji, refused: nil)
                 }
             })
         }
@@ -964,9 +1001,9 @@ public final class BudStore: ObservableObject {
         return area
     }
 
-    /// Opens an area's page, or a folder's, with its name field focused.
+    /// Opens an area's page with its name field focused: the page takes `naming` when it shows.
     public func rename(area id: UUID) {
-        if tree.parent(of: id) == rootID { show(.area(id)) } else { openAsFile(id) }
+        show(.area(id))
         naming = id
     }
 
@@ -1059,18 +1096,6 @@ public final class BudStore: ObservableObject {
         guard emoji.map(BudEmoji.isOne) ?? true else { return }
         commit { $0.setEmoji(id, emoji) }
         write { [self] _ in try await edit(id) { try await $0.setEmoji($1, emoji) } }
-    }
-
-    /// An area's or a folder's emoji from its page: clearing one the name starts with takes it
-    /// out of the name, so the page shows none.
-    public func pickEmoji(_ id: UUID, _ emoji: String?) {
-        guard let bud = tree.bud(id) else { return }
-        let row = AreaRow(bud)
-        if emoji == nil, bud.emoji == nil, row.emoji != nil {
-            update(id, text: row.name, todo: bud.isTodo)
-        } else {
-            setEmoji(id, emoji)
-        }
     }
 
     /// How long the bud takes, in minutes; nil clears it. A length outside one minute to a week

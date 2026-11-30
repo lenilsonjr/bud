@@ -53,15 +53,26 @@ public struct AreaRow: Hashable, Sendable {
         }
     }
 
-    /// The text a bud takes when its page renames it to `name`: an emoji the old text starts
-    /// with, when the bud has none of its own, stays in front. Nil for an empty name or the name
-    /// it already shows.
-    public static func text(of bud: Bud, named name: String) -> String? {
-        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    /// The title and own emoji a bud takes when its page renames it to `name`: an emoji the
+    /// name starts with becomes its own, else it keeps the one it shows. Nil for an empty name or
+    /// the name and emoji it already shows.
+    public static func renamed(_ bud: Bud, to name: String) -> (text: String, emoji: String?)? {
+        let (lead, rest) = split(name.trimmingCharacters(in: .whitespacesAndNewlines))
         let row = AreaRow(bud)
-        guard !name.isEmpty, name != row.name else { return nil }
-        if bud.emoji == nil, let lead = row.emoji { return "\(lead) \(name)" }
-        return name
+        let emoji = lead ?? row.emoji
+        guard !rest.isEmpty, rest != row.name || emoji != row.emoji else { return nil }
+        return (rest, emoji)
+    }
+
+    /// The title and own emoji a bud takes when its page picks `emoji` for it, nil to clear: an
+    /// emoji its title starts with leaves the title either way. Nil when that changes nothing or
+    /// the pick is not one emoji.
+    public static func picking(_ emoji: String?, on bud: Bud) -> (text: String, emoji: String?)? {
+        let emoji = emoji.flatMap { $0.isEmpty ? nil : $0 }
+        guard emoji.map(BudEmoji.isOne) ?? true else { return nil }
+        let text = AreaRow(bud).name
+        guard text != bud.text || emoji != bud.emoji else { return nil }
+        return (text, emoji)
     }
 
     /// A leading emoji and the rest of the text, trimmed; the whole text when it starts with none.
