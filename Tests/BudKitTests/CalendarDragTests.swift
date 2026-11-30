@@ -168,6 +168,44 @@ final class CalendarDragTests: XCTestCase {
         XCTAssertEqual(HourSlot.stretched(45, by: 0), 45)
     }
 
+    func testADropKeepsADueOnAnotherDayAndDropsTheTimeOfOneOnTheSameDay() {
+        let slot = HourSlot(day: date(2026, 11, 3), start: 14 * 60, length: 90)
+        XCTAssertEqual(slot.due(keeping: date(2026, 11, 3, 11), calendar: calendar), date(2026, 11, 3), "Before the start: the day stays, the time goes")
+        XCTAssertEqual(slot.due(keeping: date(2026, 11, 3, 18), calendar: calendar), date(2026, 11, 3), "After it too, so the block runs for its length")
+        XCTAssertEqual(slot.due(keeping: date(2026, 11, 3), calendar: calendar), date(2026, 11, 3))
+        XCTAssertEqual(slot.due(keeping: date(2026, 11, 5, 18), calendar: calendar), date(2026, 11, 5, 18), "Another day is untouched")
+        XCTAssertNil(slot.due(keeping: nil, calendar: calendar))
+        // The block then runs from the start for the length.
+        var tree = Tree()
+        let area = tree.add("Launch", todo: false, under: rootID)
+        let todo = tree.add("Proof the issue", todo: true, under: area.id)
+        tree.setWhen(todo.id, slot.when(calendar: calendar))
+        tree.setLength(todo.id, slot.length)
+        tree.setDue(todo.id, slot.due(keeping: date(2026, 11, 3, 11), calendar: calendar))
+        let plan = CalendarDays.day(containing: now, now: now, entries: CalendarEntry.all(in: tree, calendar: calendar), state: CalendarState(), calendar: calendar)
+        let block = plan.blocks.first { $0.entry == todo.id }
+        XCTAssertEqual(block.map { [$0.start, $0.end] }, [14 * 60, 15 * 60 + 30])
+    }
+
+    func testOnlyAToDoWhoseLengthEndsItsBlockStretches() {
+        var tree = Tree()
+        let area = tree.add("Launch", todo: false, under: rootID)
+        let todo = tree.add("Proof the issue", todo: true, under: area.id)
+        func stretches() -> Bool { tree.bud(todo.id)!.stretches(calendar: calendar) }
+        XCTAssertFalse(stretches(), "No when")
+        tree.setWhen(todo.id, date(2026, 11, 3))
+        XCTAssertFalse(stretches(), "A day with no time")
+        tree.setWhen(todo.id, date(2026, 11, 3, 14))
+        XCTAssertTrue(stretches())
+        tree.setDue(todo.id, date(2026, 11, 3, 16))
+        XCTAssertFalse(stretches(), "The due's time ends the block")
+        tree.setDue(todo.id, date(2026, 11, 3))
+        XCTAssertTrue(stretches(), "A due day alone ends nothing")
+        let note = tree.add("Notes", todo: false, under: area.id)
+        tree.setWhen(note.id, date(2026, 11, 3, 14))
+        XCTAssertFalse(tree.bud(note.id)!.stretches(calendar: calendar))
+    }
+
     func testAKeyDrawsWithItsSymbol() {
         XCTAssertEqual(DateKey.when.symbol, "arrow.right")
         XCTAssertEqual(DateKey.due.symbol, "flag")

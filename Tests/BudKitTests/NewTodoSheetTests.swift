@@ -90,12 +90,29 @@ final class NewTodoSheetTests: XCTestCase {
         XCTAssertEqual(draft.slotLine(now: now, calendar: calendar), "Today 14:00 · 1h")
         draft.slot = HourSlot(day: at(4), start: 9 * 60 + 30, length: 45)
         XCTAssertEqual(draft.slotLine(now: now, calendar: calendar), "\(DayText.short(at(4), calendar: calendar)) 09:30 · 45m")
-        XCTAssertEqual(NewTodoDraft.length(90), "1h 30m")
+        draft.slot.length = 90
+        XCTAssertTrue(draft.slotLine(now: now, calendar: calendar).hasSuffix("· \(TodoText.length(90))"), "The length as a row writes it")
     }
 
-    func testAFreshDraftStartsAtTheNextQuarterTodayAndAtNineOnAnotherDay() {
+    func testPickedToDosStayListedWhateverTheSearch() {
+        let tree = world()
+        let pick = tree.walk(under: rootID).first { $0.text == "Pick a name" }!
+        let review = tree.walk(under: rootID).first { $0.text == "Review the onboarding flow" }!
+        var draft = NewTodoDraft(slot: HourSlot(day: at(3), start: 14 * 60, length: 60), query: "#nothing")
+        draft.toggle(review.id)
+        draft.toggle(pick.id)
+        draft.toggle(UUID())
+        XCTAssertEqual(draft.pickedTodos(in: tree).map(\.text), ["Review the onboarding flow", "Pick a name"], "In the order picked, a gone one left out")
+        XCTAssertEqual(titles(draft.query, in: tree), [])
+        draft.toggle(review.id)
+        XCTAssertEqual(draft.pickedTodos(in: tree).map(\.text), ["Pick a name"], "Unpicked")
+    }
+
+    func testAFreshDraftStartsAtTheNextQuarterStrictlyAfterNow() {
         XCTAssertEqual(NewTodoDraft.on(at(3, 15), now: at(3, 10, 7), calendar: calendar).slot, HourSlot(day: at(3), start: 10 * 60 + 15, length: 60))
-        XCTAssertEqual(NewTodoDraft.on(at(3), now: at(3, 10), calendar: calendar).slot.start, 10 * 60)
+        XCTAssertEqual(NewTodoDraft.on(at(3), now: at(3, 10), calendar: calendar).slot.start, 10 * 60 + 15, "On the quarter, the next one")
+        XCTAssertEqual(NewTodoDraft.on(at(3), now: at(3, 23, 40), calendar: calendar).slot, HourSlot(day: at(3), start: 23 * 60 + 45, length: 60))
+        XCTAssertEqual(NewTodoDraft.on(at(3), now: at(3, 23, 45), calendar: calendar).slot, HourSlot(day: at(4), start: 9 * 60, length: 60), "Past 23:45, tomorrow")
         XCTAssertEqual(NewTodoDraft.on(at(5, 18), now: at(3, 10), calendar: calendar).slot, HourSlot(day: at(5), start: 9 * 60, length: 60))
     }
 

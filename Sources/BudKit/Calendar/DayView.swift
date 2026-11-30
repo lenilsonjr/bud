@@ -166,7 +166,7 @@ struct HoursView: View {
                 HourBlock(block: block, tall: tall)
                     .frame(width: max(10, laneWidth - 2), height: tall)
                     .overlay(alignment: .bottom) {
-                        if let store, block.stretches {
+                        if let store, block.event == nil, store.tree.bud(block.entry)?.stretches(calendar: store.calendar) == true {
                             LengthHandle(store: store, block: block, perMinute: span / CGFloat(max(1, plan.hourCount * 60)))
                         }
                     }

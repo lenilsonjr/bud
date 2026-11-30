@@ -19,17 +19,24 @@ public struct NewTodoDraft: Equatable, Sendable {
         self.picked = picked
     }
 
-    /// A fresh draft on `day`: at the next quarter hour after `now` when the day is today, at
-    /// 09:00 on another day, for an hour.
+    /// Where a day's slot starts when the clock does not set it.
+    public static let firstStart = 9 * 60
+
+    /// A fresh draft on `day`, for an hour: today at the first quarter hour strictly after
+    /// `now`, or tomorrow at 09:00 when that is past 23:45; another day at 09:00.
     public static func on(_ day: Date, now: Date, calendar: Calendar) -> NewTodoDraft {
         let midnight = calendar.startOfDay(for: day)
-        var start = 9 * 60
+        var slot = HourSlot(day: midnight, start: firstStart, length: HourSlot.defaultLength)
         if midnight == calendar.startOfDay(for: now) {
             let parts = calendar.dateComponents([.hour, .minute], from: now)
-            let minutes = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
-            start = min(24 * 60 - HourSlot.step, (minutes + HourSlot.step - 1) / HourSlot.step * HourSlot.step)
+            let next = ((parts.hour ?? 0) * 60 + (parts.minute ?? 0)) / HourSlot.step * HourSlot.step + HourSlot.step
+            if next < 24 * 60 {
+                slot.start = next
+            } else {
+                slot.day = calendar.date(byAdding: .day, value: 1, to: midnight) ?? midnight
+            }
         }
-        return NewTodoDraft(slot: HourSlot(day: midnight, start: start, length: HourSlot.defaultLength))
+        return NewTodoDraft(slot: slot)
     }
 
     /// The name as it is planted.
@@ -55,14 +62,13 @@ public struct NewTodoDraft: Equatable, Sendable {
     /// The slot as the sheet's head reads it: "Today 14:00 · 1h", "Wed 2 Dec 09:30 · 45m".
     public func slotLine(now: Date, calendar: Calendar) -> String {
         let day = calendar.isDate(slot.day, inSameDayAs: now) ? "Today" : DayText.short(slot.day, calendar: calendar)
-        return "\(day) \(CalendarDays.time(slot.start)) · \(Self.length(slot.length))"
+        return "\(day) \(CalendarDays.time(slot.start)) · \(TodoText.length(slot.length))"
     }
 
-    /// "1h", "45m", "1h 30m".
-    public static func length(_ minutes: Int) -> String {
-        let (h, m) = (minutes / 60, minutes % 60)
-        if h == 0 { return "\(m)m" }
-        return m == 0 ? "\(h)h" : "\(h)h \(m)m"
+    /// The picked to-dos the tree still has, in the order picked: the sheet's Picked section,
+    /// shown whatever the search.
+    public func pickedTodos(in tree: Tree) -> [Bud] {
+        picked.compactMap { tree.bud($0) }
     }
 }
 

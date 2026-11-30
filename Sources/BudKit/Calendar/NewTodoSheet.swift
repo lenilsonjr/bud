@@ -9,10 +9,13 @@ struct NewTodoSheet: View {
     @ObservedObject var store: BudStore
     @State var draft: NewTodoDraft
     let close: () -> Void
+    /// The search's last answer, kept while the query and the tree stay as they were, so typing
+    /// the name searches nothing.
+    @State private var cache = SearchCache()
 
     var body: some View {
-        let results = TodoSearch(draft.query).results(in: store.tree)
-        let lookup = TodoLookup(store.tree)
+        let found = cache.found(draft.query, in: store)
+        let picked = draft.pickedTodos(in: store.tree)
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
                 TextField("Name the to-do", text: $draft.name)
@@ -28,10 +31,17 @@ struct NewTodoSheet: View {
                     .background(Theme.canvas, in: RoundedRectangle(cornerRadius: Radius.chip, style: .continuous))
             }
             slot
-            search(count: TodoSearch.countLine(results, in: lookup))
+            search(count: found.count)
             ScrollView {
-                VStack(spacing: 0) {
-                    ForEach(results, id: \.id) { bud in row(bud, area: lookup.area(of: bud.id)) }
+                VStack(alignment: .leading, spacing: 0) {
+                    if !picked.isEmpty {
+                        section("Picked")
+                        ForEach(picked, id: \.id) { bud in row(bud, area: found.lookup.area(of: bud.id)) }
+                        section("Found")
+                    }
+                    ForEach(found.results.filter { !draft.picked.contains($0.id) }, id: \.id) { bud in
+                        row(bud, area: found.lookup.area(of: bud.id))
+                    }
                 }
             }
             .frame(minHeight: 120, maxHeight: 300)
@@ -68,12 +78,21 @@ struct NewTodoSheet: View {
             .labelsHidden()
             .fixedSize()
             Picker("Length", selection: $draft.slot.length) {
-                ForEach([15, 30, 45, 60, 90, 120, 180, 240], id: \.self) { Text(NewTodoDraft.length($0)).tag($0) }
+                ForEach([15, 30, 45, 60, 90, 120, 180, 240], id: \.self) { Text(TodoText.length($0)).tag($0) }
             }
             .labelsHidden()
             .fixedSize()
             Spacer(minLength: 0)
         }
+    }
+
+    private func section(_ title: String) -> some View {
+        Text(title)
+            .textRole(.eyebrow)
+            .foregroundStyle(Theme.text3)
+            .padding(.top, 8)
+            .padding(.bottom, 2)
+            .accessibilityAddTraits(.isHeader)
     }
 
     private var day: Binding<Date> {
@@ -122,6 +141,7 @@ struct NewTodoSheet: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(bud.text)
+        .accessibilityHint(picked ? "Unpick" : "Pick")
         .accessibilityAddTraits(picked ? .isSelected : [])
     }
 
@@ -129,6 +149,29 @@ struct NewTodoSheet: View {
         guard draft.canCreate else { return }
         store.createTodo(draft)
         close()
+    }
+}
+
+/// The search's last answer and the query and tree it was read from. A class, so keeping an
+/// answer does not redraw the sheet.
+final class SearchCache {
+    struct Found {
+        let results: [Bud]
+        let lookup: TodoLookup
+        /// "6 open, in 4 areas".
+        let count: String
+    }
+
+    private var key: (query: String, generation: Int)?
+    private var last: Found?
+
+    @MainActor func found(_ query: String, in store: BudStore) -> Found {
+        if let last, let key, key.query == query, key.generation == store.treeGeneration { return last }
+        let lookup = TodoLookup(store.tree)
+        let results = TodoSearch(query).results(in: store.tree)
+        let found = Found(results: results, lookup: lookup, count: TodoSearch.countLine(results, in: lookup))
+        (key, last) = ((query, store.treeGeneration), found)
+        return found
     }
 }
 
@@ -194,10 +237,5 @@ struct LengthHandle: View {
             )
             .accessibilityHidden(true)
     }
-}
-
-extension CalendarDays.Block {
-    /// Whether the block's bottom edge can change its to-do's length: a scheduled to-do's block.
-    var stretches: Bool { event == nil && !isDue }
 }
 #endif

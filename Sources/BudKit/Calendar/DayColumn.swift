@@ -100,7 +100,8 @@ struct DayColumnView: View {
                     ColumnBlock(entry: entry)
                         .frame(width: max(10, width / CGFloat(entry.block.lanes) - 2), height: max(16, Self.y(entry.end, span: span) - top - 2))
                         .overlay(alignment: .bottom) {
-                            if let store, entry.block.stretches, entry.end == entry.block.end {
+                            if let store, entry.block.event == nil, entry.end == entry.block.end,
+                               store.tree.bud(entry.block.entry)?.stretches(calendar: store.calendar) == true {
                                 LengthHandle(store: store, block: entry.block, perMinute: span / CGFloat((DayColumn.lastHour - DayColumn.firstHour) * 60))
                             }
                         }
