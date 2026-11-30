@@ -57,7 +57,6 @@ struct DayColumnView: View {
         let span = Self.hourHeight * CGFloat(DayColumn.lastHour - DayColumn.firstHour)
         GeometryReader { geo in
             let width = geo.size.width - Self.gutter
-            func y(_ minutes: Int) -> CGFloat { Self.inset + CGFloat(DayColumn.position(ofMinutes: minutes)) * span }
             ZStack(alignment: .topLeading) {
                 ForEach(Array(DayColumn.hours.enumerated()), id: \.offset) { index, label in
                     let top = Self.inset + CGFloat(index) * Self.hourHeight
@@ -68,9 +67,9 @@ struct DayColumnView: View {
                         .offset(y: top + 6)
                 }
                 ForEach(column.entries) { entry in
-                    let top = y(entry.start)
+                    let top = Self.y(entry.start, span: span)
                     ColumnBlock(entry: entry)
-                        .frame(width: max(10, width / CGFloat(entry.block.lanes) - 2), height: max(16, y(entry.end) - top - 2))
+                        .frame(width: max(10, width / CGFloat(entry.block.lanes) - 2), height: max(16, Self.y(entry.end, span: span) - top - 2))
                         .offset(x: Self.gutter + CGFloat(entry.block.lane) * width / CGFloat(entry.block.lanes), y: top + 1)
                 }
                 if let now = column.now {
@@ -79,7 +78,7 @@ struct DayColumnView: View {
                         Theme.leaf.frame(height: 1.5)
                     }
                     .frame(width: width + 6, height: 6)
-                    .offset(x: Self.gutter - 6, y: y(now) - 3)
+                    .offset(x: Self.gutter - 6, y: Self.y(now, span: span) - 3)
                     .accessibilityLabel("Now, \(CalendarDays.time(now))")
                 }
             }
@@ -88,6 +87,11 @@ struct DayColumnView: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Calendar")
         .accessibilityIdentifier("calendar-day-column")
+    }
+
+    /// Where a minute of the day sits down a column of `span` points.
+    private static func y(_ minutes: Int, span: CGFloat) -> CGFloat {
+        inset + CGFloat(DayColumn.position(ofMinutes: minutes)) * span
     }
 }
 
