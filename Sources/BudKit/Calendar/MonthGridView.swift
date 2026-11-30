@@ -81,8 +81,8 @@ struct MonthGridView: View {
                 }
                 .coordinateSpace(name: Self.space)
                 .overlay(alignment: .topLeading) {
-                    if let moving, let over = moving.over {
-                        dayChip(moving.key, over).offset(x: moving.point.x + 14, y: moving.point.y + 14)
+                    if let moving, let landing = grid.landing(moving) {
+                        dayChip(landing.key, landing.day).offset(x: moving.point.x + 14, y: moving.point.y + 14)
                     }
                 }
                 .onChange(of: holding) { _, now in if !now { inHand = nil } }
@@ -109,7 +109,7 @@ struct MonthGridView: View {
     private func cell(row: Int, column: Int, fits: Int, moving: CalendarDrag?, preview: MonthGrid?, size: CGSize) -> some View {
         let day = grid.month.weeks[row][column]
         let quiet = !day.inMonth || day.isWeekend
-        let target = moving?.over.map { grid.month.calendar.startOfDay(for: $0) } == day.date
+        let target = moving.flatMap { grid.landing($0) }.map { grid.month.calendar.startOfDay(for: $0.day) } == day.date
         let room = min(grid.lanes[row], fits)
         let (items, events, more) = grid.contents(row: row, column: column, fitting: fits)
         // The bud in hand as an item here, when this cell is a new place for it.
@@ -243,20 +243,17 @@ struct MonthGridView: View {
     /// The drag on a bar's body: both days move together, by the whole days from the one it
     /// was picked up on to the one under the pointer; nothing when it lets go off the grid.
     private func carry(_ entry: UUID, size: CGSize) -> some Gesture {
-        DragGesture(minimumDistance: 4, coordinateSpace: .named(Self.space))
+        func drag(_ value: DragGesture.Value) -> CalendarDrag {
+            CalendarDrag(
+                entry: entry, key: .when, point: value.location, over: grid.month.day(under: value.location, in: size),
+                from: grid.month.day(under: value.startLocation, in: size)
+            )
+        }
+        return DragGesture(minimumDistance: 4, coordinateSpace: .named(Self.space))
             .updating($holding) { _, state, _ in state = true }
-            .onChanged { value in
-                inHand = CalendarDrag(
-                    entry: entry, key: .when, point: value.location, over: grid.month.day(under: value.location, in: size),
-                    from: grid.month.day(under: value.startLocation, in: size)
-                )
-            }
+            .onChanged { inHand = drag($0) }
             .onEnded { value in
-                let drag = CalendarDrag(
-                    entry: entry, key: .when, point: value.location, over: grid.month.day(under: value.location, in: size),
-                    from: grid.month.day(under: value.startLocation, in: size)
-                )
-                if let days = drag.days(calendar: grid.month.calendar), days != 0 { onShift(entry, days) }
+                if let days = drag(value).days(calendar: grid.month.calendar), days != 0 { onShift(entry, days) }
                 inHand = nil
             }
     }

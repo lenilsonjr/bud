@@ -46,9 +46,10 @@ extension BudStore {
     /// gets a `when` of its own, as `moveDate` gives it.
     public func moveDates(of id: UUID, byDays days: Int) {
         guard days != 0, let bud = tree.bud(id) else { return }
-        let stamped = bud.when == nil ? bud.from.flatMap(Tree.stampOccurrence) : nil
+        // A routine is drawn from its stamp only when it has neither day of its own.
+        let stamped = bud.when == nil && bud.due == nil ? bud.from.flatMap(Tree.stampOccurrence) : nil
         let (oldWhen, oldDue) = (bud.when, bud.due)
-        func shift(_ date: Date?) -> Date? { date.flatMap { calendar.date(byAdding: .day, value: days, to: $0) } }
+        func shift(_ date: Date?) -> Date? { date.map { DateKey.moved($0, byDays: days, calendar: calendar) } }
         let (newWhen, newDue) = (shift(oldWhen ?? stamped), shift(oldDue))
         guard let shown = newWhen ?? newDue else { return }
         if newWhen != oldWhen { setWhen(id, newWhen) }
@@ -59,6 +60,35 @@ extension BudStore {
                 if newDue != oldDue { self?.setDue(id, oldDue) }
             }
         })
+    }
+
+    /// Moves a block's body to the slot's start, and offers to move it back. Its length stays
+    /// as it is, none when it has none; a due with a time on the same day, which ends the
+    /// block, moves by as much and keeps its place after the start. A drop where it is changes
+    /// nothing.
+    public func move(_ id: UUID, to slot: HourSlot) {
+        guard let bud = tree.bud(id), bud.movesByHour(calendar: calendar), let oldWhen = bud.when else { return }
+        let new = slot.when(calendar: calendar)
+        guard new != oldWhen else { return }
+        let oldDue = bud.due
+        let ends = oldDue.map { calendar.isDate($0, inSameDayAs: oldWhen) && CalendarDays.isTimed($0, calendar: calendar) } ?? false
+        let newDue = ends ? oldDue.map { $0.addingTimeInterval(new.timeIntervalSince(oldWhen)) } : oldDue
+        setWhen(id, new)
+        if newDue != oldDue { setDue(id, newDue) }
+        let label = "\(DayText.short(new, calendar: calendar)), \(CalendarDays.time(slot.start))"
+        toasts.show(Undoable(message: "Moved \(bud.text) to \(label)", systemImage: "calendar") { [weak self] in
+            Task { @MainActor in
+                self?.setWhen(id, oldWhen)
+                if newDue != oldDue { self?.setDue(id, oldDue) }
+            }
+        })
+    }
+
+    /// Whether a block's body drags in the hours: a to-do placed by its own timed `when`;
+    /// never an event or a due moment.
+    func carries(_ block: CalendarDays.Block) -> Bool {
+        guard block.event == nil, !block.isDue else { return false }
+        return tree.bud(block.entry)?.movesByHour(calendar: calendar) == true
     }
 
     /// Takes a to-do off the hours: its `when` keeps its day and loses its time, its length
