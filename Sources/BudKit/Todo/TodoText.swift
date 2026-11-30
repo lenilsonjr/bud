@@ -29,8 +29,8 @@ public enum TodoText {
     /// The time and the length on the right of a row, as in "09:00, 1h30". A `when` at midnight
     /// carries no time; a length alone reads "1h30".
     public static func time(when: Date?, length: Int?, calendar: Calendar = .current) -> String? {
-        let clock = when.flatMap { clock($0, calendar: calendar) }
-        let span = length.map(self.length)
+        let clock: String? = when.flatMap { TodoText.clock($0, calendar: calendar) }
+        let span: String? = length.map { TodoText.length($0) }
         switch (clock, span) {
         case let (clock?, span?): return "\(clock), \(span)"
         case let (clock?, nil): return clock
@@ -71,8 +71,8 @@ public enum TodoText {
     /// The When value on the card: "Today, 14:00, 1h", or the day alone.
     public static func when(_ when: Date?, length: Int?, now: Date, calendar: Calendar = .current) -> String? {
         guard let when else { return nil }
-        let day = day(when, now: now, calendar: calendar)
-        return time(when: when, length: length, calendar: calendar).map { "\(day), \($0)" } ?? day
+        let day = TodoText.day(when, now: now, calendar: calendar)
+        return TodoText.time(when: when, length: length, calendar: calendar).map { "\(day), \($0)" } ?? day
     }
 
     /// The count of the to-dos inside, as in "2/5"; nil when it holds none.
