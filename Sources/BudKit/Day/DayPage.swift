@@ -30,13 +30,30 @@ struct DayPage: View {
                 .frame(maxWidth: .infinity, alignment: .topLeading)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            DayPageCalendar(store: store)
-                .frame(width: DayPageCalendar.width)
-                .frame(maxHeight: .infinity)
+            calendarColumn
+                .frame(width: Self.calendarWidth)
+                .frame(maxHeight: .infinity, alignment: .top)
                 .overlay(alignment: .leading) { Theme.line.frame(width: 1) }
         }
         .task { await store.reloadJournal() }
         .sheet(item: $filing) { bud in MoveToPicker(store: store, filing: bud) }
+    }
+
+    static let calendarWidth: CGFloat = 320
+
+    /// The day's calendar: today's timed to-dos and events by the hour.
+    private var calendarColumn: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Calendar")
+                .textRole(.cardTitle)
+                .foregroundStyle(Theme.text2)
+            MaybeScroll {
+                DayColumnView(column: DayColumn(store.todayColumn))
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 40)
+        .background(Theme.canvas)
     }
 
     /// The date in small capitals, the weekday large, and Pull from on the right.
