@@ -1,0 +1,57 @@
+import XCTest
+@testable import BudKit
+
+#if canImport(SwiftUI) && os(macOS)
+import AppKit
+import SwiftUI
+
+/// Pictures of today's page: a blank morning with Left from, and the page in use with its list,
+/// a to-do whose time has passed (drawn plain, never late), the journal and the day's calendar.
+/// Runs only when `BUD_SNAPSHOT_DIR` is set.
+@MainActor
+final class DayPageSnapshotTests: XCTestCase {
+    func testRendersABlankMorningAndAPageInUse() throws {
+        let folder = try pictureFolder()
+        let store = stillStore()
+        let calendar = store.calendar
+        let today = store.today
+        for bud in store.tree.buds where bud.when != nil { store.setWhen(bud.id, nil) }
+        let todos = store.tree.walk(under: rootID).filter { $0.state == .open && store.tree.children(of: $0.id).isEmpty }
+        XCTAssertGreaterThanOrEqual(todos.count, 6)
+        let yesterday = try XCTUnwrap(calendar.date(byAdding: .day, value: -1, to: today))
+        store.setWhen(todos[0].id, yesterday)
+        store.setWhen(todos[1].id, yesterday)
+        XCTAssertTrue(store.todayPage.list.isEmpty)
+        try render(store, folder: folder, name: "morning")
+
+        store.planToday(todos[0].id)
+        store.trash(todos[1].id)
+        let hour = calendar.component(.hour, from: store.now)
+        let passed = try XCTUnwrap(calendar.date(byAdding: .hour, value: max(hour - 2, 1), to: today))
+        store.setWhen(todos[2].id, passed)
+        store.setLength(todos[2].id, 60)
+        store.setWhen(todos[3].id, today)
+        store.setDue(todos[3].id, calendar.date(byAdding: .day, value: 3, to: today))
+        store.setWhen(todos[4].id, today)
+        store.toggle(todos[4].id)
+        store.addToday("Choose the paper weight")
+        store.addJournalLine("Slept well. Proofreading before lunch.")
+        store.addJournalLine("Idea: a reader letters column every month.")
+        XCTAssertEqual(store.todayPage.list.count, 5)
+        XCTAssertTrue(store.todayPage.leftFrom.isEmpty)
+        try render(store, folder: folder, name: "in-use")
+    }
+
+    private func render(_ store: BudStore, folder: URL, name: String) throws {
+        for scheme in [ColorScheme.light, .dark] {
+            let view = DayPage(store: store)
+                .frame(width: 1240, height: 860)
+                .background(Theme.canvas)
+            let data = try png(stillImage(view, scheme: scheme, scale: 1))
+            let file = folder.appendingPathComponent("day-\(name)-\(scheme == .dark ? "dark" : "light").png")
+            try data.write(to: file)
+            XCTAssertGreaterThan(data.count, 5_000, "\(file.lastPathComponent) looks empty")
+        }
+    }
+}
+#endif

@@ -60,16 +60,14 @@ final class CaptureRelayTests: XCTestCase {
 #if canImport(SwiftUI)
 @MainActor
 final class PanelCaptureStoreTests: XCTestCase {
-    func testACapturedLineLandsInTheInboxWithItsSourceBodyAndKind() throws {
+    func testACapturedToDoLandsInTheInboxWithItsSourceAndBody() throws {
         let store = BudStore(fileURL: nil)
-        let note = try XCTUnwrap(store.capture(CaptureRelay.Line(text: "Call the printer", from: "Safari")))
-        XCTAssertEqual(note.parent, inboxID)
-        XCTAssertEqual(note.source, "desktop")
-        XCTAssertEqual(note.body, "from Safari")
-        XCTAssertFalse(note.isTodo)
-        let todo = try XCTUnwrap(store.capture(CaptureRelay.Line(text: "Order paper", todo: true)))
+        XCTAssertNil(store.capture(CaptureRelay.Line(text: "Call the printer", from: "Safari")), "a plain line is a journal line")
+        let todo = try XCTUnwrap(store.capture(CaptureRelay.Line(text: "Order paper", todo: true, from: "Safari")))
+        XCTAssertEqual(todo.parent, inboxID)
+        XCTAssertEqual(todo.source, "desktop")
+        XCTAssertEqual(todo.body, "from Safari")
         XCTAssertTrue(todo.isTodo)
-        XCTAssertEqual(todo.body, "")
     }
 }
 #endif
