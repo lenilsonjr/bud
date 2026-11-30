@@ -106,6 +106,57 @@ public struct CountsRecord: Hashable, Sendable {
     }
 }
 
+/// A file that is not Markdown, as a folder listing has it. It stays on the device that has it:
+/// other devices do not get it by sync.
+public struct FileRecord: Hashable, Sendable {
+    public var path: String
+    public var name: String
+    /// The extension in lower case, without the dot; empty when the name has none.
+    public var fileExtension: String
+    public var size: UInt64
+    public var modified: Date
+
+    public init(path: String, name: String, fileExtension: String, size: UInt64, modified: Date) {
+        self.path = path
+        self.name = name
+        self.fileExtension = fileExtension
+        self.size = size
+        self.modified = modified
+    }
+}
+
+/// A folder that holds `.git`: one row with its branch, never opened as buds and never synced.
+public struct RepositoryRecord: Hashable, Sendable {
+    public var path: String
+    public var name: String
+    /// The branch it is on, or the short commit of a detached one; nil when it cannot be read.
+    public var branch: String?
+    public var modified: Date
+
+    public init(path: String, name: String, branch: String?, modified: Date) {
+        self.path = path
+        self.name = name
+        self.branch = branch
+        self.modified = modified
+    }
+}
+
+/// What one folder holds: its sub-folders and its buds by path, its files that are not Markdown
+/// and its repositories.
+public struct ListingRecord: Hashable, Sendable {
+    public var folders: [String]
+    public var buds: [String]
+    public var files: [FileRecord]
+    public var repositories: [RepositoryRecord]
+
+    public init(folders: [String] = [], buds: [String] = [], files: [FileRecord] = [], repositories: [RepositoryRecord] = []) {
+        self.folders = folders
+        self.buds = buds
+        self.files = files
+        self.repositories = repositories
+    }
+}
+
 public enum VaultError: Error, Equatable, Sendable {
     /// No bud at that path.
     case notFound(String)
@@ -216,6 +267,10 @@ public protocol Vault: Sendable {
     /// move into an area. Returns whether it was there.
     @discardableResult
     func removeJournalLine(_ line: JournalLine, on date: Date) async throws -> Bool
+
+    /// What a folder holds; nil is the top level, and a bud's path names the folder of its
+    /// children. Empty for a vault that keeps no folders.
+    func listing(_ folder: String?) async throws -> ListingRecord
 }
 
 /// The maps a vault keeps beside the buds.
@@ -228,4 +283,5 @@ extension Vault {
     public var warehousePath: String { warehouseID.uuidString }
     public func pathAfterEdit(_ path: String) -> String { path }
     public func picture(of path: String) async throws -> Data? { nil }
+    public func listing(_ folder: String?) async throws -> ListingRecord { ListingRecord() }
 }

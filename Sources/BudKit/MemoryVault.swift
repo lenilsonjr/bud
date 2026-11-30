@@ -146,6 +146,23 @@ public actor MemoryVault: Vault {
         return true
     }
 
+    /// The files and repositories each folder holds, by the folder's path; nil is the top level.
+    /// The memory vault keeps no files: a test puts them in a folder.
+    private var kept: [String: ListingRecord] = [:]
+
+    public func keepListing(files: [FileRecord], repositories: [RepositoryRecord], in folder: String?) {
+        kept[folder ?? ""] = ListingRecord(files: files, repositories: repositories)
+    }
+
+    /// The buds are the folder's children in their order; a bud that holds others is a folder too.
+    public func listing(_ folder: String?) async throws -> ListingRecord {
+        let children = tree.children(of: try parentID(folder))
+        var listing = kept[folder ?? ""] ?? ListingRecord()
+        listing.buds = children.map(\.path)
+        listing.folders = children.filter { !tree.children(of: $0.id).isEmpty }.map(\.path)
+        return listing
+    }
+
     public func setFromState(_ path: String, _ state: String?) async throws {
         let id = try known(path)
         guard let i = tree.buds.firstIndex(where: { $0.id == id }) else { throw VaultError.notFound(path) }

@@ -100,6 +100,24 @@ final class RustVault: BudKit.Vault {
         guard let to = try core.firstEmbed(path: path)?.to else { return nil }
         return try Data(contentsOf: folder.appendingPathComponent(to))
     }
+    /// Read from the folder by the core: a bud's file names the folder of its children.
+    func listing(_ folder: String?) async throws -> BudKit.ListingRecord {
+        let listing = try core.listing(folder: folder ?? "")
+        return BudKit.ListingRecord(
+            folders: listing.folders, buds: listing.buds,
+            files: listing.files.map {
+                BudKit.FileRecord(
+                    path: $0.path, name: $0.name, fileExtension: $0.extension, size: $0.size,
+                    modified: Date(timeIntervalSince1970: TimeInterval($0.mtime)))
+            },
+            repositories: listing.repositories.map {
+                BudKit.RepositoryRecord(
+                    path: $0.path, name: $0.name, branch: $0.branch,
+                    modified: Date(timeIntervalSince1970: TimeInterval($0.mtime)))
+            }
+        )
+    }
+
     func rename(_ path: String, to title: String) async throws -> String { try core.rename(path: path, newTitle: title) }
     func move(_ path: String, to parent: String?) async throws -> String { try core.moveTo(path: path, newParent: parent) }
 
