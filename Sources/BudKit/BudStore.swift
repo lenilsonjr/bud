@@ -1117,7 +1117,7 @@ public final class BudStore: ObservableObject {
         })
     }
 
-    private func put(_ id: UUID, when: Date?, length minutes: Int?) {
+    func put(_ id: UUID, when: Date?, length minutes: Int?) {
         commit { tree in
             tree.setWhen(id, when)
             tree.setLength(id, minutes)
@@ -2393,10 +2393,7 @@ extension BudStore {
             })
         case .unschedule:
             // A block of today's calendar back on the list: the day stays, the time comes off.
-            put(id, when: today, length: nil)
-            toasts.show(Undoable(message: "Took the time off \(bud.text)") { [weak self] in
-                Task { @MainActor in self?.put(id, when: bud.when, length: bud.length) }
-            })
+            return unschedule(id)
         case .move(let place):
             return move(id, under: place)
         case .archive:
