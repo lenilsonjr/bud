@@ -1746,6 +1746,8 @@ public final class BudStore: ObservableObject {
         case .canvas: return surface == .canvas
         case .files: return surface == .files
         case .document: return page != nil
+        // The sidebar's lists, areas and calendar answer their own keys in place.
+        case .list, .area, .calendar: return true
         }
     }
 
