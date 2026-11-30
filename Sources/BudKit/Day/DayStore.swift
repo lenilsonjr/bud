@@ -1,8 +1,8 @@
 #if canImport(SwiftUI)
 import Foundation
 
-/// Today's page in the store: its list and Left from, read from the tree, and its journal, read
-/// from the vault and written beside the buds.
+/// Today's page in the store: its list and Left from, and its day column, read from the tree
+/// once per change. The journal lives with the store's other writes.
 extension BudStore {
     static let pullFromShownKey = "pullFromShown"
 
@@ -10,7 +10,20 @@ extension BudStore {
     public var today: Date { DayPlan.today(now, calendar: calendar) }
 
     /// Today's list and Left from as the tree has them now.
-    public var todayPage: DayPlan { DayPlan(tree, now: now, calendar: calendar) }
+    public var todayPage: DayPlan { todayCached().page }
+
+    /// Today's column of the calendar, the day page's right side.
+    public var todayDayColumn: DayColumn { todayCached().column }
+
+    /// The page and the column, made again when the tree or the events changed, or the minute
+    /// did, since the now line and the day move with it.
+    private func todayCached() -> (page: DayPlan, column: DayColumn) {
+        let minute = Int(now.timeIntervalSinceReferenceDate / 60)
+        if let cached = dayCache, cached.minute == minute { return (cached.page, cached.column) }
+        let made = (page: DayPlan(tree, now: now, calendar: calendar), column: DayColumn(todayColumn))
+        dayCache = (minute, made.page, made.column)
+        return made
+    }
 
     /// A to-do typed on today's page: in the Inbox, with no area, its `when` today.
     @discardableResult
@@ -22,37 +35,5 @@ extension BudStore {
 
     /// Left from's Today: the to-do's `when` becomes today. File is `move`, Drop is `trash`.
     public func planToday(_ id: UUID) { setWhen(id, today) }
-
-    /// Reads today's journal from the vault, once the writes queued before it have landed.
-    public func reloadJournal() async {
-        let moment = now
-        writeBeside({ [self] vault in journal = try await vault.journal(moment) }, failed: {})
-        await settle()
-    }
-
-    /// Writes a line into today's journal with the time it is now. It shows at once; the vault's
-    /// copy replaces it when the write lands. Blank text writes nothing.
-    public func addJournalLine(_ text: String) {
-        guard let clean = JournalLine.clean(text) else { return }
-        let moment = now
-        journal.append(JournalLine(time: JournalLine.time(moment, in: calendar.timeZone), text: clean))
-        writeBeside({ [self] vault in
-            _ = try await vault.addJournalLine(clean, at: moment)
-            journal = try await vault.journal(moment)
-        }, failed: {})
-    }
-
-    /// Makes a journal line a to-do on today's page and takes the line out of the journal.
-    @discardableResult
-    public func makeTodo(from line: JournalLine) -> Bud? {
-        guard let bud = addToday(line.text) else { return nil }
-        if let index = journal.firstIndex(of: line) { journal.remove(at: index) }
-        let moment = now
-        writeBeside({ [self] vault in
-            try await vault.removeJournalLine(line, on: moment)
-            journal = try await vault.journal(moment)
-        }, failed: {})
-        return bud
-    }
 }
 #endif
