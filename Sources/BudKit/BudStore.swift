@@ -72,6 +72,8 @@ public final class BudStore: ObservableObject {
     /// The row the Mac's sidebar has open; nil while it shows a page with no row of its own: the
     /// Inbox, the Trash, the Warehouse, the triggers, a lens or Everything.
     @Published public var opened: SidebarItem? = .today
+    /// The area or folder whose page opens with its name field focused; the page takes it.
+    @Published public var naming: UUID?
     /// The to-do with to-dos inside whose page shows over the sidebar's row, opened from a list;
     /// nil for none. Another row or page closes it.
     /// Counts each ask to open something: a row, a bud, a project, a place or a lens. The
@@ -496,12 +498,17 @@ public final class BudStore: ObservableObject {
 
     /// Runs a vault write after the ones before it, then reloads. A write the vault refuses is
     /// undone by that reload, which shows what the vault holds.
-    private func write(_ operation: @escaping @MainActor (Vault) async throws -> Void) {
+    /// `failed` runs when the vault refuses it, before that reload.
+    private func write(failed: (@MainActor () -> Void)? = nil, _ operation: @escaping @MainActor (Vault) async throws -> Void) {
         inFlight += 1
         let previous = pending
         pending = Task { @MainActor [self] in
             await previous?.value
-            try? await operation(vault)
+            do {
+                try await operation(vault)
+            } catch {
+                failed?()
+            }
             inFlight -= 1
             await reload()
         }
@@ -896,8 +903,8 @@ public final class BudStore: ObservableObject {
     }
 
     /// A new title rewrites the links it would break, and offers to take both back. The bodies
-    /// are written only once the vault has taken the new title.
-    public func update(_ id: UUID, text: String, todo: Bool) {
+    /// are written only once the vault has taken the new title; `refused` runs when it does not.
+    public func update(_ id: UUID, text: String, todo: Bool, refused: (@MainActor () -> Void)? = nil) {
         guard let before = tree.bud(id) else { return }
         let relinked = text != before.text ? tree.relinked(renaming: id, to: text) : [:]
         let bodies = relinked.keys.reduce(into: [UUID: String]()) { $0[$1] = tree.bud($1)?.body }
@@ -905,7 +912,7 @@ public final class BudStore: ObservableObject {
             tree.update(id, text: text, todo: todo)
             for (other, body) in relinked { tree.setBody(other, body) }
         }
-        write { [self] vault in
+        write(failed: refused) { [self] vault in
             if text != before.text { try await relocate(id) { try await $0.rename($1, to: text) } }
             if todo, before.state == nil { try await edit(id) { try await $0.setState($1, .open) } }
             if !todo, before.state != nil { try await edit(id) { try await $0.setState($1, nil) } }
@@ -917,6 +924,50 @@ public final class BudStore: ObservableObject {
             [weak self] in
             Task { @MainActor in self?.undoRename(id, from: text, to: before.text, relinked: relinked, bodies: bodies) }
         })
+    }
+
+    /// Renames an area or a folder from its page: an empty name or the one it shows changes
+    /// nothing. A name a bud beside it already has, or one the vault refuses, keeps the old name
+    /// and says so. Returns whether the rename went to the vault.
+    @discardableResult
+    public func rename(_ id: UUID, to name: String) -> Bool {
+        guard let bud = tree.bud(id), let text = AreaRow.text(of: bud, named: name) else { return false }
+        let shown = AreaRow(bud).name, wanted = AreaRow.split(text).1
+        let taken = tree.children(of: tree.parent(of: id) ?? rootID).contains {
+            $0.id != id && $0.text.lowercased() == text.lowercased()
+        }
+        guard !taken else {
+            toasts.show(Undoable(message: "“\(wanted)” is already there", systemImage: "exclamationmark.triangle"))
+            return false
+        }
+        let before = toasts.current?.id
+        update(id, text: text, todo: bud.isTodo) { [weak self] in
+            self?.toasts.show(Undoable(message: "Could not rename “\(shown)”", systemImage: "exclamationmark.triangle"))
+        }
+        // The links' toast takes the rename back with them; without one, this one does.
+        if toasts.current?.id == before {
+            toasts.show(Undoable(message: "Renamed to “\(wanted)”", systemImage: "pencil") { [weak self] in
+                Task { @MainActor in
+                    guard let self, let now = self.tree.bud(id), now.text == text else { return }
+                    self.update(id, text: bud.text, todo: now.isTodo)
+                }
+            })
+        }
+        return true
+    }
+
+    /// Adds an area under the root and opens its page with its name ready to type over.
+    @discardableResult
+    public func addArea() -> Bud? {
+        guard let area = add("New area", todo: false, under: rootID) else { return nil }
+        rename(area: area.id)
+        return area
+    }
+
+    /// Opens an area's page, or a folder's, with its name field focused.
+    public func rename(area id: UUID) {
+        if tree.parent(of: id) == rootID { show(.area(id)) } else { openAsFile(id) }
+        naming = id
     }
 
     /// Takes a rename back, and the links it rewrote, where nothing has changed them since.
@@ -1008,6 +1059,18 @@ public final class BudStore: ObservableObject {
         guard emoji.map(BudEmoji.isOne) ?? true else { return }
         commit { $0.setEmoji(id, emoji) }
         write { [self] _ in try await edit(id) { try await $0.setEmoji($1, emoji) } }
+    }
+
+    /// An area's or a folder's emoji from its page: clearing one the name starts with takes it
+    /// out of the name, so the page shows none.
+    public func pickEmoji(_ id: UUID, _ emoji: String?) {
+        guard let bud = tree.bud(id) else { return }
+        let row = AreaRow(bud)
+        if emoji == nil, bud.emoji == nil, row.emoji != nil {
+            update(id, text: row.name, todo: bud.isTodo)
+        } else {
+            setEmoji(id, emoji)
+        }
     }
 
     /// How long the bud takes, in minutes; nil clears it. A length outside one minute to a week
