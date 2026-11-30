@@ -135,8 +135,7 @@ public struct ProjectPageParts: Hashable, Sendable {
             let row = AreaRow(bud)
             return index == 0 ? [row.emoji, row.name].compactMap { $0 }.joined(separator: " ") : row.name
         }
-        let file = (tree.linkPath(of: id).split(separator: "/").last.map(String.init) ?? bud.text) + ".md"
-        path = names + [file]
+        path = names + [bud.text + ".md"]
         done = bud.isDone
         let counted = lookup.progress(of: id)
         progress = "\(counted.done) of \(counted.total) done"
