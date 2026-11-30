@@ -5,6 +5,7 @@ final class DeadlineTextTests: XCTestCase {
     private var utc: Calendar {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!
+        calendar.locale = Locale(identifier: "en_US_POSIX")
         return calendar
     }
 
@@ -32,6 +33,13 @@ final class DeadlineTextTests: XCTestCase {
         XCTAssertEqual(TodoText.length(125), "2h05")
     }
 
+    func testTheBoardAndTheDeadlineCountDaysAlike() {
+        let now = day(30, 23)
+        XCTAssertEqual(DayText.days(from: now, to: day(31, 1), calendar: utc), 1)
+        XCTAssertEqual(DayText.relative(day(31, 1), now: now, calendar: utc), "Tomorrow")
+        XCTAssertEqual(DayText.days(from: now, to: day(29), calendar: utc), -1)
+    }
+
     func testTheCardsDays() {
         let now = day(30, 9)
         XCTAssertEqual(TodoText.when(day(30, 14), length: 60, now: now, calendar: utc), "Today, 14:00, 1h")
@@ -40,14 +48,11 @@ final class DeadlineTextTests: XCTestCase {
         XCTAssertNil(TodoText.when(nil, length: 30, now: now, calendar: utc))
     }
 
-    func testLinksAndNotes() {
+    func testLinksAndCounts() {
         let url = TodoText.firstURL(in: "See (https://www.example.org/claims/42), then reply.")
         XCTAssertEqual(url?.absoluteString, "https://www.example.org/claims/42")
         XCTAssertEqual(url.flatMap(TodoText.host), "example.org")
         XCTAssertNil(TodoText.firstURL(in: "http and https alone, and ftp://x.org"))
-        XCTAssertNil(TodoText.note("- [[Pick a name]]\n* [ ] [[Set up the sender]]\n"))
-        XCTAssertEqual(TodoText.note("Warm, not corporate.\n- [[Pick a name]]"), "Warm, not corporate.")
-        XCTAssertEqual(TodoText.note("- [[Pick a name]] first"), "- [[Pick a name]] first")
         XCTAssertNil(TodoText.count(ProgressRecord(done: 0, total: 0)))
         XCTAssertEqual(TodoText.count(ProgressRecord(done: 2, total: 5)), "2/5")
     }

@@ -15,7 +15,7 @@ public struct DeadlineText: Hashable, Sendable {
     }
 
     public init(due: Date, now: Date, calendar: Calendar = .current) {
-        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: due)).day ?? 0
+        let days = DayText.days(from: now, to: due, calendar: calendar)
         switch days {
         case 0: self.init(text: "today", tone: .attention)
         case 1...: self.init(text: "\(days) \(days == 1 ? "day" : "days") left", tone: .plain)
@@ -54,18 +54,13 @@ public enum TodoText {
         return rest == 0 ? "\(hours)h" : "\(hours)h\(String(format: "%02d", rest))"
     }
 
-    /// A day the way the card writes it: "Today", "Tomorrow", else "Sat 5 Dec".
+    /// A day the way the card writes it: "Today", "Tomorrow", else "Sat 5 Dec", in the
+    /// calendar's locale.
     public static func day(_ date: Date, now: Date, calendar: Calendar = .current) -> String {
-        if calendar.isDate(date, inSameDayAs: now) { return "Today" }
-        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now), calendar.isDate(date, inSameDayAs: tomorrow) {
-            return "Tomorrow"
+        if (0...1).contains(DayText.days(from: now, to: date, calendar: calendar)) {
+            return DayText.relative(date, now: now, calendar: calendar)
         }
-        let format = DateFormatter()
-        format.locale = Locale(identifier: "en_US_POSIX")
-        format.calendar = calendar
-        format.timeZone = calendar.timeZone
-        format.dateFormat = "EEE d MMM"
-        return format.string(from: date)
+        return DayText.formatter(format: "EEE d MMM", calendar: calendar).string(from: date)
     }
 
     /// The When value on the card: "Today, 14:00, 1h", or the day alone.
@@ -100,21 +95,5 @@ public enum TodoText {
     public static func host(_ url: URL) -> String? {
         guard let host = url.host, !host.isEmpty else { return nil }
         return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
-    }
-
-    /// The note of a to-do: its body without the list lines that only hold a link, which the
-    /// card shows as to-dos inside. Nil when nothing else is written.
-    public static func note(_ body: String) -> String? {
-        let kept = body.split(separator: "\n", omittingEmptySubsequences: false).filter { line in
-            let text = line.trimmingCharacters(in: .whitespaces)
-            guard let mark = text.first, "-*+".contains(mark) else { return true }
-            var item = text.dropFirst().trimmingCharacters(in: .whitespaces)
-            for box in ["[ ]", "[x]", "[X]"] where item.hasPrefix(box) {
-                item = item.dropFirst(box.count).trimmingCharacters(in: .whitespaces)
-            }
-            return !(item.hasPrefix("[[") && item.hasSuffix("]]") && item.dropFirst(2).dropLast(2).allSatisfy { $0 != "[" && $0 != "]" })
-        }
-        let note = kept.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-        return note.isEmpty ? nil : note
     }
 }

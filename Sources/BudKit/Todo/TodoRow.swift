@@ -66,7 +66,7 @@ struct TodoRowTrail: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            if let area = parts.area {
+            if let area = parts.shownArea {
                 Text([area.emoji, area.name].compactMap { $0 }.joined(separator: " "))
                     .textRole(.label)
                     .foregroundStyle(Theme.text3)
@@ -145,15 +145,17 @@ struct TodoTag: View {
 }
 
 /// A to-do open in place: title, note and the to-dos inside, then the row of icons that carries
-/// When, Deadline, tags, area, link and repeat.
+/// When, Deadline, tags, area, link and repeat. The to-dos inside are a list of their own: a
+/// count unfolds one level down, a title goes inside, in this card's place.
 struct TodoCard: View {
     let bud: Bud
-    let tree: Tree
+    let lookup: TodoLookup
     let now: Date
+    @ObservedObject var focus: TodoFocus
     var onCheck: (UUID) -> Void = { _ in }
-    var onClose: () -> Void = {}
 
     var body: some View {
+        let row = TodoRowParts(bud, in: lookup, mixesAreas: false, now: now)
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
                 TodoCheckbox(done: bud.isDone) { onCheck(bud.id) }
@@ -161,23 +163,29 @@ struct TodoCard: View {
                     .textRole(.heading)
                     .foregroundStyle(bud.isDone ? Theme.text3 : Theme.text)
                     .contentShape(Rectangle())
-                    .onTapGesture(perform: onClose)
+                    .onTapGesture { focus.close() }
                 Spacer(minLength: 0)
             }
             Group {
-                if let note = TodoText.note(bud.body) {
-                    RenderedBody(source: note, tree: tree)
+                if let note = lookup.note(of: bud.id) {
+                    RenderedBody(source: note, tree: lookup.tree)
                 }
-                let inside = tree.todosInside(bud.id)
-                if !inside.isEmpty {
+                let lines = TodoLine.lines(lookup.inside(bud.id).map(\.id), under: bud.id, in: lookup, unfolded: focus.unfolded)
+                if !lines.isEmpty {
                     VStack(alignment: .leading, spacing: 0) {
-                        ForEach(inside) { child in
-                            TodoRow(parts: TodoRowParts(child, in: tree, mixesAreas: false, now: now),
-                                    onCheck: { onCheck(child.id) })
+                        ForEach(lines) { line in
+                            TodoRow(
+                                parts: TodoRowParts(line.bud, in: lookup, mixesAreas: false, now: now),
+                                depth: line.depth,
+                                unfolded: line.unfolded,
+                                onCheck: { onCheck(line.bud.id) },
+                                onOpen: { focus.goInside(line.bud.id) },
+                                onCount: { line.depth == 0 ? focus.toggleFold(line.id) : focus.goInside(line.bud.id) }
+                            )
                         }
                     }
                 }
-                TodoCardIcons(parts: TodoCardPart.parts(for: bud, in: tree, now: now))
+                TodoCardIcons(parts: TodoCardPart.parts(for: bud, row: row, now: now))
             }
             .padding(.leading, 28)
         }
@@ -242,21 +250,21 @@ struct TodoList: View {
     var mixesAreas: Bool = false
 
     var body: some View {
-        let tree = store.tree, now = store.now
+        let lookup = TodoLookup(store.tree), now = store.now
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(TodoLine.lines(ids, in: tree, unfolded: focus.unfolded)) { line in
-                if focus.open == line.bud.id {
-                    TodoCard(bud: line.bud, tree: tree, now: now, onCheck: { store.toggle($0) }, onClose: { focus.close() })
+            ForEach(TodoLine.lines(ids, in: lookup, unfolded: focus.unfolded, open: focus.open)) { line in
+                if focus.open == line.id, let shown = lookup.tree.bud(focus.card ?? line.bud.id) {
+                    TodoCard(bud: shown, lookup: lookup, now: now, focus: focus, onCheck: { store.toggle($0) })
                         .padding(.leading, CGFloat(line.depth) * 36)
                         .padding(.vertical, 6)
                 } else {
                     TodoRow(
-                        parts: TodoRowParts(line.bud, in: tree, mixesAreas: mixesAreas, now: now),
+                        parts: TodoRowParts(line.bud, in: lookup, mixesAreas: mixesAreas, now: now),
                         depth: line.depth,
                         unfolded: line.unfolded,
                         onCheck: { store.toggle(line.bud.id) },
-                        onOpen: { focus.toggleOpen(line.bud.id) },
-                        onCount: { if line.depth == 0 { focus.toggleFold(line.bud.id) } else { focus.toggleOpen(line.bud.id) } }
+                        onOpen: { focus.toggleOpen(line) },
+                        onCount: { line.depth == 0 ? focus.toggleFold(line.id) : focus.toggleOpen(line) }
                     )
                 }
             }

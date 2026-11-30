@@ -3,15 +3,35 @@ import Foundation
 import Combine
 #endif
 
-extension Tree {
-    /// The to-dos inside `id`, one level down: its children that are to-dos, then the to-dos it
-    /// links to, each once.
-    public func todosInside(_ id: UUID) -> [Bud] {
-        var todos = children(of: id).filter(\.isTodo)
-        for bud in linkedTodos(of: id) where !todos.contains(where: { $0.id == bud.id }) {
-            todos.append(bud)
+/// What a list of to-dos reads from the tree, built once per render: the titles links resolve
+/// against and each bud's parent, so no row walks the whole tree again.
+public struct TodoLookup {
+    public let tree: Tree
+    let index: TitleIndex
+    private let parents: [UUID: UUID]
+
+    public init(_ tree: Tree) {
+        self.tree = tree
+        index = TitleIndex(tree)
+        parents = Dictionary(tree.buds.map { ($0.id, $0.parent) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    public func inside(_ id: UUID) -> [Bud] { tree.todosInside(id, index: index) }
+
+    public func progress(of id: UUID) -> ProgressRecord { tree.progress(of: id, index: index) }
+
+    public func note(of id: UUID) -> String? { tree.note(of: id, index: index) }
+
+    /// The area `id` lives in, as `SidebarItem.area(containing:in:)` finds it, from the parents
+    /// read once.
+    public func area(of id: UUID) -> AreaRow? {
+        var cursor = id
+        var seen: Set<UUID> = []
+        while let parent = parents[cursor], seen.insert(cursor).inserted {
+            if parent == rootID { return tree.bud(cursor).map(AreaRow.init) }
+            cursor = parent
         }
-        return todos
+        return nil
     }
 }
 
@@ -26,21 +46,26 @@ public struct TodoRowParts: Hashable, Sendable {
     public var link: URL?
     public var host: String?
     public var tags: [String]
-    /// Drawn only when the list mixes areas.
+    /// The area it lives in, kept for the card; the row draws it only when the list mixes areas.
     public var area: AreaRow?
+    public var mixesAreas: Bool
     public var time: String?
     public var deadline: DeadlineText?
 
-    public init(_ bud: Bud, in tree: Tree, mixesAreas: Bool, now: Date, calendar: Calendar = .current) {
+    /// The area as the row draws it.
+    public var shownArea: AreaRow? { mixesAreas ? area : nil }
+
+    public init(_ bud: Bud, in lookup: TodoLookup, mixesAreas: Bool, now: Date, calendar: Calendar = .current) {
         id = bud.id
         title = bud.text
         done = bud.isDone
-        hasNote = TodoText.note(bud.body) != nil
-        count = TodoText.count(tree.progress(of: bud.id))
+        hasNote = lookup.note(of: bud.id) != nil
+        count = TodoText.count(lookup.progress(of: bud.id))
         link = TodoText.firstURL(in: bud.body) ?? bud.from.flatMap(TodoText.firstURL)
         host = link.flatMap(TodoText.host)
         tags = bud.allTags
-        area = mixesAreas ? SidebarItem.area(containing: bud.id, in: tree).flatMap(tree.bud).map(AreaRow.init) : nil
+        area = lookup.area(of: bud.id)
+        self.mixesAreas = mixesAreas
         time = TodoText.time(when: bud.when, length: bud.length, calendar: calendar)
         deadline = bud.due.map { DeadlineText(due: $0, now: now, calendar: calendar) }
     }
@@ -51,19 +76,26 @@ public struct TodoRowParts: Hashable, Sendable {
 public struct TodoLine: Hashable, Sendable, Identifiable {
     public var bud: Bud
     public var depth: Int
-    /// The to-do this line sits under, for one a level down.
+    /// The to-do this line sits under: the list's holder at depth 0, the unfolded one below.
     public var under: UUID?
     public var unfolded: Bool
 
-    public var id: String { "\(under?.uuidString ?? "")/\(bud.id.uuidString)" }
+    /// The line, not the bud: one bud shown twice is two lines.
+    public var id: String { Self.id(bud.id, under: under) }
 
-    /// The lines for `ids` in order, each followed by its to-dos inside when it is in `unfolded`.
-    public static func lines(_ ids: [UUID], in tree: Tree, unfolded: Set<UUID>) -> [TodoLine] {
-        ids.compactMap(tree.bud).flatMap { bud -> [TodoLine] in
-            let open = unfolded.contains(bud.id)
-            let top = TodoLine(bud: bud, depth: 0, under: nil, unfolded: open)
-            guard open else { return [top] }
-            return [top] + tree.todosInside(bud.id).map { TodoLine(bud: $0, depth: 1, under: bud.id, unfolded: false) }
+    public static func id(_ bud: UUID, under: UUID?) -> String { "\(under?.uuidString ?? "")/\(bud.uuidString)" }
+
+    /// The lines for `ids` in order, each followed by its to-dos inside when it is unfolded and
+    /// not the line open as a card, which shows them itself.
+    public static func lines(
+        _ ids: [UUID], under holder: UUID? = nil, in lookup: TodoLookup, unfolded: Set<String>, open: String? = nil
+    ) -> [TodoLine] {
+        ids.compactMap(lookup.tree.bud).flatMap { bud -> [TodoLine] in
+            let key = id(bud.id, under: holder)
+            let folded = !unfolded.contains(key)
+            let top = TodoLine(bud: bud, depth: 0, under: holder, unfolded: !folded)
+            guard !folded, open != key else { return [top] }
+            return [top] + lookup.inside(bud.id).map { TodoLine(bud: $0, depth: 1, under: bud.id, unfolded: false) }
         }
     }
 }
@@ -78,41 +110,48 @@ public struct TodoCardPart: Hashable, Sendable, Identifiable {
 
     public var id: Kind { kind }
 
-    /// When, Deadline, tags, area, link and repeat, in that order.
-    public static func parts(for bud: Bud, in tree: Tree, now: Date, calendar: Calendar = .current) -> [TodoCardPart] {
-        let link = TodoText.firstURL(in: bud.body) ?? bud.from.flatMap(TodoText.firstURL)
-        let area = SidebarItem.area(containing: bud.id, in: tree).flatMap(tree.bud).map(AreaRow.init)
-        let tags = bud.allTags
-        return Kind.allCases.map { kind in
+    /// When, Deadline, tags, area, link and repeat, in that order, from the row's own parts.
+    public static func parts(for bud: Bud, row: TodoRowParts, now: Date, calendar: Calendar = .current) -> [TodoCardPart] {
+        Kind.allCases.map { kind in
             switch kind {
             case .when: return TodoCardPart(kind: kind, value: TodoText.when(bud.when, length: bud.length, now: now, calendar: calendar))
             case .deadline: return TodoCardPart(kind: kind, value: bud.due.map { TodoText.day($0, now: now, calendar: calendar) })
-            case .tags: return TodoCardPart(kind: kind, value: tags.isEmpty ? nil : tags.joined(separator: " "))
-            case .area: return TodoCardPart(kind: kind, value: area.map { [$0.emoji, $0.name].compactMap { $0 }.joined(separator: " ") })
-            case .link: return TodoCardPart(kind: kind, value: link.flatMap(TodoText.host))
+            case .tags: return TodoCardPart(kind: kind, value: row.tags.isEmpty ? nil : row.tags.joined(separator: " "))
+            case .area: return TodoCardPart(kind: kind, value: row.area.map { [$0.emoji, $0.name].compactMap { $0 }.joined(separator: " ") })
+            case .link: return TodoCardPart(kind: kind, value: row.host)
             case .repeats: return TodoCardPart(kind: kind, value: nil)
             }
         }
     }
 }
 
-/// Which to-do is open in place and which counts are unfolded, shared by every list on a page,
-/// so one card is open at a time.
+/// Which line is open in place, which to-do its card shows, and which counts are unfolded,
+/// shared by every list on a page, so one card is open at a time.
 public final class TodoFocus: ObservableObject {
-    @Published public private(set) var open: UUID?
-    @Published public private(set) var unfolded: Set<UUID> = []
+    /// The open line's id.
+    @Published public private(set) var open: String?
+    /// The to-do the open card shows: the line's own, or one inside it opened from the card.
+    @Published public private(set) var card: UUID?
+    /// The ids of the lines whose counts are unfolded.
+    @Published public private(set) var unfolded: Set<String> = []
 
-    public init(open: UUID? = nil) { self.open = open }
+    public init() {}
 
-    /// Opens `id` in place, closing the card open before; opening the open one closes it.
-    public func toggleOpen(_ id: UUID) {
-        open = open == id ? nil : id
+    /// Opens `line` in place, closing the card open before; opening the open one closes it.
+    public func toggleOpen(_ line: TodoLine) {
+        if open == line.id { close() } else { (open, card) = (line.id, line.bud.id) }
     }
 
-    public func close() { open = nil }
+    /// Goes inside the open card: it shows the to-do `id` in its place.
+    public func goInside(_ id: UUID) {
+        guard open != nil else { return }
+        card = id
+    }
 
-    /// Unfolds or folds the to-dos inside `id`.
-    public func toggleFold(_ id: UUID) {
-        if unfolded.contains(id) { unfolded.remove(id) } else { unfolded.insert(id) }
+    public func close() { (open, card) = (nil, nil) }
+
+    /// Unfolds or folds the to-dos inside the line with id `line`.
+    public func toggleFold(_ line: String) {
+        if unfolded.contains(line) { unfolded.remove(line) } else { unfolded.insert(line) }
     }
 }
