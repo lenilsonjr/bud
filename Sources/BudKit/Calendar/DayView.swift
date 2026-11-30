@@ -64,7 +64,7 @@ struct AllDayBar: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Radius.chip, style: .continuous)
-        let tone = Color(bar.tone.tone)
+        let tone = bar.event != nil ? Theme.lineStrong : bar.isLate ? Theme.rose : Color(bar.tone.tone)
         HStack(spacing: 5) {
             if let symbol = leading {
                 Image(systemName: symbol)
@@ -87,11 +87,11 @@ struct AllDayBar: View {
         }
         .padding(.horizontal, 7)
         .frame(maxHeight: .infinity)
-        .background(Color(bar.tone.soft), in: shape)
+        .background(bar.event != nil ? Theme.line : Color(bar.tone.soft), in: shape)
         .overlay(shape.stroke(tone, lineWidth: 1))
         .clipShape(shape)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(bar.label)
+        .accessibilityLabel(bar.event != nil ? "\(bar.label), event" : bar.isLate ? "\(bar.label), late" : bar.label)
     }
 
     /// The arrow where the bud is scheduled; else the flag where it is due; else nothing.
@@ -179,14 +179,15 @@ struct HoursView: View {
 }
 
 /// A bud in the hours: the thread's soft fill and line, the title over the time where the
-/// block is tall enough, beside it where it is not.
+/// block is tall enough, beside it where it is not. A calendar event draws neutral, a late
+/// due moment in the danger tone.
 struct HourBlock: View {
     let block: CalendarDays.Block
     let tall: CGFloat
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Radius.chip, style: .continuous)
-        let tone = Color(block.tone.tone)
+        let tone = block.event != nil ? Theme.lineStrong : block.isLate ? Theme.rose : Color(block.tone.tone)
         Group {
             if tall >= 34 {
                 VStack(alignment: .leading, spacing: 1) {
@@ -204,11 +205,11 @@ struct HourBlock: View {
         .padding(.trailing, 6)
         .padding(.vertical, 3)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Color(block.tone.soft), in: shape)
+        .background(block.event != nil ? Theme.line : Color(block.tone.soft), in: shape)
         .overlay(shape.stroke(tone, lineWidth: 1))
         .clipShape(shape)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(block.title), \(block.isDue ? "due " : "")\(block.time)")
+        .accessibilityLabel(block.accessibilityText)
     }
 
     private var title: some View {
@@ -222,9 +223,17 @@ struct HourBlock: View {
     private var time: some View {
         Text(block.time)
             .textStyle(TextStyle(typeface: .text, size: 10, weight: 400))
-            .foregroundStyle(Theme.text2)
+            .foregroundStyle(block.isLate ? Theme.rose : Theme.text2)
             .lineLimit(1)
             .fixedSize()
+    }
+}
+
+extension CalendarDays.Block {
+    /// What a reader hears: the title, then what kind of moment it is and its time.
+    var accessibilityText: String {
+        if event != nil { return "\(title), event, \(time)" }
+        return "\(title), \(isLate ? "late, due " : isDue ? "due " : "")\(time)"
     }
 }
 

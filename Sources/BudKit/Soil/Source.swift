@@ -48,6 +48,8 @@ public struct SourceItem: Hashable, Codable, Sendable, Identifiable {
     public var detail: String?
     /// Mail: when it came. Calendar: when it starts. Linear: when it is due. GitHub: last update.
     public var date: Date?
+    /// Calendar: when it ends.
+    public var end: Date?
     /// Mail only.
     public var unread: Bool
     /// GitHub only.
@@ -68,7 +70,7 @@ public struct SourceItem: Hashable, Codable, Sendable, Identifiable {
     }
 
     public init(
-        id: String, title: String, detail: String? = nil, date: Date? = nil, unread: Bool = false,
+        id: String, title: String, detail: String? = nil, date: Date? = nil, end: Date? = nil, unread: Bool = false,
         role: Role? = nil, priority: Int? = nil, todo: Bool = false, cancelled: Bool = false, url: URL? = nil
     ) {
         self.cancelled = cancelled
@@ -76,6 +78,7 @@ public struct SourceItem: Hashable, Codable, Sendable, Identifiable {
         self.title = title
         self.detail = detail
         self.date = date
+        self.end = end
         self.unread = unread
         self.role = role
         self.priority = priority

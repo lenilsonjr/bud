@@ -205,13 +205,15 @@ enum ICS {
         var recurrence: String?
         var summary: String
         var start: Date?
+        /// Where it ends: its DTEND, or its start plus its DURATION.
+        var end: Date?
         var location: String?
         var cancelled: Bool
 
         /// One occurrence is one item: a repeat carries its occurrence in the id.
         var item: SourceItem {
             let id = recurrence.map { "\(uid)/\($0)" } ?? uid
-            return SourceItem(id: id, title: summary, detail: location, date: start, cancelled: cancelled)
+            return SourceItem(id: id, title: summary, detail: location, date: start, end: end, cancelled: cancelled)
         }
     }
 
@@ -220,6 +222,7 @@ enum ICS {
         var current: Event?
         // An alarm inside an event has its own UID and SUMMARY; its lines are not the event's.
         var nested = 0
+        var duration: TimeInterval?
         for line in unfold(text) {
             let (name, params, value) = split(line)
             if current != nil, name == "BEGIN", value != "VEVENT" { nested += 1; continue }
@@ -230,8 +233,12 @@ enum ICS {
             switch name {
             case "BEGIN" where value == "VEVENT":
                 current = Event(uid: "", summary: "Untitled event", cancelled: false)
+                duration = nil
             case "END" where value == "VEVENT":
-                if let event = current, !event.uid.isEmpty { events.append(event) }
+                if var event = current, !event.uid.isEmpty {
+                    if event.end == nil, let duration, let start = event.start { event.end = start.addingTimeInterval(duration) }
+                    events.append(event)
+                }
                 current = nil
             case "UID": current?.uid = value
             case "RECURRENCE-ID": current?.recurrence = value
@@ -239,6 +246,8 @@ enum ICS {
             case "LOCATION": current?.location = value.isEmpty ? nil : unescape(value)
             case "STATUS": current?.cancelled = value.uppercased() == "CANCELLED"
             case "DTSTART": current?.start = date(value, params: params)
+            case "DTEND": current?.end = date(value, params: params)
+            case "DURATION": duration = seconds(value)
             default: break
             }
         }
@@ -287,6 +296,30 @@ enum ICS {
             formatter.dateFormat = "yyyyMMdd'T'HHmmss"
         }
         return formatter.date(from: value)
+    }
+
+    /// `PT1H30M`, `P1D`, `P1W` in seconds; nil for what it cannot read.
+    static func seconds(_ value: String) -> TimeInterval? {
+        var text = Substring(value.uppercased())
+        let sign: Double = text.first == "-" ? -1 : 1
+        if text.first == "-" || text.first == "+" { text = text.dropFirst() }
+        guard text.first == "P" else { return nil }
+        var total = 0.0, number = ""
+        for char in text.dropFirst() {
+            if char.isNumber { number.append(char); continue }
+            if char == "T" { continue }
+            guard let amount = Double(number) else { return nil }
+            switch char {
+            case "W": total += amount * 604_800
+            case "D": total += amount * 86_400
+            case "H": total += amount * 3_600
+            case "M": total += amount * 60
+            case "S": total += amount
+            default: return nil
+            }
+            number = ""
+        }
+        return number.isEmpty ? sign * total : nil
     }
 
     static func unescape(_ value: String) -> String {

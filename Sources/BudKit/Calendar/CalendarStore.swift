@@ -14,7 +14,10 @@ extension BudStore {
     /// walk of the tree; a view reads it once a render.
     public var monthGrid: MonthGrid {
         let month = CalendarMonth(containing: calendarFocus, now: now, calendar: calendar)
-        return MonthGrid(month: month, entries: CalendarEntry.all(in: tree, calendar: calendar), state: calendarState)
+        return MonthGrid(
+            month: month, entries: CalendarEntry.all(in: tree, calendar: calendar), state: calendarState,
+            events: calendarEvents(in: month.gridStart..<month.gridEnd)
+        )
     }
 
     /// Moves one of a bud's days onto `day`, keeping its time of day, and offers to move it
