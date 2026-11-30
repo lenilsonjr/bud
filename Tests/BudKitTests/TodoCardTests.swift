@@ -117,7 +117,9 @@ final class TodoCardStoreTests: XCTestCase {
             $0.state == .open && $0.id != holder.id && !store.tree.ancestors(of: $0.id).contains(holder.id)
                 && !store.tree.ancestors(of: holder.id).contains($0.id)
         })
-        store.setBody(holder.id, "- [[\(BudLinks.target(for: target, in: store.tree))]]")
+        var linked = store.tree
+        XCTAssertTrue(linked.linkTodo(holder.id, to: target.id))
+        store.setBody(holder.id, try XCTUnwrap(linked.bud(holder.id)?.body))
         let line = try XCTUnwrap(TodoLine.lines([holder.id], in: TodoLookup(store.tree), unfolded: [TodoLine.id(holder.id, under: nil)]).first { $0.bud.id == target.id })
         store.toggle(line.bud.id)
         XCTAssertEqual(store.tree.bud(target.id)?.state, .done)
