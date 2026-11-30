@@ -128,6 +128,11 @@ public struct Command: Hashable, Identifiable, Sendable {
     public var inPlace = false
     /// The face the row works on.
     public var face: Face = .both
+    /// The menu the Mac lists the row in: the Commands menu, or File, where New to-do takes New
+    /// Window's place and key.
+    public var menu: Menu = .commands
+
+    public enum Menu: Sendable { case commands, file }
 
     /// Every command, in the order the menu lists them. Next row, Previous row, Choose and Close
     /// are the keys of whatever list has the keyboard: Go anywhere, the link picker, the tag and
@@ -158,13 +163,13 @@ public struct Command: Hashable, Identifiable, Sendable {
         Command(id: .closeOrReopen, name: "Close or reopen", scope: .document, key: Key(.return, .command)),
         Command(id: .read, name: "Read", scope: .document, key: Key(.escape)),
         Command(id: .linkAsTyped, name: "Link as typed", scope: .document, key: Key(.tab), inPlace: true),
-        Command(id: .newTodo, name: "New to-do", scope: .everywhere, key: Key("n", .command), face: .day),
+        Command(id: .newTodo, name: "New to-do", scope: .everywhere, key: Key("n", .command), face: .day, menu: .file),
         Command(id: .today, name: "Today", scope: .everywhere, key: Key("1", .command), face: .day),
         Command(id: .dayCalendar, name: "Calendar", scope: .everywhere, key: Key("2", .command), face: .day),
         Command(id: .projects, name: "Projects", scope: .everywhere, key: Key("3", .command), face: .day),
         Command(id: .firstArea, name: "Areas, in the sidebar's order", scope: .everywhere, key: Key("4", .command), face: .day),
-        Command(id: .nextSidebarRow, name: "Next sidebar row", scope: .everywhere, key: Key(.downArrow, .option), face: .day),
-        Command(id: .previousSidebarRow, name: "Previous sidebar row", scope: .everywhere, key: Key(.upArrow, .option), face: .day),
+        Command(id: .nextSidebarRow, name: "Next sidebar row", scope: .everywhere, key: Key(.downArrow, .option), inPlace: true, face: .day),
+        Command(id: .previousSidebarRow, name: "Previous sidebar row", scope: .everywhere, key: Key(.upArrow, .option), inPlace: true, face: .day),
         Command(id: .check, name: "Check", scope: .list, key: Key(.space), inPlace: true, face: .day),
         Command(id: .trash, name: "Move to the Trash", scope: .list, key: Key(.delete, .command), inPlace: true, face: .day),
         Command(id: .closeProject, name: "Close the project", scope: .list, key: Key("[", .command), inPlace: true, face: .day),
@@ -203,7 +208,12 @@ public struct Command: Hashable, Identifiable, Sendable {
     /// equivalent is answered before any view sees the key, so a row that acts in place stays
     /// out, and no two menu rows may share a modified key whatever their scope.
     public static func menu(in scope: Scope, dayFace: Bool = false) -> [Command] {
-        all(in: scope, dayFace: dayFace).filter { !$0.inPlace }
+        all(in: scope, dayFace: dayFace).filter { !$0.inPlace && $0.menu == .commands }
+    }
+
+    /// The rows the Mac lists in the File menu on a face.
+    public static func fileMenu(dayFace: Bool) -> [Command] {
+        all.filter { $0.face.works(onDay: dayFace) && !$0.inPlace && $0.menu == .file }
     }
 
     /// The scopes with a menu row on a face, in the table's order.

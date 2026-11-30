@@ -14,7 +14,7 @@ struct ProjectsPage: View {
         let now = store.now, calendar = store.calendar
         let lines = store.projectLines
         let sections = ProjectSection.sections(lines, in: store.tree, on: now, calendar: calendar)
-        let order = sections.flatMap { $0.lines.map(\.project.id.uuidString) }
+        let order = sections.flatMap { $0.lines.map(\.project.id) }
         MaybeScroll {
             VStack(alignment: .leading, spacing: 0) {
                 Text("Projects")
@@ -43,18 +43,17 @@ struct ProjectsPage: View {
         .focusable()
         .focused($hasKeys)
         .focusEffectDisabled()
-        .onKeyPress(phases: [.down, .repeat]) { press in
-            guard let key = Key(press), let action = DayKeys.listAction(for: key, in: keys) else { return .ignored }
+        .onDayKeys({ DayKeys.listAction(for: $0, in: keys) }) { action in
             switch action {
             case .step(let offset):
-                selected = DayKeys.step(selected?.uuidString, by: offset, in: order).flatMap(UUID.init(uuidString:))
+                selected = DayKeys.step(selected, by: offset, in: order)
             case .open:
-                guard let selected else { return .ignored }
+                guard let selected else { return false }
                 store.openProject(selected)
             default:
-                return .ignored
+                return false
             }
-            return .handled
+            return true
         }
         .onAppear { hasKeys = true }
     }
@@ -81,14 +80,7 @@ private struct ProjectSectionView: View {
             .accessibilityAddTraits(.isHeader)
             ForEach(section.lines, id: \.project.id) { line in
                 ProjectRow(parts: ProjectRowParts(line, now: now, calendar: calendar)) { open(line.project.id) }
-                    .overlay {
-                        if selected == line.project.id {
-                            RoundedRectangle(cornerRadius: Radius.sm, style: .continuous)
-                                .strokeBorder(Theme.leaf, lineWidth: 2)
-                                .padding(.horizontal, -8)
-                                .allowsHitTesting(false)
-                        }
-                    }
+                    .selectionRing(selected == line.project.id)
             }
         }
     }
@@ -238,12 +230,11 @@ struct ProjectPage: View {
             .focusable()
             .focused($pageKeys)
             .focusEffectDisabled()
-            .onKeyPress(phases: .down) { press in
+            .onDayKeys({ DayKeys.listAction(for: $0, in: keys) }) { action in
                 // Esc or ⌘[ closes the project, back to the row it was opened over.
-                guard let key = Key(press), let action = DayKeys.listAction(for: key, in: keys),
-                      action == .close || action == .closeProject else { return .ignored }
+                guard action == .close || action == .closeProject else { return false }
                 store.closeProject()
-                return .handled
+                return true
             }
             .onChange(of: view) { _, now in if now == .board { pageKeys = true } }
             .onChange(of: store.lastCommand) { _, now in
@@ -257,9 +248,7 @@ struct ProjectPage: View {
         let name = AreaListing.freeName(ListingNew.todo.name, taken: store.tree.children(of: id).map(\.text))
         guard let bud = store.add(name, todo: true, under: id) else { return }
         view = .page
-        let line = TodoLine(bud: bud, depth: 0, under: nil, unfolded: false)
-        focus.selected = line.id
-        focus.toggleOpen(line)
+        focus.openNew(bud)
     }
 }
 

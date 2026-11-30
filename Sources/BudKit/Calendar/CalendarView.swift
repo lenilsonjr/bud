@@ -29,13 +29,12 @@ struct CalendarView: View {
         .focusable(store.dayFace)
         .focused($hasKeys)
         .focusEffectDisabled()
-        .onKeyPress(phases: [.down, .repeat]) { press in
-            guard store.dayFace, let key = Key(press), let action = DayKeys.calendarAction(for: key, in: keys) else { return .ignored }
+        .onDayKeys({ store.dayFace ? DayKeys.calendarAction(for: $0, in: keys) : nil }) { action in
             switch action {
             case .shift(let offset): store.shiftCalendar(by: offset)
             case .today: store.calendarToday()
             }
-            return .handled
+            return true
         }
         .onAppear { if store.dayFace { hasKeys = true } }
     }

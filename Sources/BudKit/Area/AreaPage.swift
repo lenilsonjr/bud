@@ -87,11 +87,12 @@ struct AreaPage: View {
         .focusable()
         .focused($focused)
         .focusEffectDisabled()
-        .onKeyPress(phases: [.down, .repeat]) { press in
-            // Every key is the name's own while it is typed.
-            guard !naming, let key = Key(press), let action = DayKeys.areaAction(for: key, gallery: shown == .gallery, in: keys) else { return .ignored }
-            return perform(action, rows: model.rows) ? .handled : .ignored
-        }
+        // Every key is the name's own while it is typed.
+        .onDayKeys({ naming ? nil : DayKeys.areaAction(for: $0, gallery: shown == .gallery, in: keys) }) { perform($0, rows: model.rows) }
+        // One selection on the page: a ringed to-do clears the listing's row, a row the to-do's
+        // ring. The to-dos' list takes the keys while it has the keyboard and leaves the rest
+        // (⌘↑, the rows' keys) to the page.
+        .onChange(of: focus.selected) { _, now in if now != nil { selected = nil } }
         .onChange(of: store.lastCommand) { _, now in
             if now?.command == .newTodo, now?.bud == id { make(.todo) }
         }
@@ -350,6 +351,7 @@ struct AreaPage: View {
 
     private func select(_ row: ListingRow) {
         selected = row.id
+        focus.selected = nil
         focused = true
     }
 
@@ -528,6 +530,7 @@ struct AreaPage: View {
         switch action {
         case .step(let offset):
             selected = DayKeys.step(selected, by: offset, in: rows.map(\.id))
+            focus.selected = nil
         case .open:
             guard let row else { return false }
             open(row)
@@ -558,9 +561,7 @@ struct AreaPage: View {
             store.addFolder(name, under: id)
         case .todo:
             guard let bud = store.add(name, todo: true, under: id) else { return }
-            let line = TodoLine(bud: bud, depth: 0, under: nil, unfolded: false)
-            focus.selected = line.id
-            focus.toggleOpen(line)
+            focus.openNew(bud)
         case .document:
             if let bud = store.add(name, todo: false, under: id) { store.openAsFile(bud.id) }
         }

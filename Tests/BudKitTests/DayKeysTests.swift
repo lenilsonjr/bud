@@ -80,6 +80,49 @@ final class DayKeysTests: XCTestCase {
         }
     }
 
+    func testAHeldKeyRepeatsAStepAndNothingElse() {
+        XCTAssertTrue(DayKeys.ListAction.step(1).repeats)
+        for action in [DayKeys.ListAction.open, .close, .check, .trash, .closeProject] {
+            XCTAssertFalse(action.repeats, "\(action)")
+        }
+        XCTAssertTrue(DayKeys.AreaAction.step(-1).repeats)
+        for action in [DayKeys.AreaAction.open, .up, .trash, .preview] {
+            XCTAssertFalse(action.repeats, "\(action)")
+        }
+        XCTAssertTrue(DayKeys.CalendarAction.shift(1).repeats)
+        XCTAssertFalse(DayKeys.CalendarAction.today.repeats)
+    }
+
+    func testOptionArrowsAreTheSidebarsKeys() {
+        XCTAssertEqual(DayKeys.sidebarStep(for: Key(.downArrow, .option), in: keys), 1)
+        XCTAssertEqual(DayKeys.sidebarStep(for: Key(.upArrow, .option), in: keys), -1)
+        XCTAssertNil(DayKeys.sidebarStep(for: Key(.downArrow), in: keys))
+    }
+
+    func testANewToDosTargetNamesThePageThatMakesIt() {
+        let id = UUID()
+        XCTAssertEqual(DayKeys.NewTarget.area(id).page, id)
+        XCTAssertEqual(DayKeys.NewTarget.project(id).page, id)
+        XCTAssertNil(DayKeys.NewTarget.today.page)
+        XCTAssertNil(DayKeys.NewTarget.inbox.page)
+    }
+
+    func testTrashingAnUnfoldedLineRingsTheNextLineOutsideIt() throws {
+        var tree = Tree()
+        let area = tree.add("Garden", todo: false, under: rootID)
+        let beds = tree.add("Beds", todo: true, under: area.id)
+        _ = tree.add("Dig", todo: true, under: beds.id)
+        _ = tree.add("Rake", todo: true, under: beds.id)
+        let sow = tree.add("Sow", todo: true, under: area.id)
+        let lookup = TodoLookup(tree)
+        let lines = TodoLine.lines([beds.id, sow.id], in: lookup, unfolded: [TodoLine.id(beds.id, under: nil)])
+        XCTAssertEqual(lines.count, 4, "Beds, its two inside, Sow")
+        let focus = TodoFocus()
+        focus.selected = lines[0].id
+        focus.letGo(lines[0], in: lines)
+        XCTAssertEqual(focus.selected, TodoLine.id(sow.id, under: nil), "Not a to-do inside the trashed one")
+    }
+
     func testTheCalendarStepsOnTheArrowsAndComesBackOnT() {
         XCTAssertEqual(DayKeys.calendarAction(for: Key(.leftArrow), in: keys), .shift(-1))
         XCTAssertEqual(DayKeys.calendarAction(for: Key(.rightArrow), in: keys), .shift(1))
@@ -156,13 +199,30 @@ final class DayKeysStoreTests: XCTestCase {
         XCTAssertTrue(classic.perform(.canvas))
     }
 
-    func testOptionArrowsStepTheSidebar() {
+    func testOptionArrowsStepTheSidebarInPlaceAndNeverThroughTheMenu() {
         let store = sidebarStore()
         store.show(.today)
-        XCTAssertTrue(store.perform(.nextSidebarRow))
+        XCTAssertFalse(store.perform(.nextSidebarRow), "The day face's key handler steps, not a menu key")
+        XCTAssertTrue(store.stepSidebar(by: 1))
         XCTAssertEqual(store.opened, .calendar)
-        XCTAssertTrue(store.perform(.previousSidebarRow))
+        XCTAssertTrue(store.stepSidebar(by: -1))
         XCTAssertEqual(store.opened, .today)
+    }
+
+    func testCommandNInAnAreaRingsTheNewCard() throws {
+        var tree = Tree()
+        let area = tree.add("Garden", todo: false, under: rootID)
+        let water = tree.add("Water", todo: true, under: area.id)
+        let made = tree.add("New to-do", todo: true, under: area.id)
+        let focus = TodoFocus()
+        focus.selected = TodoLine.id(water.id, under: nil)
+        focus.openNew(made)
+        let line = TodoLine.id(made.id, under: nil)
+        XCTAssertEqual(focus.selected, line, "The ring moves to the new to-do")
+        XCTAssertEqual(focus.open, line)
+        XCTAssertEqual(focus.card, made.id)
+        focus.openNew(made)
+        XCTAssertEqual(focus.open, line, "Asked again, the card stays open")
     }
 
     func testCommandNIsNotedForThePageItLandsOnOrCapturesForTheInbox() throws {
