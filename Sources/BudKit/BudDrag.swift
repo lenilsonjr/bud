@@ -3,7 +3,8 @@ import Foundation
 /// Where a dragged bud can land on the day face. Calendar and Projects take nothing, so they
 /// have no case: a drag over them shows no highlight.
 public enum BudDropTarget: Hashable, Sendable {
-    /// The Today row, Today's list and the day page around it.
+    /// The Today row, Today's list and the day page around it. It plans a to-do, never an area,
+    /// a project or a note.
     case today
     /// An area row on the sidebar, a folder row or card, a crumb, or the open area's page.
     case into(UUID)
@@ -32,11 +33,17 @@ public enum BudDropAction: Hashable, Sendable {
 /// that takes a drop forwards the id here and the store writes what comes back. Nil means the
 /// target turns the bud down and nothing changes.
 public enum BudDrag {
+    /// Whether the bud menu offers Today: only where a drop on Today would plan the to-do. A
+    /// block of today's calendar comes back to the list by a drag alone.
+    public static func offersToday(_ id: UUID, in tree: Tree, today: Date, calendar: Calendar) -> Bool {
+        action(for: id, on: .today, in: tree, today: today, calendar: calendar) == .planToday
+    }
+
     public static func action(for id: UUID, on target: BudDropTarget, in tree: Tree, today: Date, calendar: Calendar) -> BudDropAction? {
         guard let bud = tree.bud(id) else { return nil }
         switch target {
         case .today:
-            guard bud.isTodo, !bud.isDone else { return nil }
+            guard bud.isTodo, !bud.isDone, bud.parent != rootID, tree.todosInside(id).isEmpty else { return nil }
             if let when = bud.when, calendar.isDate(when, inSameDayAs: today) {
                 return when == calendar.startOfDay(for: when) ? nil : .unschedule
             }

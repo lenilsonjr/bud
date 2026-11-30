@@ -146,8 +146,8 @@ public struct ProjectPageParts: Hashable, Sendable {
     }
 
     /// The Board of the to-dos inside: Open, then Done.
-    public static func columns(_ id: UUID, in lookup: TodoLookup) -> [(title: String, todos: [Bud])] {
+    public static func columns(_ id: UUID, in lookup: TodoLookup) -> [(title: String, done: Bool, todos: [Bud])] {
         let inside = lookup.inside(id)
-        return [("Open", inside.filter { !$0.isDone }), ("Done", inside.filter(\.isDone))]
+        return [("Open", false, inside.filter { !$0.isDone }), ("Done", true, inside.filter(\.isDone))]
     }
 }

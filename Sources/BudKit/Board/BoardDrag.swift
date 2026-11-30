@@ -38,11 +38,7 @@ struct BoardDropHint: View {
             .lineLimit(1)
             .frame(maxWidth: .infinity)
             .frame(height: 48)
-            .background(Theme.leafSoft, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
-                    .strokeBorder(Theme.leafLine, style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
-            )
+            .background { DropHighlight(on: true, cornerRadius: Radius.card) }
             .accessibilityIdentifier("board-drop-hint")
     }
 }

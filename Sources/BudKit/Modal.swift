@@ -5,6 +5,8 @@ enum Modal: Hashable, Identifiable {
     case add(parent: UUID)
     case capture
     case closeBranch(id: UUID)
+    /// The Close branch dialog for a to-do dropped on the Archive: it files the to-do once closed.
+    case archiveBranch(id: UUID)
     case settings
     /// Delete one branch from the Trash for good; with nil, empty the whole Trash.
     case deleteForever(id: UUID?)
@@ -46,7 +48,7 @@ enum Modal: Hashable, Identifiable {
         switch self {
         case .add(let parent): return parent
         case .capture: return inboxID
-        case .closeBranch(let id): return id
+        case .closeBranch(let id), .archiveBranch(let id): return id
         case .settings: return Self.settingsID
         case .deleteForever(let id): return id ?? Self.emptyTrashID
         case .showTicket: return Self.showTicketID
@@ -143,6 +145,7 @@ struct ModalHost: View {
             case .add(let parent): AddSheet(store: store, mode: .enrich(under: parent))
             case .capture: AddSheet(store: store, mode: .capture)
             case .closeBranch(let id): CloseBranchDialog(store: store, id: id)
+            case .archiveBranch(let id): CloseBranchDialog(store: store, id: id, archives: true)
             case .settings:
                 SettingsView(flags: .shared, devices: store.devices, onDone: { store.modal = nil }, present: { store.modal = $0 })
             case .deleteForever(let id): DeleteForeverDialog(store: store, id: id)
