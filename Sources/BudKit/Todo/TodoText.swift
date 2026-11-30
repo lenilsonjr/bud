@@ -81,14 +81,24 @@ public enum TodoText {
         firstURLRange(in: text).flatMap { URL(string: String(text[$0])) }
     }
 
+    /// The punctuation that ends a sentence, left out at the end of an address.
+    static let closing = ".,;:!?"
+
     /// Where the first web address sits in the text, without the punctuation that ends a
-    /// sentence after it.
+    /// sentence after it. A closing bracket ends it unless it closes one the address opened, so
+    /// an address with brackets in it reads whole.
     public static func firstURLRange(in text: String) -> Range<String.Index>? {
         var from = text.startIndex
         while let start = text.range(of: "http", options: .caseInsensitive, range: from..<text.endIndex) {
-            let run = text[start.lowerBound...].prefix { !$0.isWhitespace && !")]>\"'".contains($0) }
-            var end = run.endIndex
-            while end > run.startIndex, ".,;:!?".contains(text[text.index(before: end)]) { end = text.index(before: end) }
+            var end = start.lowerBound, depth = 0
+            while end < text.endIndex {
+                let c = text[end]
+                if c.isWhitespace || "]>\"'".contains(c) { break }
+                if c == "(" { depth += 1 }
+                if c == ")" { if depth == 0 { break }; depth -= 1 }
+                end = text.index(after: end)
+            }
+            while end > start.lowerBound, closing.contains(text[text.index(before: end)]) { end = text.index(before: end) }
             if let url = URL(string: String(text[start.lowerBound..<end])), let scheme = url.scheme?.lowercased(),
                scheme == "http" || scheme == "https", url.host?.isEmpty == false {
                 return start.lowerBound..<end

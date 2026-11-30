@@ -3,22 +3,19 @@ import Foundation
 import SwiftUI
 
 extension BudStore {
-    /// Writes what a choice in the When picker sets: the day, its time and its length.
+    /// Writes what a choice in the When picker sets: the day, its time and its length, at once.
     public func setWhen(_ id: UUID, choosing choice: TodoWhen) {
         let write = choice.write(now: now)
-        setWhen(id, write.when)
-        setLength(id, write.length)
+        setWhen(id, write.when, length: write.length)
     }
 
-    /// Takes a tag off the to-do's own list when it has it, else adds it. A `#tag` written in
-    /// the body stays where it is.
+    /// Takes a tag off the to-do, from its own list and as a `#tag` in its body, when it
+    /// carries it; else adds it to its own list.
     public func toggleTag(_ id: UUID, _ tag: String) {
         guard let bud = tree.bud(id) else { return }
-        if bud.tags.contains(where: { BudTags.key($0) == BudTags.key(tag) }) {
-            removeTag(id, tag)
-        } else if !bud.carries(tag) {
-            addTag(id, tag)
-        }
+        guard bud.carries(tag) else { return addTag(id, tag) }
+        if let body = BudTags.removing(body: bud.body, tag: tag) { setBody(id, body) }
+        if bud.tags.contains(where: { BudTags.key($0) == BudTags.key(tag) }) { removeTag(id, tag) }
     }
 
     /// Puts `url` in the to-do as its link, in place of the first web address in its body; nil
@@ -54,7 +51,11 @@ struct TodoCardPicker: View {
         case .tags:
             TodoTagsPicker(carried: store.tree.bud(bud.id)?.allTags ?? bud.allTags, counts: store.tree.tagCounts()) { store.toggleTag(bud.id, $0) }
         case .area:
-            TodoAreaPicker(areas: SidebarItem.areas(in: store.tree), current: area) { store.move(bud.id, under: $0); done() }
+            TodoAreaPicker(areas: SidebarItem.areas(in: store.tree), current: area) { chosen in
+                // Already there: a to-do inside a project of that area stays where it is.
+                if chosen != area { store.move(bud.id, under: chosen) }
+                done()
+            }
         case .link:
             TodoLinkPicker(link: TodoText.firstURL(in: bud.body)) { store.setLink(bud.id, $0); done() }
         case .repeats:
@@ -222,15 +223,17 @@ struct TodoWhenPicker: View {
         TodoPickerPanel(title: "When") {
             TodoPickerLine(icon: "sun.max", title: "Today", lit: isDay(0)) { choose(.today) }
             TodoPickerLine(icon: "sunrise", title: "Tomorrow", lit: isDay(1)) { choose(.tomorrow) }
-            TodoMonthGrid(picked: when, now: now, calendar: calendar) { date in
+            TodoMonthGrid(picked: timing ? day : when, now: now, calendar: calendar) { date in
                 day = date
                 if !timing { choose(.day(date)) }
             }
             TodoPickerLine(icon: "timer", title: "At a time", trailing: draft.text) { timing.toggle() }
             if timing {
                 VStack(spacing: 4) {
-                    stepper("Starts", draft.text.prefix(5).description) { draft.moveStart(by: $0) }
-                    stepper("Takes", draft.length == 0 ? "no length" : TodoText.length(draft.length)) { draft.moveLength(by: $0) }
+                    stepper("Starts", draft.text.prefix(5).description, labels: ("Earlier", "Later")) { draft.moveStart(by: $0) }
+                    stepper("Takes", draft.length == 0 ? "no length" : TodoText.length(draft.length), labels: ("Shorter", "Longer")) {
+                        draft.moveLength(by: $0)
+                    }
                     Button { choose(draft.choice(on: day, calendar: calendar)) } label: {
                         Text("Set \(TodoText.day(day, now: now, calendar: calendar)), \(draft.text)")
                             .textRole(.label)
@@ -248,13 +251,13 @@ struct TodoWhenPicker: View {
         }
     }
 
-    private func stepper(_ name: String, _ value: String, step: @escaping (Int) -> Void) -> some View {
+    private func stepper(_ name: String, _ value: String, labels: (String, String), step: @escaping (Int) -> Void) -> some View {
         HStack(spacing: 8) {
             Text(name).textRole(.label).foregroundStyle(Theme.text3)
             Spacer()
-            stepButton("minus", label: "Earlier") { step(-1) }
+            stepButton("minus", label: labels.0) { step(-1) }
             Text(value).textRole(.mono).foregroundStyle(Theme.text).frame(minWidth: 64)
-            stepButton("plus", label: "Later") { step(1) }
+            stepButton("plus", label: labels.1) { step(1) }
         }
     }
 
@@ -314,7 +317,11 @@ struct TodoTagsPicker: View {
                 .textFieldStyle(.plain)
                 .textRole(.body)
                 .focused($focused)
-                .onSubmit { if let first = lines.first { take(first) } }
+                .onSubmit {
+                    guard let tag = TodoTagLine.submitted(query, in: counts) else { return }
+                    toggle(tag)
+                    query = ""
+                }
                 #if os(iOS)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()

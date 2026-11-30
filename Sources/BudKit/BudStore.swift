@@ -859,6 +859,30 @@ public final class BudStore: ObservableObject {
         write { [self] _ in try await edit(id) { try await $0.setLength($1, minutes) } }
     }
 
+    /// The day, the time and the length at once, in one write, offering to put both back. A
+    /// length outside one minute to a week writes neither.
+    public func setWhen(_ id: UUID, _ when: Date?, length minutes: Int?) {
+        guard minutes.map(BudLength.isValid) ?? true, let old = tree.bud(id) else { return }
+        guard old.when != when || old.length != minutes else { return }
+        put(id, when: when, length: minutes)
+        toasts.show(Undoable(message: when == nil ? "Took the date off" : "Set when", systemImage: "calendar") { [weak self] in
+            Task { @MainActor in self?.put(id, when: old.when, length: old.length) }
+        })
+    }
+
+    private func put(_ id: UUID, when: Date?, length minutes: Int?) {
+        commit { tree in
+            tree.setWhen(id, when)
+            tree.setLength(id, minutes)
+        }
+        write { [self] _ in
+            try await edit(id) { vault, path in
+                try await vault.setWhen(path, when)
+                try await vault.setLength(path, minutes)
+            }
+        }
+    }
+
     // MARK: Tags
 
     /// Adds a tag to a bud's own list, unless the bud carries it already.
