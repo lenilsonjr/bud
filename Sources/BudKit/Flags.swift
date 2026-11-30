@@ -20,6 +20,7 @@ public final class Flags: ObservableObject {
 
     enum Key {
         static let appearance = "bud.appearance"
+        static let classic = "bud.classic"
     }
 
     private let defaults: UserDefaults
@@ -28,9 +29,16 @@ public final class Flags: ObservableObject {
         didSet { defaults.set(appearance.rawValue, forKey: Key.appearance) }
     }
 
+    /// The views from before the sidebar: the canvas, Board, the Files tree, the Inbox page and
+    /// the lenses, under the bar that switches between them. Off, the Mac opens on the sidebar.
+    @Published public var classic: Bool {
+        didSet { defaults.set(classic, forKey: Key.classic) }
+    }
+
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         appearance = defaults.string(forKey: Key.appearance).flatMap(Appearance.init(rawValue:)) ?? .system
+        classic = defaults.bool(forKey: Key.classic)
     }
 }
 #endif

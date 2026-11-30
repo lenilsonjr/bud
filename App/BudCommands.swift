@@ -10,8 +10,13 @@ import BudKit
 /// layout's changes on as its own.
 struct BudCommands: Commands {
     @ObservedObject var store: BudStore
+    @ObservedObject var flags: Flags
 
     var body: some Commands {
+        // The canvas, Board, the Files tree, the Inbox and the lenses, kept behind a switch.
+        CommandGroup(after: .sidebar) {
+            Toggle("Classic views", isOn: $flags.classic)
+        }
         CommandMenu("Commands") {
             ForEach(Command.menuScopes, id: \.self) { scope in
                 Section(scope.rawValue) {

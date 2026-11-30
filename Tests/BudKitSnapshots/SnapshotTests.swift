@@ -45,7 +45,7 @@ final class SnapshotTests: XCTestCase {
         store.center = newsletter.id
         for (name, shown) in [("lit", Optional(lit.id)), ("unlit", nil)] {
             for scheme in [ColorScheme.light, .dark] {
-                let view = BudRootView(store: store).frame(width: size.width, height: size.height).environment(\.stillLit, shown)
+                let view = BudRootView(store: store, flags: classicFlags()).frame(width: size.width, height: size.height).environment(\.stillLit, shown)
                 let data = try render(view, scheme: scheme)
                 let file = folder.appendingPathComponent("canvas-links-\(name)-\(scheme == .dark ? "dark" : "light").png")
                 try data.write(to: file)
@@ -183,7 +183,7 @@ final class SnapshotTests: XCTestCase {
         store.openAsFile(name.id)
         for (mode, editing) in [("reading", false), ("editing", true)] {
             for scheme in [ColorScheme.light, .dark] {
-                let view = BudRootView(store: store).frame(width: size.width, height: size.height).environment(\.stillEditing, editing)
+                let view = BudRootView(store: store, flags: classicFlags()).frame(width: size.width, height: size.height).environment(\.stillEditing, editing)
                 let data = try render(view, scheme: scheme)
                 let file = folder.appendingPathComponent("page-panels-\(mode)-\(scheme == .dark ? "dark" : "light").png")
                 try data.write(to: file)
@@ -214,7 +214,7 @@ final class SnapshotTests: XCTestCase {
         store.openAsFile(name.id)
         let drag = PanelDrag(panel: .linkedFrom, point: CGPoint(x: 44, y: 640), drop: PanelDrop(side: .left, gap: 1))
         for scheme in [ColorScheme.light, .dark] {
-            let view = BudRootView(store: store).frame(width: size.width, height: size.height).environment(\.stillPanelDrag, drag)
+            let view = BudRootView(store: store, flags: classicFlags()).frame(width: size.width, height: size.height).environment(\.stillPanelDrag, drag)
             let data = try render(view, scheme: scheme)
             let file = folder.appendingPathComponent("panel-moving-\(scheme == .dark ? "dark" : "light").png")
             try data.write(to: file)
@@ -736,11 +736,11 @@ final class SnapshotTests: XCTestCase {
         let newsletter = try XCTUnwrap(store.tree.children(of: rootID).first { $0.text == "Launch the newsletter" })
         store.center = newsletter.id
         store.surface = .board
-        let narrow = BudRootView(store: store).frame(width: phone.width, height: phone.height).environment(\.compact, true)
+        let narrow = BudRootView(store: store, flags: classicFlags()).frame(width: phone.width, height: phone.height).environment(\.compact, true)
         try render(narrow, scheme: .light).write(to: folder.appendingPathComponent("phone-board-light.png"))
-        let narrowWindow = BudRootView(store: store).frame(width: 860, height: 600)
+        let narrowWindow = BudRootView(store: store, flags: classicFlags()).frame(width: 860, height: 600)
         try render(narrowWindow, scheme: .light).write(to: folder.appendingPathComponent("mac-narrow-board-light.png"))
-        let smallestWindow = BudRootView(store: store).frame(width: 900, height: 600)
+        let smallestWindow = BudRootView(store: store, flags: classicFlags()).frame(width: 900, height: 600)
         try render(smallestWindow, scheme: .light).write(to: folder.appendingPathComponent("mac-smallest-board-light.png"))
     }
 
@@ -752,7 +752,7 @@ final class SnapshotTests: XCTestCase {
         let folder = try pictureFolder()
         let (store, _) = try await boardStore()
         for scheme in [ColorScheme.light, .dark] {
-            let view = BudRootView(store: store).frame(width: 1440, height: 900)
+            let view = BudRootView(store: store, flags: classicFlags()).frame(width: 1440, height: 900)
             let data = try render(view, scheme: scheme)
             let file = folder.appendingPathComponent("board-\(scheme == .dark ? "dark" : "light").png")
             try data.write(to: file)
@@ -765,7 +765,7 @@ final class SnapshotTests: XCTestCase {
     func testRendersTheBoardWithACardOverDone() async throws {
         let folder = try pictureFolder()
         let (store, proof) = try await boardStore()
-        let view = BudRootView(store: store)
+        let view = BudRootView(store: store, flags: classicFlags())
             .environment(\.stillBoardDrag, BoardDrag(card: proof, over: .done))
             .frame(width: 1440, height: 900)
         let data = try render(view, scheme: .light)
@@ -846,7 +846,7 @@ final class SnapshotTests: XCTestCase {
             .overlay(RoundedRectangle(cornerRadius: Radius.md, style: .continuous).strokeBorder(Theme.line))
             .shadow(color: Theme.shadowStrong.opacity(0.4), radius: 16, y: 10)
         for scheme in [ColorScheme.light, .dark] {
-            let view = BudRootView(store: store)
+            let view = BudRootView(store: store, flags: classicFlags())
                 .frame(width: 1440, height: 900)
                 .overlay(alignment: .topLeading) { picker.offset(x: 24 + 4 * 244 - 110, y: 132) }
             let data = try render(view, scheme: scheme)
@@ -883,11 +883,11 @@ final class SnapshotTests: XCTestCase {
         try phonePictures("phone-files", store: store, in: folder)
         store.surface = .canvas
         store.center = rootID
-        let canvas = BudRootView(store: store).frame(width: phone.width, height: phone.height).environment(\.compact, true)
+        let canvas = BudRootView(store: store, flags: classicFlags()).frame(width: phone.width, height: phone.height).environment(\.compact, true)
         try render(canvas, scheme: .light).write(to: folder.appendingPathComponent("phone-canvas-light.png"))
         // A lens on the phone: its chips take a row under the bar.
         store.canvasFacets = [.openTodos, .pinned]
-        let lensed = BudRootView(store: store).frame(width: phone.width, height: phone.height).environment(\.compact, true)
+        let lensed = BudRootView(store: store, flags: classicFlags()).frame(width: phone.width, height: phone.height).environment(\.compact, true)
         try render(lensed, scheme: .light).write(to: folder.appendingPathComponent("phone-canvas-lens-light.png"))
         store.canvasFacets = []
         let palette = CommandPalette(store: store, onClose: {})
@@ -910,14 +910,14 @@ final class SnapshotTests: XCTestCase {
         store.openAsFile(name.id)
         try phonePictures("phone-page", store: store, in: folder)
         store.panels.toggle(.inside, compact: true)
-        let opened = BudRootView(store: store).frame(width: phone.width, height: phone.height).environment(\.compact, true)
+        let opened = BudRootView(store: store, flags: classicFlags()).frame(width: phone.width, height: phone.height).environment(\.compact, true)
         try render(opened, scheme: .light).write(to: folder.appendingPathComponent("phone-page-inside-light.png"))
     }
 
     /// The whole phone as the store stands, in light and dark, named `name-light.png` and so on.
     private func phonePictures(_ name: String, store: BudStore, in folder: URL) throws {
         for scheme in [ColorScheme.light, .dark] {
-            let view = BudRootView(store: store).frame(width: phone.width, height: phone.height).environment(\.compact, true)
+            let view = BudRootView(store: store, flags: classicFlags()).frame(width: phone.width, height: phone.height).environment(\.compact, true)
             let data = try render(view, scheme: scheme)
             let file = folder.appendingPathComponent("\(name)-\(scheme == .dark ? "dark" : "light").png")
             try data.write(to: file)
@@ -963,7 +963,7 @@ final class SnapshotTests: XCTestCase {
         XCTAssertFalse(store.monthGrid.bars.isEmpty, "The seed spans weeks")
         let frame = CGSize(width: 1440, height: 900)
         for scheme in [ColorScheme.light, .dark] {
-            let view = BudRootView(store: store).frame(width: frame.width, height: frame.height)
+            let view = BudRootView(store: store, flags: classicFlags()).frame(width: frame.width, height: frame.height)
             let data = try render(view, scheme: scheme)
             let file = folder.appendingPathComponent("calendar-month-\(scheme == .dark ? "dark" : "light").png")
             try data.write(to: file)
@@ -978,15 +978,15 @@ final class SnapshotTests: XCTestCase {
         // The planting toast from above is let go, so a toast after the picture could only be a move's.
         store.toasts.dismiss()
         let lifted = CalendarDrag(entry: issue.id, key: .due, point: CGPoint(x: 790, y: 560), over: store.now.addingTimeInterval(24 * day))
-        let dragging = BudRootView(store: store).frame(width: frame.width, height: frame.height).environment(\.stillCalendarDrag, lifted)
+        let dragging = BudRootView(store: store, flags: classicFlags()).frame(width: frame.width, height: frame.height).environment(\.stillCalendarDrag, lifted)
         try render(dragging, scheme: .light).write(to: folder.appendingPathComponent("calendar-month-dragging-light.png"))
         XCTAssertEqual(store.tree.bud(issue.id)?.due, due, "A picture of a drag moves nothing")
         XCTAssertNil(store.toasts.current, "And says nothing")
         if let roadmap = store.calendarThreads.first(where: { $0.title == "Q4 roadmap" }) { store.toggleThread(roadmap.id) }
-        let hidden = BudRootView(store: store).frame(width: frame.width, height: frame.height)
+        let hidden = BudRootView(store: store, flags: classicFlags()).frame(width: frame.width, height: frame.height)
         try render(hidden, scheme: .light).write(to: folder.appendingPathComponent("calendar-month-thread-off-light.png"))
         store.calendarState = CalendarState(range: .quarter)
-        let quarter = BudRootView(store: store).frame(width: frame.width, height: frame.height)
+        let quarter = BudRootView(store: store, flags: classicFlags()).frame(width: frame.width, height: frame.height)
         try render(quarter, scheme: .light).write(to: folder.appendingPathComponent("calendar-quarter-coming-light.png"))
     }
 
@@ -1051,8 +1051,8 @@ final class SnapshotTests: XCTestCase {
         XCTAssertEqual(day.blocks.prefix(2).map(\.lanes), [2, 2], "The walk and the review overlap, so they share the column")
         XCTAssertEqual(day.now?.minutes, 10 * 60)
         let dayFile = folder.appendingPathComponent("calendar-day-light.png")
-        try render(BudRootView(store: store).frame(width: frame.width, height: frame.height), scheme: .light).write(to: dayFile)
-        try render(BudRootView(store: store).frame(width: frame.width, height: frame.height), scheme: .dark).write(to: folder.appendingPathComponent("calendar-day-dark.png"))
+        try render(BudRootView(store: store, flags: classicFlags()).frame(width: frame.width, height: frame.height), scheme: .light).write(to: dayFile)
+        try render(BudRootView(store: store, flags: classicFlags()).frame(width: frame.width, height: frame.height), scheme: .dark).write(to: folder.appendingPathComponent("calendar-day-dark.png"))
 
         store.calendarState = CalendarState(range: .week)
         let week = store.weekPlan
@@ -1060,10 +1060,10 @@ final class SnapshotTests: XCTestCase {
         XCTAssertEqual(week.blocks.count, 8)
         XCTAssertEqual(week.now?.column, 1)
         let weekFile = folder.appendingPathComponent("calendar-week-light.png")
-        let data = try render(BudRootView(store: store).frame(width: frame.width, height: frame.height), scheme: .light)
+        let data = try render(BudRootView(store: store, flags: classicFlags()).frame(width: frame.width, height: frame.height), scheme: .light)
         try data.write(to: weekFile)
         XCTAssertGreaterThan(data.count, 10_000, "\(weekFile.lastPathComponent) looks empty")
-        try render(BudRootView(store: store).frame(width: frame.width, height: frame.height), scheme: .dark).write(to: folder.appendingPathComponent("calendar-week-dark.png"))
+        try render(BudRootView(store: store, flags: classicFlags()).frame(width: frame.width, height: frame.height), scheme: .dark).write(to: folder.appendingPathComponent("calendar-week-dark.png"))
     }
 
     /// The Calendar view on its year and on a custom range, 1440 by 900 as the board's frames:
@@ -1083,7 +1083,7 @@ final class SnapshotTests: XCTestCase {
         XCTAssertTrue(store.yearGrid.months[10].days.contains { $0.shade != nil }, "November is shaded by the spans")
         let frame = CGSize(width: 1440, height: 900)
         for scheme in [ColorScheme.light, .dark] {
-            let view = BudRootView(store: store).frame(width: frame.width, height: frame.height)
+            let view = BudRootView(store: store, flags: classicFlags()).frame(width: frame.width, height: frame.height)
             let data = try render(view, scheme: scheme)
             let file = folder.appendingPathComponent("calendar-year-\(scheme == .dark ? "dark" : "light").png")
             try data.write(to: file)
@@ -1099,7 +1099,7 @@ final class SnapshotTests: XCTestCase {
             .overlay(panel.stroke(Theme.lineStrong, lineWidth: 1))
         for scheme in [ColorScheme.light, .dark] {
             let open = ZStack(alignment: .topTrailing) {
-                BudRootView(store: store).frame(width: frame.width, height: frame.height)
+                BudRootView(store: store, flags: classicFlags()).frame(width: frame.width, height: frame.height)
                 picker.padding(.top, 104).padding(.trailing, 288)
             }
             .frame(width: frame.width, height: frame.height)
@@ -1131,7 +1131,7 @@ final class SnapshotTests: XCTestCase {
         for range in [CalendarRange.month, .quarter, .year] {
             store.calendarState.range = range
             XCTAssertNotNil(store.timeline)
-            let view = BudRootView(store: store).frame(width: frame.width, height: frame.height)
+            let view = BudRootView(store: store, flags: classicFlags()).frame(width: frame.width, height: frame.height)
             let data = try render(view, scheme: .light)
             let file = folder.appendingPathComponent("calendar-timeline-\(range.rawValue.lowercased())-light.png")
             try data.write(to: file)
@@ -1140,14 +1140,31 @@ final class SnapshotTests: XCTestCase {
         store.calendarState.range = .month
         store.toggleCollapsed(newsletter.id)
         XCTAssertTrue(try XCTUnwrap(store.timeline?.threads.first?.isCollapsed))
-        let folded = BudRootView(store: store).frame(width: frame.width, height: frame.height)
+        let folded = BudRootView(store: store, flags: classicFlags()).frame(width: frame.width, height: frame.height)
         try render(folded, scheme: .light).write(to: folder.appendingPathComponent("calendar-timeline-month-folded-light.png"))
-        try render(BudRootView(store: store).frame(width: frame.width, height: frame.height), scheme: .dark)
+        try render(BudRootView(store: store, flags: classicFlags()).frame(width: frame.width, height: frame.height), scheme: .dark)
             .write(to: folder.appendingPathComponent("calendar-timeline-month-folded-dark.png"))
     }
 
+    /// The Mac's window as it opens: the sidebar with Today, then with an area open.
+    func testRendersTheSidebar() throws {
+        let folder = try pictureFolder()
+        let store = stillStore()
+        let newsletter = try XCTUnwrap(store.tree.children(of: rootID).first { $0.text == "Launch the newsletter" })
+        for (name, item) in [("today", SidebarItem.today), ("area", .area(newsletter.id))] {
+            store.show(item)
+            for scheme in [ColorScheme.light, .dark] {
+                let view = BudRootView(store: store, flags: sidebarFlags()).frame(width: size.width, height: size.height)
+                let data = try render(view, scheme: scheme)
+                let file = folder.appendingPathComponent("sidebar-\(name)-\(scheme == .dark ? "dark" : "light").png")
+                try data.write(to: file)
+                XCTAssertGreaterThan(data.count, 10_000, "\(file.lastPathComponent) looks empty")
+            }
+        }
+    }
+
     private func render(store: BudStore, scheme: ColorScheme) throws -> Data {
-        try render(BudRootView(store: store).frame(width: size.width, height: size.height), scheme: scheme)
+        try render(BudRootView(store: store, flags: classicFlags()).frame(width: size.width, height: size.height), scheme: scheme)
     }
 
     /// One frame at two pixels per point, as PNG data.

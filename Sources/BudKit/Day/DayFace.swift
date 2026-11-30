@@ -1,0 +1,190 @@
+#if canImport(SwiftUI) && !os(tvOS)
+import SwiftUI
+
+/// The Mac's window: the sidebar on the left, the page its open row shows beside it. The canvas,
+/// Board, the Files tree and the lenses wait behind `Flags.classic`.
+struct DayFace: View {
+    @ObservedObject var store: BudStore
+
+    var body: some View {
+        HStack(spacing: 0) {
+            DaySidebar(store: store)
+                .frame(width: DaySidebar.width)
+            page
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Theme.canvas)
+        }
+        // A bud picked anywhere else, Go anywhere or a link, opens in its area.
+        .onChange(of: store.center) { _, now in
+            guard let area = SidebarItem.area(containing: now, in: store.tree) else { return }
+            store.opened = .area(area)
+        }
+        // The calendar's command opens the calendar here too.
+        .onChange(of: store.surface) { _, now in
+            if now == .calendar { store.opened = .calendar }
+        }
+    }
+
+    @ViewBuilder private var page: some View {
+        switch store.opened {
+        case .today:
+            DayPage(store: store)
+        case .calendar:
+            CalendarView(store: store)
+        case .projects:
+            ProjectsPage(store: store)
+        case .area:
+            // The center's page, which is the area or a bud inside it.
+            if store.center != rootID, store.tree.bud(store.center) != nil {
+                DocumentView(id: store.center, store: store)
+                    .id(store.center)
+            } else {
+                DayPage(store: store)
+            }
+        case .archive:
+            ArchivePage(store: store)
+        }
+    }
+}
+
+/// The sidebar: the mark and Go anywhere, Today, Calendar and Projects, the areas and New area,
+/// and the Archive at the foot. Only the areas, with no count and nothing below them.
+struct DaySidebar: View {
+    @ObservedObject var store: BudStore
+    @Environment(\.goAnywhere) private var goAnywhere
+
+    static let width: CGFloat = 240
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            header
+            MaybeScroll {
+                VStack(alignment: .leading, spacing: 2) {
+                    row("Today", glyph: "sun.max", item: .today)
+                    row("Calendar", glyph: "calendar", item: .calendar)
+                    row("Projects", glyph: "target", item: .projects)
+                    Spacer().frame(height: 16)
+                    ForEach(SidebarItem.areas(in: store.tree), id: \.id) { area in
+                        areaRow(area)
+                    }
+                    newArea
+                }
+                .padding(.horizontal, 10)
+            }
+            row("Archive", glyph: "archivebox", item: .archive, quiet: true)
+                .padding(.horizontal, 10)
+                .padding(.bottom, 14)
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(Theme.hub.ignoresSafeArea())
+    }
+
+    /// The mark and the search, clear of the window's controls, and the window's grip.
+    private var header: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 2) {
+            Text("bud")
+                .textRole(.heading)
+                .foregroundStyle(Theme.hubInk)
+            Circle()
+                .fill(Theme.hubAccent)
+                .frame(width: 5, height: 5)
+            Spacer()
+            Button(action: goAnywhere) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(Theme.hubMeta)
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Go anywhere")
+            .accessibilityLabel("Go anywhere")
+        }
+        .padding(.leading, 18)
+        .padding(.trailing, 12)
+        .padding(.top, topInset)
+        .padding(.bottom, 14)
+        #if os(macOS)
+        .background(WindowDragArea())
+        #endif
+    }
+
+    /// Room for the window's controls above the mark, on the Mac.
+    private var topInset: CGFloat {
+        #if os(macOS)
+        return 40
+        #else
+        return 16
+        #endif
+    }
+
+    private func areaRow(_ area: AreaRow) -> some View {
+        let selected = store.opened == .area(area.id)
+        return Button { store.show(.area(area.id)) } label: {
+            HStack(spacing: 10) {
+                Group {
+                    if let emoji = area.emoji {
+                        Text(emoji)
+                    } else {
+                        Image(systemName: "folder")
+                            .foregroundStyle(Theme.hubMeta)
+                    }
+                }
+                .frame(width: 18)
+                Text(area.name)
+                    .textRole(.body)
+                    .foregroundStyle(Theme.hubInk)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .rowFrame(selected: selected)
+        }
+        .buttonStyle(.plain)
+        .budMenu(area.id, store: store)
+        .budDrop { store.move($0, under: area.id) }
+    }
+
+    /// Adds an area under the root and opens its page, to name it there.
+    private var newArea: some View {
+        Button {
+            if let area = store.add("New area", todo: false, under: rootID) { store.show(.area(area.id)) }
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "plus").frame(width: 18)
+                Text("New area").textRole(.body)
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(Theme.hubMeta)
+            .rowFrame(selected: false)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func row(_ name: String, glyph: String, item: SidebarItem, quiet: Bool = false) -> some View {
+        let selected = store.opened == item
+        return Button { store.show(item) } label: {
+            HStack(spacing: 10) {
+                Image(systemName: glyph)
+                    .frame(width: 18)
+                    .foregroundStyle(quiet ? Theme.hubMeta : Theme.hubInk)
+                Text(name)
+                    .textRole(.body)
+                    .foregroundStyle(quiet ? Theme.hubMeta : Theme.hubInk)
+                Spacer(minLength: 0)
+            }
+            .rowFrame(selected: selected)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+private extension View {
+    /// A sidebar row's padding and, when open, its lit ground.
+    func rowFrame(selected: Bool) -> some View {
+        padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .background(selected ? Theme.hubInk.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
+            .contentShape(Rectangle())
+    }
+}
+#endif
