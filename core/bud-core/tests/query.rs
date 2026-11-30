@@ -442,9 +442,16 @@ fn each_query_runs_under_20_ms_on_5000_buds() {
                     String::new()
                 };
                 if c == 0 && b % 2 == 0 {
+                    // Each project also links to-dos in the next topic: one by path, one by a
+                    // title many buds share.
+                    let linked = a * 500 + (b + 1) * 50 + 5;
+                    let w = words[linked % words.len()];
                     std::fs::write(
                         dir.path().join(format!("Thread {a}/Topic {b}.md")),
-                        "---\nstate: open\n---\n",
+                        format!(
+                            "---\nstate: open\n---\n- [[Thread {a}/Topic {}/Item 5 {w}]]\n- [[Item 0 brand]]\n",
+                            b + 1
+                        ),
                     )
                     .unwrap();
                 }
@@ -697,6 +704,108 @@ fn projects_carry_their_area_progress_and_next_to_do() {
     assert_eq!(projects[0].row.trail, vec!["Launch".to_string()]);
     let tomorrow = vault.projects(&utc("2026-11-28")).unwrap();
     assert_eq!(tomorrow[0].row.bud.path, "Launch/Welcome issue.md");
+}
+
+#[test]
+fn projects_count_linked_to_dos_once_and_list_repeating_ones_last() {
+    let (mut vault, _d, _i) = vault_with(&[
+        ("Letters.md", "---\ncreated: 2026-10-01T09:00:00Z\n---\n"),
+        (
+            "Letters/Send the issue.md",
+            "---\nstate: open\ncreated: 2026-10-02T09:00:00Z\n---\nThe plan.\n\n- [[Proofread]]\n  * [[Book the printer]]\nSee [[Pick the cover]] too.\n- [[Twice]]\n- [[Check links]]\n",
+        ),
+        (
+            "Letters/Send the issue/Check links.md",
+            "---\nstate: done\ncreated: 2026-10-03T09:00:00Z\n---\n",
+        ),
+        (
+            "Letters/Proofread.md",
+            "---\nstate: open\ndue: 2026-12-01\ncreated: 2026-10-04T09:00:00Z\n---\n",
+        ),
+        (
+            "Letters/Book the printer.md",
+            "---\nstate: done\ncreated: 2026-10-05T09:00:00Z\n---\n",
+        ),
+        (
+            "Letters/Pick the cover.md",
+            "---\nstate: open\ncreated: 2026-10-06T09:00:00Z\n---\n",
+        ),
+        ("Letters/Twice.md", "---\nstate: open\ncreated: 2026-10-07T09:00:00Z\n---\n"),
+        ("Garden/Twice.md", "---\nstate: open\ncreated: 2026-10-08T09:00:00Z\n---\n"),
+        (
+            "Letters/Monthly close.md",
+            "---\nstate: open\nfrom: tpl/Monthly close/2026-11-15T09:00Z\ncreated: 2026-10-09T09:00:00Z\n---\n- [[Proofread]]\n",
+        ),
+        (
+            "Letters/Reader survey.md",
+            "---\nstate: open\ndue: 2026-12-20\ncreated: 2026-10-10T09:00:00Z\n---\n- [[Pick the cover]]\n",
+        ),
+        (
+            "Letters/Only a note.md",
+            "---\nstate: open\ncreated: 2026-10-11T09:00:00Z\n---\n- [[Letters]]\n",
+        ),
+    ]);
+    let projects = vault.projects(&utc("2026-11-30")).unwrap();
+    let found: Vec<(&str, usize, usize, Option<&str>)> = projects
+        .iter()
+        .map(|p| {
+            (
+                p.row.bud.path.as_str(),
+                p.done,
+                p.total,
+                p.next.as_ref().map(|n| n.bud.path.as_str()),
+            )
+        })
+        .collect();
+    assert_eq!(
+        found,
+        vec![
+            (
+                "Letters/Reader survey.md",
+                0,
+                1,
+                Some("Letters/Pick the cover.md")
+            ),
+            (
+                "Letters/Send the issue.md",
+                2,
+                3,
+                Some("Letters/Proofread.md")
+            ),
+            (
+                "Letters/Monthly close.md",
+                0,
+                1,
+                Some("Letters/Proofread.md")
+            ),
+        ],
+        "a link on a list line counts, nested or not, and a child linked too counts once; a link \
+         in prose, to a title two buds share, or to a note does not; one linked to-do is next in \
+         two projects; a repeating one comes last"
+    );
+    assert_eq!(projects[1].area.as_deref(), Some("Letters.md"));
+    let progress = vault.progress("Letters/Send the issue.md").unwrap();
+    assert_eq!(
+        (progress.done, progress.total),
+        (2, 3),
+        "as the to-do's own progress"
+    );
+
+    vault
+        .create(
+            Some("Letters/Pick the cover.md"),
+            "Try two colours",
+            Kind::Todo,
+            None,
+        )
+        .unwrap();
+    let paths: Vec<String> = vault
+        .projects(&utc("2026-11-30"))
+        .unwrap()
+        .into_iter()
+        .map(|p| p.row.bud.path)
+        .collect();
+    assert!(paths.contains(&"Letters/Pick the cover.md".to_string()));
 }
 
 #[test]

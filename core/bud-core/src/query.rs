@@ -93,11 +93,58 @@ const OPEN_TODO: &str = concat!(
     hidden_places!(warehouse)
 );
 
-/// The to-dos inside an open to-do: the rows a project counts and picks its next one from.
-const TODO_INSIDE: &str = concat!(
+/// Each open to-do and a to-do inside it, as `inside(parent, path)`, each pair once: its to-do
+/// children, and the to-dos it links to from a list line of its body. A link resolves the way
+/// `links::resolve` resolves it: the title as written, then in any case, then the path, and only
+/// when one bud alone holds the best of those. A list line is one whose text before the link,
+/// spaces and tabs dropped, starts with `- `, `* ` or `+ `. The CTEs, to follow a `WITH`.
+const INSIDE: &str = concat!(
+    "listed(source, position, target, holder) AS MATERIALIZED (
+         SELECT source, position, target, holder FROM (
+             SELECT l.source, l.position, l.target, h.path AS holder,
+                    CAST(substr(CAST(h.body AS BLOB), 1, l.position) AS TEXT) AS head
+             FROM links l JOIN buds h ON h.rowid = l.source
+             WHERE l.kind = 'link' AND h.state = 'open'
+         )
+         WHERE substr(ltrim(substr(head, length(rtrim(head, replace(head, char(10), ''))) + 1),
+                            ' ' || char(9)), 1, 2) IN ('- ', '* ', '+ ')
+     ),
+     named(source, position, holder, path, title, target) AS (
+         SELECT l.source, l.position, l.holder, t.path, t.title, l.target
+         FROM listed l JOIN buds t ON t.title = l.target COLLATE NOCASE
+         UNION
+         SELECT l.source, l.position, l.holder, t.path, t.title, l.target
+         FROM listed l JOIN buds t ON t.path = l.target
+         UNION
+         SELECT l.source, l.position, l.holder, t.path, t.title, l.target
+         FROM listed l JOIN buds t ON t.path = l.target || '.md'
+     ),
+     found(source, position, holder, path, rank) AS MATERIALIZED (
+         SELECT n.source, n.position, n.holder, n.path,
+                CASE WHEN n.title = n.target THEN 0
+                     WHEN lower(n.title) = lower(n.target) THEN 1 ELSE 2 END
+         FROM named n JOIN buds t ON t.path = n.path
+         WHERE t.place NOT IN ",
+    hidden_places!(),
+    "
+     ),
+     best(source, position, rank) AS (
+         SELECT source, position, min(rank) FROM found GROUP BY source, position
+     ),
+     linked(parent, path) AS (
+         SELECT f.holder, f.path FROM found f
+         JOIN best b ON b.source = f.source AND b.position = f.position AND b.rank = f.rank
+         GROUP BY f.source, f.position HAVING count(*) = 1
+     ),
+     inside(parent, path) AS MATERIALIZED (
+         SELECT parent, path FROM buds WHERE ",
     "state IS NOT NULL AND place NOT IN ",
     hidden_places!(warehouse),
-    " AND parent IN (SELECT path FROM buds WHERE state = 'open')"
+    " AND parent IN (SELECT path FROM buds WHERE state = 'open')
+         UNION
+         SELECT l.parent, l.path FROM linked l JOIN buds t ON t.path = l.path
+         WHERE t.state IS NOT NULL AND t.path != l.parent
+     )"
 );
 
 /// Each bud under a root area of Everything, the area itself included, with that area. A
@@ -405,51 +452,73 @@ impl Vault {
         Ok(out)
     }
 
-    /// Every open to-do that has to-dos as children, with its area, its progress and its next
-    /// to-do among them. Those whose `when` falls on the day come first, then by urgency.
+    /// Every open to-do that has to-dos inside, children or linked, with its area, its progress
+    /// and its next to-do among them. Those whose `when` falls on the day come first and those a
+    /// trigger stamped (`from: tpl/...`) last, then by urgency. The link index is read in one
+    /// pass for every project.
     pub fn projects(&self, day: &Day) -> Result<Vec<Project>> {
         let conn = lock(&self.conn);
+        // The pairs are worked out once and kept for the questions below, on this connection
+        // alone.
+        conn.execute_batch(
+            "CREATE TEMP TABLE IF NOT EXISTS projects_inside(parent TEXT NOT NULL, path TEXT NOT NULL);
+             DELETE FROM temp.projects_inside;",
+        )?;
+        conn.prepare_cached(&format!(
+            "WITH {INSIDE} INSERT INTO temp.projects_inside SELECT parent, path FROM inside"
+        ))?
+        .execute([])?;
         let projects = rows(
             &conn,
             &format!(
-                "{SELECT} WHERE {OPEN_TODO} AND path IN (SELECT parent FROM buds WHERE {TODO_INSIDE})
-                 ORDER BY coalesce({on}, 0) DESC, {order}",
+                "{SELECT} WHERE {OPEN_TODO} AND path IN (SELECT parent FROM temp.projects_inside)
+                 ORDER BY coalesce({on}, 0) DESC, coalesce(planted_from GLOB 'tpl/*', 0), {order}",
                 on = on("when_date"),
                 order = by_urgency(),
             ),
             day.params(),
         )?;
         let progress: HashMap<String, (i64, i64)> = {
-            let mut stmt = conn.prepare_cached(&format!(
-                "SELECT parent, coalesce(sum(state = 'done'), 0), count(*) FROM buds
-                 WHERE {TODO_INSIDE} GROUP BY parent"
-            ))?;
+            let mut stmt = conn.prepare_cached(
+                "SELECT i.parent, coalesce(sum(b.state = 'done'), 0), count(*)
+                 FROM temp.projects_inside i JOIN buds b ON b.path = i.path GROUP BY i.parent",
+            )?;
             let found = stmt.query_map([], |row| Ok((row.get(0)?, (row.get(1)?, row.get(2)?))))?;
             found.collect::<std::result::Result<_, _>>()?
         };
         let areas: HashMap<String, String> = {
             let mut stmt = conn.prepare_cached(&format!(
                 "{AREAS} SELECT bud, area FROM areas
-                 WHERE bud IN (SELECT parent FROM buds WHERE {TODO_INSIDE})"
+                 WHERE bud IN (SELECT parent FROM temp.projects_inside)"
             ))?;
             let found = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
             found.collect::<std::result::Result<_, _>>()?
         };
-        let mut next: HashMap<String, Row> = rows(
+        // A linked to-do can be next in more than one project, so the pairs come apart from the
+        // rows.
+        let ranked = format!(
+            "WITH ranked(holder, path, n) AS MATERIALIZED (
+                 SELECT holder, path, row_number() OVER (PARTITION BY holder ORDER BY {order})
+                 FROM (SELECT i.parent AS holder, b.path, b.title, b.due, b.when_date, b.created
+                       FROM temp.projects_inside i JOIN buds b ON b.path = i.path WHERE b.state = 'open')
+             )",
+            order = by_urgency(),
+        );
+        let found: HashMap<String, Row> = rows(
             &conn,
-            &format!(
-                "WITH ranked(path, n) AS (
-                     SELECT path, row_number() OVER (PARTITION BY parent ORDER BY {order})
-                     FROM buds WHERE {TODO_INSIDE} AND state = 'open'
-                 )
-                 {SELECT} WHERE path IN (SELECT path FROM ranked WHERE n = 1)",
-                order = by_urgency(),
-            ),
+            &format!("{ranked} {SELECT} WHERE path IN (SELECT path FROM ranked WHERE n = 1)"),
             [],
         )?
         .into_iter()
-        .filter_map(|row| Some((row.bud.parent.clone()?, row)))
+        .map(|row| (row.bud.path.clone(), row))
         .collect();
+        let next: HashMap<String, String> = {
+            let mut stmt = conn.prepare_cached(&format!(
+                "{ranked} SELECT holder, path FROM ranked WHERE n = 1"
+            ))?;
+            let pairs = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+            pairs.collect::<std::result::Result<_, _>>()?
+        };
         Ok(projects
             .into_iter()
             .map(|row| {
@@ -459,7 +528,7 @@ impl Vault {
                     area: areas.get(path).cloned(),
                     done: done as usize,
                     total: total as usize,
-                    next: next.remove(path),
+                    next: next.get(path).and_then(|p| found.get(p)).cloned(),
                     row,
                 }
             })

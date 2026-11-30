@@ -25,6 +25,8 @@ CREATE TABLE IF NOT EXISTS buds (
 CREATE INDEX IF NOT EXISTS buds_parent ON buds(parent);
 CREATE INDEX IF NOT EXISTS buds_planted_from ON buds(planted_from);
 CREATE INDEX IF NOT EXISTS buds_place ON buds(place);
+-- Links resolve by title in any case (links module, Projects).
+CREATE INDEX IF NOT EXISTS buds_title ON buds(title COLLATE NOCASE);
 
 -- Full-text search over title and body. The text stays in `buds`; the triggers keep this index in
 -- step with every insert, update and delete there, whoever makes it (a scan, a write, the watcher).
