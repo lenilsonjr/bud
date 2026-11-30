@@ -2,7 +2,8 @@
 import SwiftUI
 
 /// Today: the date and the weekday, Left from when anything is, the to-dos whose `when` is
-/// today with a line to add one, the journal below, and the day's calendar on the right.
+/// today with a line to add one, the journal below, Pull from when shown, and the day's calendar
+/// on the right.
 struct DayPage: View {
     @ObservedObject var store: BudStore
     @StateObject private var focus = TodoFocus()
@@ -30,6 +31,12 @@ struct DayPage: View {
                 .frame(maxWidth: .infinity, alignment: .topLeading)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            if store.pullFromShown {
+                PullFromColumn(store: store)
+                    .frame(width: PullFromColumn.width)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .overlay(alignment: .leading) { Theme.line.frame(width: 1) }
+            }
             calendarColumn
                 .frame(width: Self.calendarWidth)
                 .frame(maxHeight: .infinity, alignment: .top)

@@ -6,7 +6,8 @@ import AppKit
 import SwiftUI
 
 /// Pictures of today's page: a blank morning with Left from, and the page in use with its list,
-/// a to-do whose time has passed (drawn plain, never late), the journal and the day's calendar.
+/// a to-do whose time has passed (drawn plain, never late), the journal and the day's calendar,
+/// then the same page with Pull from open.
 /// Runs only when `BUD_SNAPSHOT_DIR` is set.
 @MainActor
 final class DayPageSnapshotTests: XCTestCase {
@@ -45,6 +46,13 @@ final class DayPageSnapshotTests: XCTestCase {
         XCTAssertEqual(store.todayPage.list.count, 5)
         XCTAssertTrue(store.todayPage.leftFrom.isEmpty)
         try render(store, folder: folder, name: "in-use")
+
+        let area = try XCTUnwrap(store.tree.children(of: rootID).first)
+        store.setBody(area.id, "Drafts live at https://example.com/drafts")
+        store.setDue(todos[5].id, calendar.date(byAdding: .day, value: 2, to: today))
+        store.pullFromShown = true
+        XCTAssertFalse(store.pullFrom.groups.isEmpty)
+        try render(store, folder: folder, name: "pull-from")
     }
 
     private func render(_ store: BudStore, folder: URL, name: String) throws {
