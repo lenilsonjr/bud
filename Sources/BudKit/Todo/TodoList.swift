@@ -110,8 +110,11 @@ public struct TodoCardPart: Hashable, Sendable, Identifiable {
 
     public var id: Kind { kind }
 
-    /// When, Deadline, tags, area, link and repeat, in that order, from the row's own parts.
-    public static func parts(for bud: Bud, row: TodoRowParts, now: Date, calendar: Calendar = .current) -> [TodoCardPart] {
+    /// When, Deadline, tags, area, link and repeat, in that order, from the row's own parts and
+    /// the to-do's repeat, if it has one.
+    public static func parts(
+        for bud: Bud, row: TodoRowParts, now: Date, calendar: Calendar = .current, repeats: Trigger.Rule? = nil
+    ) -> [TodoCardPart] {
         Kind.allCases.map { kind in
             switch kind {
             case .when: return TodoCardPart(kind: kind, value: TodoText.when(bud.when, length: bud.length, now: now, calendar: calendar))
@@ -119,7 +122,7 @@ public struct TodoCardPart: Hashable, Sendable, Identifiable {
             case .tags: return TodoCardPart(kind: kind, value: row.tags.isEmpty ? nil : row.tags.joined(separator: " "))
             case .area: return TodoCardPart(kind: kind, value: row.area.map { [$0.emoji, $0.name].compactMap { $0 }.joined(separator: " ") })
             case .link: return TodoCardPart(kind: kind, value: row.host)
-            case .repeats: return TodoCardPart(kind: kind, value: nil)
+            case .repeats: return TodoCardPart(kind: kind, value: repeats.map(TodoRepeat.text))
             }
         }
     }
