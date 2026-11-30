@@ -23,6 +23,14 @@ public final class CaptureRelay {
 
         /// The body a capture carries: where it came from, when that is known.
         public var body: String { from.map { "from \($0)" } ?? "" }
+
+        /// What today's page makes of the line: a to-do when the panel asked for one or the text
+        /// starts with "[] ", which is left out of its title; a journal line otherwise.
+        public var today: (text: String, todo: Bool) {
+            let line = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard line.hasPrefix("[] ") else { return (line, todo) }
+            return (line.dropFirst(3).trimmingCharacters(in: .whitespacesAndNewlines), true)
+        }
     }
 
     private var queue: [Line] = []

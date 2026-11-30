@@ -41,9 +41,9 @@ public struct CapturePanelView: View {
                 Text("Kind")
                     .textRole(.label)
                     .foregroundStyle(Theme.text2)
-                Segmented(selection: $todo, options: [false, true]) { $0 ? "To-do" : "Note" }
+                Segmented(selection: $todo, options: [false, true]) { $0 ? "To-do" : "Journal" }
                 Spacer()
-                Text(from.map { "Lands in the Inbox · from \($0)" } ?? "Lands in the Inbox")
+                Text(from.map { "Lands on today's page · from \($0)" } ?? "Lands on today's page")
                     .textRole(.caption)
                     .foregroundStyle(Theme.text3)
                     .lineLimit(1)
