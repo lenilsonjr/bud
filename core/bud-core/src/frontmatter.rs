@@ -23,8 +23,8 @@ pub struct Properties {
     /// One emoji shown before the bud's name, as in `🚀`. A value that is not one emoji reads as
     /// none.
     pub emoji: Option<String>,
-    /// How long the bud takes, in minutes, as in `90`. Zero or a value that is not a whole
-    /// number reads as none.
+    /// How long the bud takes, in minutes, as in `90`: from one minute to a week. A value outside
+    /// that, or not a whole number, reads as none.
     pub length: Option<u32>,
 }
 
@@ -83,9 +83,29 @@ pub fn parse(yaml: &str) -> Properties {
         from: text("from"),
         from_state: text("from-state"),
         emoji: text("emoji").filter(|e| crate::emoji::is_emoji(e)),
-        length: text("length")
-            .and_then(|n| n.parse().ok())
-            .filter(|n| *n > 0),
+        length: text("length").and_then(|n| length(&n)),
+    }
+}
+
+/// The longest length a bud takes, in minutes: a week.
+pub const MAX_LENGTH: u32 = 7 * 24 * 60;
+
+/// Minutes as `length:` holds them: a whole number from one to [`MAX_LENGTH`].
+pub(crate) fn length(text: &str) -> Option<u32> {
+    text.trim()
+        .parse()
+        .ok()
+        .filter(|n| (1..=MAX_LENGTH).contains(n))
+}
+
+/// Whether a key and its lines are one [`Properties`] carries. `emoji` and `length` count only
+/// with a value they read: a file that holds another keeps it as an unknown key, so it travels
+/// and comes back as written instead of being lost.
+pub(crate) fn is_known(key: &str, chunk: &str) -> bool {
+    match key {
+        "emoji" => parse(chunk).emoji.is_some(),
+        "length" => parse(chunk).length.is_some(),
+        _ => KEYS.contains(&key),
     }
 }
 
@@ -128,7 +148,7 @@ pub fn layout(yaml: &str) -> Layout {
         if !seen.insert(key.clone()) {
             continue;
         }
-        if !KEYS.contains(&key.as_str()) {
+        if !is_known(&key, &text) {
             layout.extras.push((key.clone(), text));
         }
         layout.order.push(key);
@@ -155,10 +175,11 @@ pub fn write_layout(text: &str, layout: &Layout) -> String {
     let mut seen = std::collections::HashSet::new();
     let mut kept: Vec<(String, String)> = Vec::new();
     for (key, chunk) in found {
-        if !seen.insert(key.clone()) && !KEYS.contains(&key.as_str()) {
+        let known = is_known(&key, &chunk);
+        if !seen.insert(key.clone()) && !known {
             continue;
         }
-        if KEYS.contains(&key.as_str()) {
+        if known {
             kept.push((key, chunk));
         } else if let Some((_, wanted)) = layout.extras.iter().find(|(k, _)| *k == key) {
             kept.push((key, wanted.clone()));

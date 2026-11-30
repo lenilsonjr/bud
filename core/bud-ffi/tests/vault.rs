@@ -271,6 +271,12 @@ fn an_emoji_and_a_length_reach_the_record() {
     assert_eq!(draft.length, Some(90));
     let bad = f.vault.set_emoji("Newsletter.md".into(), Some("no".into()));
     assert!(matches!(bad, Err(VaultError::Invalid { .. })));
+    assert!(bud_ffi::is_one_emoji("🚀".into()));
+    assert!(!bud_ffi::is_one_emoji("©".into()));
+    let long = f
+        .vault
+        .set_length("Newsletter.md".into(), Some(bud_ffi::max_length_minutes() + 1));
+    assert!(matches!(long, Err(VaultError::Invalid { .. })));
 }
 
 #[test]

@@ -48,9 +48,11 @@ final class SidebarTests: XCTestCase {
         tree.setEmoji(named.id, "📦")
         let rows = SidebarItem.areas(in: tree)
         XCTAssertEqual(rows.map(\.emoji), ["🌱", "📦"])
-        XCTAssertEqual(rows.map(\.name), ["Garden", "🚀 Launch"], "the name stays as written")
+        XCTAssertEqual(rows.map(\.name), ["Garden", "Launch"], "one emoji only")
         tree.setEmoji(area.id, "two words")
-        XCTAssertNil(tree.bud(area.id)?.emoji, "a text that is not one emoji clears it")
+        XCTAssertEqual(tree.bud(area.id)?.emoji, "🌱", "a text that is not one emoji changes nothing")
+        tree.setEmoji(area.id, "")
+        XCTAssertNil(tree.bud(area.id)?.emoji, "an empty text clears it")
     }
 
     func testANameThatIsOnlyAnEmojiKeepsItAsTheName() {

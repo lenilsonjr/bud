@@ -50,9 +50,18 @@ final class RustVault: BudKit.Vault {
     func setWhen(_ path: String, _ when: Date?) async throws { try core.setWhen(path: path, when: when.map { DayText.fileDate($0) }) }
     func setDue(_ path: String, _ due: Date?) async throws { try core.setDue(path: path, due: due.map { DayText.fileDate($0) }) }
     func setPinned(_ path: String, _ pinned: Bool) async throws { try core.setPinned(path: path, pinned: pinned) }
-    func setEmoji(_ path: String, _ emoji: String?) async throws { try core.setEmoji(path: path, emoji: emoji) }
+    /// The core's own check, so the app and the files agree on what one emoji is.
+    func setEmoji(_ path: String, _ emoji: String?) async throws {
+        let emoji = emoji.flatMap { $0.isEmpty ? nil : $0 }
+        if let emoji, !isOneEmoji(text: emoji) { throw BudKit.VaultError.refused("Not one emoji: \(emoji)") }
+        try core.setEmoji(path: path, emoji: emoji)
+    }
+
     func setLength(_ path: String, _ minutes: Int?) async throws {
-        try core.setLength(path: path, minutes: minutes.map { UInt32(clamping: $0) })
+        if let minutes, !(1...Int(maxLengthMinutes())).contains(minutes) {
+            throw BudKit.VaultError.refused("Not a length in minutes: \(minutes)")
+        }
+        try core.setLength(path: path, minutes: minutes.map { UInt32($0) })
     }
     func setFromState(_ path: String, _ state: String?) async throws { try core.setFromState(path: path, state: state) }
 
@@ -168,8 +177,8 @@ final class RustVault: BudKit.Vault {
                 if let when = record.when { try core.setWhen(path: path, when: DayText.fileDate(when)) }
                 if let due = record.due { try core.setDue(path: path, due: DayText.fileDate(due)) }
                 if record.pinned { try core.setPinned(path: path, pinned: true) }
-                if let emoji = record.emoji { try core.setEmoji(path: path, emoji: emoji) }
-                if let length = record.length { try core.setLength(path: path, minutes: UInt32(clamping: length)) }
+                if let emoji = record.emoji, isOneEmoji(text: emoji) { try core.setEmoji(path: path, emoji: emoji) }
+                if let length = record.length, BudLength.isValid(length) { try core.setLength(path: path, minutes: UInt32(length)) }
                 if let created = record.created {
                     try core.setCreated(path: path, created: ISO8601DateFormatter().string(from: created))
                 }

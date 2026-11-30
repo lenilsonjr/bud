@@ -443,10 +443,11 @@ impl Vault {
         self.set_properties(path, &props)
     }
 
-    /// Set `length` on one bud, in minutes; none or zero removes it.
+    /// Set `length` on one bud, in minutes, from one to [`crate::MAX_LENGTH`]; none removes it.
+    /// A length outside that is refused.
     pub fn set_length(&mut self, path: &str, minutes: Option<u32>) -> Result<()> {
         let mut props = self.properties_of(path)?;
-        props.length = minutes.filter(|n| *n > 0);
+        props.length = minutes;
         self.set_properties(path, &props)
     }
 

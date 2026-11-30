@@ -217,6 +217,14 @@ fn a_length_and_a_timed_when_are_kept() {
     let bud = vault.bud("Call.md").unwrap().unwrap();
     assert_eq!(bud.when.as_deref(), Some("2026-11-30T14:00:00-03:00"));
     assert_eq!(bud.length, Some(45));
-    vault.set_length("Call.md", Some(0)).unwrap();
+    for bad in [0, bud_core::MAX_LENGTH + 1] {
+        assert!(vault.set_length("Call.md", Some(bad)).is_err(), "{bad}");
+    }
+    assert_eq!(
+        vault.bud("Call.md").unwrap().unwrap().length,
+        Some(45),
+        "kept"
+    );
+    vault.set_length("Call.md", None).unwrap();
     assert_eq!(vault.bud("Call.md").unwrap().unwrap().length, None);
 }
