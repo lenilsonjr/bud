@@ -277,6 +277,10 @@ impl Vault {
         if dir_of(path) == TRASH || path.starts_with(".trash/") {
             return Err(Error::Invalid(format!("already in the trash: {path}")));
         }
+        // The trash can be emptied, and a repository is never Bud's to delete.
+        if scan::is_repository(&self.root.join(dir_of(path))) {
+            return Err(Error::Invalid(format!("holds a repository: {path}")));
+        }
         self.relocate(path, &join(TRASH, dir_of(path)))?;
         Ok(())
     }
@@ -481,7 +485,12 @@ impl Vault {
             Some(path) => {
                 self.bud(path)?
                     .ok_or_else(|| Error::NoSuchBud(path.to_string()))?;
-                Ok(dir_of(path).to_string())
+                let dir = dir_of(path);
+                // A bud's folder that is a repository is not Bud's to write into.
+                if scan::repository_of(&self.root, Path::new(dir)).is_some() {
+                    return Err(Error::Invalid(format!("inside a repository: {path}")));
+                }
+                Ok(dir.to_string())
             }
         }
     }

@@ -156,7 +156,7 @@ fn reindex(context: &Context, touched: &BTreeSet<PathBuf>) -> Vec<String> {
     let targets: BTreeSet<PathBuf> = touched
         .iter()
         .filter_map(|absolute| relative_to_root(context, absolute))
-        .map(|relative| repository_target(&context.root, relative))
+        .map(|relative| scan::change_scope(&context.root, relative))
         .collect();
     for relative in targets {
         if relative.as_os_str().is_empty() || scan::is_ignored(&relative) {
@@ -174,20 +174,6 @@ fn reindex(context: &Context, touched: &BTreeSet<PathBuf>) -> Vec<String> {
         return Vec::new();
     }
     changed.into_iter().collect()
-}
-
-/// A change inside a repository, or to the `.git` that makes a folder one, stands for the whole
-/// folder: it is reindexed as one, so its rows go when it becomes a repository and come back
-/// when it stops being one.
-fn repository_target(root: &Path, relative: PathBuf) -> PathBuf {
-    let mut dir = PathBuf::new();
-    for component in relative.components() {
-        if component.as_os_str() == ".git" && !dir.as_os_str().is_empty() {
-            return dir;
-        }
-        dir.push(component);
-    }
-    scan::repository_of(root, &relative).unwrap_or(relative)
 }
 
 fn relative_to_root(context: &Context, absolute: &Path) -> Option<PathBuf> {

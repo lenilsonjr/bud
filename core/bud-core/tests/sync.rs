@@ -853,3 +853,45 @@ fn a_repository_and_files_that_are_not_markdown_never_reach_another_device() {
     assert_eq!(after, before);
     assert!(!b.exists("Launch the newsletter/Website"));
 }
+
+#[test]
+fn a_synced_folder_that_becomes_a_repository_deletes_nothing_anywhere() {
+    let (mut a, mut b) = pair();
+    let before_a = common::fingerprint(a.dir.path());
+    let before_b = common::fingerprint(b.dir.path());
+    for folder in ["Launch the newsletter/Pick a name", "Routines"] {
+        let git = a.dir.path().join(folder).join(".git");
+        std::fs::create_dir_all(&git).unwrap();
+        std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+    }
+    a.rescan_and_sync();
+    exchange(&mut a, &mut b);
+    assert_eq!(common::fingerprint(b.dir.path()), before_b);
+    // Edits and a new bud on the other device do not reach into the repositories either.
+    b.write("Routines/Weekly review.md", "Every Friday.\n");
+    b.write(
+        "Launch the newsletter/Pick a name/Shortlist three candidates.md",
+        "Three.\n",
+    );
+    b.vault
+        .create(
+            Some("Launch the newsletter/Pick a name.md"),
+            "Ask readers",
+            bud_core::Kind::Note,
+            None,
+        )
+        .unwrap();
+    let before_b = common::fingerprint(b.dir.path());
+    b.rescan_and_sync();
+    exchange(&mut a, &mut b);
+    let mut after_a = common::fingerprint(a.dir.path());
+    after_a.retain(|path, _| !path.contains(".git/"));
+    assert_eq!(after_a, before_a);
+    assert_eq!(common::fingerprint(b.dir.path()), before_b);
+    assert!(b.vault.bud("Routines/Weekly review.md").unwrap().is_some());
+    assert!(b
+        .vault
+        .bud("Launch the newsletter/Pick a name/Shortlist three candidates.md")
+        .unwrap()
+        .is_some());
+}

@@ -7,7 +7,7 @@ use crate::scan::{self, RESERVED};
 use crate::{Error, Result, Vault};
 use std::path::{Component, Path, PathBuf};
 
-/// One folder's contents, each list by name.
+/// One folder's contents, each list by name, case aside.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Listing {
     /// The sub-folders that are not repositories, by path. A folder with no `Name.md` beside it
@@ -59,8 +59,16 @@ impl Vault {
                 "not a folder in the vault: {folder}"
             )));
         }
-        if scan::is_ignored(&relative) || scan::repository_of(&self.root, &relative).is_some() {
+        if scan::is_ignored(&relative) {
             return Err(Error::Invalid(format!("not listed: {folder}")));
+        }
+        if scan::repository_of(&self.root, &relative).is_some() {
+            // A bud whose folder is a repository holds no buds: the repository is a row of the
+            // folder the bud is in.
+            if dir != folder {
+                return Ok(Listing::default());
+            }
+            return Err(Error::Invalid(format!("a repository: {folder}")));
         }
         let absolute = self.root.join(&relative);
         if !absolute.is_dir() {
@@ -69,11 +77,14 @@ impl Vault {
             }
             return Err(Error::NotAFolder(absolute));
         }
-        let mut entries = std::fs::read_dir(&absolute)?.collect::<std::io::Result<Vec<_>>>()?;
-        entries.sort_by_key(|entry| entry.file_name());
+        // An entry that goes while the folder is read is left out, not an error.
+        let mut entries: Vec<(String, std::fs::DirEntry)> = std::fs::read_dir(&absolute)?
+            .filter_map(|entry| entry.ok())
+            .map(|entry| (entry.file_name().to_string_lossy().into_owned(), entry))
+            .collect();
+        entries.sort_by_cached_key(|(name, _)| (name.to_lowercase(), name.clone()));
         let mut listing = Listing::default();
-        for entry in entries {
-            let name = entry.file_name().to_string_lossy().into_owned();
+        for (name, entry) in entries {
             if name.starts_with('.') {
                 continue;
             }
@@ -84,7 +95,9 @@ impl Vault {
             let rel = relative.join(&name);
             let path = scan::relative_string(&rel);
             // Not followed: a link is neither a folder nor a file here, as in the walk.
-            let meta = std::fs::symlink_metadata(entry.path())?;
+            let Ok(meta) = std::fs::symlink_metadata(entry.path()) else {
+                continue;
+            };
             let mtime = scan::mtime_of(&meta);
             if meta.is_dir() {
                 if scan::is_repository(&entry.path()) {
@@ -111,7 +124,10 @@ impl Vault {
                 });
                 continue;
             }
-            if let Some(found) = scan::probe(&self.root, &rel) {
+            // The folder is not in a repository and this entry is none: no need to probe again.
+            if let Some(found) =
+                scan::classify(&self.root, &rel, meta.is_dir(), meta.is_file(), mtime)
+            {
                 listing.buds.push(found.path);
             }
         }
