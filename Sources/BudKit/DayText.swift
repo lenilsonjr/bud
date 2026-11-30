@@ -20,6 +20,17 @@ public enum DayText {
         return formatter.string(from: date)
     }
 
+    /// A date as the vault files write it, back: a day (`2026-11-04`) is midnight in the calendar,
+    /// a moment (`2026-11-03T14:00:00+01:00`, `2026-10-02T11:00:00Z`) is that instant wherever it
+    /// is read. Nil for text that is neither.
+    public static func date(fromFile text: String, calendar: Calendar = .current) -> Date? {
+        let parts = text.split(separator: "-").compactMap { Int($0) }
+        if text.count == 10, parts.count == 3 {
+            return calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
+        }
+        return ISO8601DateFormatter().date(from: text)
+    }
+
     /// One formatter per template, calendar, time zone and locale, kept: a board of cards asks
     /// for the same few on every render, and a formatter is slow to make.
     static func formatter(template: String, calendar: Calendar) -> DateFormatter {

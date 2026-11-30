@@ -29,7 +29,7 @@ use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
-const KEYS: [&str; 8] = [
+const KEYS: [&str; 10] = [
     "state",
     "when",
     "due",
@@ -38,6 +38,8 @@ const KEYS: [&str; 8] = [
     "source",
     "from",
     "from-state",
+    "emoji",
+    "length",
 ];
 
 /// A middle part longer than this (in characters, both sides multiplied) is replaced in one
@@ -135,7 +137,7 @@ fn flag_of(value: Option<ValueOrContainer>) -> bool {
 }
 
 /// The text of each key as the document keeps it; none means the key is absent.
-fn wanted(props: &Properties) -> [Option<String>; 8] {
+fn wanted(props: &Properties) -> [Option<String>; 10] {
     [
         props.state.map(|s| s.as_str().to_string()),
         props.when.clone(),
@@ -145,6 +147,8 @@ fn wanted(props: &Properties) -> [Option<String>; 8] {
         props.source.clone(),
         props.from.clone(),
         props.from_state.clone(),
+        props.emoji.clone(),
+        props.length.map(|n| n.to_string()),
     ]
 }
 
@@ -159,6 +163,8 @@ fn props_of(map: &LoroMap) -> Properties {
         source: get("source"),
         from: get("from"),
         from_state: get("from-state"),
+        emoji: get("emoji"),
+        length: get("length").and_then(|n| n.parse().ok()),
     }
 }
 

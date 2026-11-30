@@ -1146,11 +1146,14 @@ final class SnapshotTests: XCTestCase {
             .write(to: folder.appendingPathComponent("calendar-timeline-month-folded-dark.png"))
     }
 
-    /// The Mac's window as it opens: the sidebar with Today, then with an area open.
+    /// The Mac's window as it opens: the sidebar with Today, then with an area open. One area
+    /// carries an emoji, which stands in for the folder glyph.
     func testRendersTheSidebar() throws {
         let folder = try pictureFolder()
         let store = stillStore()
         let newsletter = try XCTUnwrap(store.tree.children(of: rootID).first { $0.text == "Launch the newsletter" })
+        store.setEmoji(newsletter.id, "🚀")
+        XCTAssertEqual(SidebarItem.areas(in: store.tree).first { $0.id == newsletter.id }?.emoji, "🚀")
         store.dayFace = true
         for (name, item) in [("today", SidebarItem.today), ("area", .area(newsletter.id))] {
             store.show(item)

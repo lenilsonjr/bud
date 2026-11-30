@@ -20,6 +20,7 @@ macro_rules! hidden_places {
 
 mod attachments;
 mod edit;
+mod emoji;
 mod frontmatter;
 mod journal;
 mod links;
@@ -34,6 +35,7 @@ mod watch;
 mod words;
 
 pub use edit::sanitize_filename;
+pub use emoji::is_emoji;
 pub use frontmatter::{
     layout as frontmatter_layout, parse as parse_frontmatter, split as split_frontmatter,
     write as write_frontmatter, write_layout as write_frontmatter_layout, Layout, Properties,
@@ -59,7 +61,7 @@ pub use tags::{TagCount, TagEdit, TagOrigin};
 pub use watch::{VaultListener, Watch};
 
 const SCHEMA: &str = include_str!("schema.sql");
-const SCHEMA_VERSION: i64 = 8;
+const SCHEMA_VERSION: i64 = 9;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -190,6 +192,10 @@ pub struct Bud {
     pub from: Option<String>,
     /// `from-state:`: how a planted bud stands with its source; none while nothing happened.
     pub from_state: Option<String>,
+    /// `emoji:`: one emoji shown before its name; none for a bud without one.
+    pub emoji: Option<String>,
+    /// `length:`: how long it takes, in minutes.
+    pub length: Option<u32>,
     pub body: String,
     pub mtime: i64,
     pub place: Place,
@@ -328,7 +334,14 @@ impl Vault {
     /// else in the file changes. The file is written to `<name>.md.tmp` beside it and renamed into
     /// place, and the index row follows. A bud that is only a folder gets `Name.md` beside the
     /// folder first, and its children now belong to that file.
+    /// An emoji that is not one emoji, or a length of zero, is refused and writes nothing.
     pub fn set_properties(&mut self, path: &str, props: &Properties) -> Result<()> {
+        if let Some(emoji) = props.emoji.as_deref().filter(|e| !emoji::is_emoji(e)) {
+            return Err(Error::Invalid(format!("not one emoji: {emoji}")));
+        }
+        if props.length == Some(0) {
+            return Err(Error::Invalid("a length of no minutes".into()));
+        }
         self.write_properties(path, props, None)
     }
 
@@ -516,14 +529,15 @@ fn insert_row(
     conn.execute(
         "INSERT INTO buds
          (path, parent, title, kind, state, when_date, due, pinned, created, source, body, mtime, place,
-          planted_from, from_state)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+          planted_from, from_state, emoji, length)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
          ON CONFLICT(path) DO UPDATE SET
             parent = excluded.parent, title = excluded.title, kind = excluded.kind,
             state = excluded.state, when_date = excluded.when_date, due = excluded.due,
             pinned = excluded.pinned, created = excluded.created, source = excluded.source,
             body = excluded.body, mtime = excluded.mtime, place = excluded.place,
-            planted_from = excluded.planted_from, from_state = excluded.from_state",
+            planted_from = excluded.planted_from, from_state = excluded.from_state,
+            emoji = excluded.emoji, length = excluded.length",
         params![
             row.path,
             row.parent,
@@ -540,6 +554,8 @@ fn insert_row(
             row.place.as_str(),
             props.from,
             props.from_state,
+            props.emoji,
+            props.length,
         ],
     )?;
     links::relink(conn, row.path, body)?;
@@ -548,7 +564,7 @@ fn insert_row(
 
 pub(crate) const SELECT: &str = "SELECT path, parent, title, kind, state, when_date, due, pinned, created, source, body, mtime, place,
     (SELECT group_concat(tag, char(31) ORDER BY position) FROM bud_tags
-     WHERE bud_tags.source = buds.rowid AND origin = 'frontmatter'), planted_from, from_state FROM buds";
+     WHERE bud_tags.source = buds.rowid AND origin = 'frontmatter'), planted_from, from_state, emoji, length FROM buds";
 const ORDER: &str = "ORDER BY created IS NULL, created, title COLLATE NOCASE";
 
 pub(crate) fn read_bud(row: &SqlRow<'_>) -> rusqlite::Result<Bud> {
@@ -570,6 +586,8 @@ pub(crate) fn read_bud(row: &SqlRow<'_>) -> rusqlite::Result<Bud> {
         source: row.get(9)?,
         from: row.get(14)?,
         from_state: row.get(15)?,
+        emoji: row.get(16)?,
+        length: row.get(17)?,
         body: row.get(10)?,
         mtime: row.get(11)?,
         place: Place::parse(&place).unwrap_or(Place::Everything),

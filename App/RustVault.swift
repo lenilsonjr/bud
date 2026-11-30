@@ -50,6 +50,10 @@ final class RustVault: BudKit.Vault {
     func setWhen(_ path: String, _ when: Date?) async throws { try core.setWhen(path: path, when: when.map { DayText.fileDate($0) }) }
     func setDue(_ path: String, _ due: Date?) async throws { try core.setDue(path: path, due: due.map { DayText.fileDate($0) }) }
     func setPinned(_ path: String, _ pinned: Bool) async throws { try core.setPinned(path: path, pinned: pinned) }
+    func setEmoji(_ path: String, _ emoji: String?) async throws { try core.setEmoji(path: path, emoji: emoji) }
+    func setLength(_ path: String, _ minutes: Int?) async throws {
+        try core.setLength(path: path, minutes: minutes.map { UInt32(clamping: $0) })
+    }
     func setFromState(_ path: String, _ state: String?) async throws { try core.setFromState(path: path, state: state) }
 
     func shared(_ map: SharedMap) async throws -> [String: String] {
@@ -164,6 +168,8 @@ final class RustVault: BudKit.Vault {
                 if let when = record.when { try core.setWhen(path: path, when: DayText.fileDate(when)) }
                 if let due = record.due { try core.setDue(path: path, due: DayText.fileDate(due)) }
                 if record.pinned { try core.setPinned(path: path, pinned: true) }
+                if let emoji = record.emoji { try core.setEmoji(path: path, emoji: emoji) }
+                if let length = record.length { try core.setLength(path: path, minutes: UInt32(clamping: length)) }
                 if let created = record.created {
                     try core.setCreated(path: path, created: ISO8601DateFormatter().string(from: created))
                 }
@@ -268,7 +274,7 @@ final class RustVault: BudKit.Vault {
             path: bud.path, parent: bud.parent, title: bud.title, kind: bud.kind == .todo ? .todo : .note,
             state: bud.state.map { $0 == .done ? .done : .open }, when: bud.when.flatMap(date), due: bud.due.flatMap(date),
             pinned: bud.pinned, created: bud.created.flatMap(date), source: bud.source, from: bud.from, fromState: bud.fromState, body: bud.body,
-            place: place(bud.place), tags: bud.tags
+            place: place(bud.place), tags: bud.tags, emoji: bud.emoji, length: bud.length.map(Int.init)
         )
     }
 
@@ -307,11 +313,5 @@ final class RustVault: BudKit.Vault {
 
     /// A date from the files: a day (`2026-11-04`, midnight in the device's calendar) or a moment
     /// (`2026-10-02T11:00:00Z`).
-    private static func date(_ text: String) -> Date? {
-        let parts = text.split(separator: "-").compactMap { Int($0) }
-        if text.count == 10, parts.count == 3 {
-            return Calendar.current.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
-        }
-        return ISO8601DateFormatter().date(from: text)
-    }
+    private static func date(_ text: String) -> Date? { DayText.date(fromFile: text) }
 }

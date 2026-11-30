@@ -253,6 +253,27 @@ fn attachments_and_embeds_answer_from_the_index() {
 }
 
 #[test]
+fn an_emoji_and_a_length_reach_the_record() {
+    let f = newsletter();
+    f.vault
+        .set_emoji("Newsletter.md".into(), Some("🚀".into()))
+        .unwrap();
+    f.vault
+        .set_length("Newsletter/Draft issue.md".into(), Some(90))
+        .unwrap();
+    let all = f.vault.snapshot().unwrap();
+    let area = all.iter().find(|b| b.path == "Newsletter.md").unwrap();
+    assert_eq!(area.emoji.as_deref(), Some("🚀"));
+    let draft = all
+        .iter()
+        .find(|b| b.path == "Newsletter/Draft issue.md")
+        .unwrap();
+    assert_eq!(draft.length, Some(90));
+    let bad = f.vault.set_emoji("Newsletter.md".into(), Some("no".into()));
+    assert!(matches!(bad, Err(VaultError::Invalid { .. })));
+}
+
+#[test]
 fn errors_are_one_enum() {
     let f = newsletter();
     let missing = f.vault.set_body("Nothing.md".into(), "x".into());
