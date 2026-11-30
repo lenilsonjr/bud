@@ -249,7 +249,7 @@ struct BoardColumnView: View {
                 BoardCardView(card: card, picture: pictures.state(of: card.id), now: pictures.now, calendar: pictures.calendar) {
                     await pictures.load(card.id)
                 }
-                .boardDraggable(card.id)
+                .budDraggable(card.id)
             }
         }
     }

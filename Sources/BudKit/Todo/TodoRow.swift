@@ -57,6 +57,7 @@ struct TodoRow: View {
         }
         .padding(.leading, CGFloat(depth) * 36)
         .padding(.vertical, 6)
+        .budDraggable(parts.id)
     }
 }
 

@@ -178,7 +178,9 @@ struct ProjectPage: View {
                         case .page:
                             TodoList(store: store, focus: focus, ids: parts.inside)
                         case .board:
-                            ProjectBoard(id: id, lookup: lookup, now: store.now) { store.toggle($0) }
+                            ProjectBoard(id: id, lookup: lookup, now: store.now, onCheck: { store.toggle($0) }) { bud, done in
+                                store.land(bud, on: .board(project: id, done: done))
+                            }
                         }
                     }
                     .padding(.top, 24)
@@ -201,12 +203,15 @@ struct ProjectPage: View {
     }
 }
 
-/// The Board of a project: its to-dos inside in two columns, Open and Done.
+/// The Board of a project: its to-dos inside in two columns, Open and Done. A to-do dropped on
+/// Done closes, one dropped on Open reopens.
 private struct ProjectBoard: View {
     let id: UUID
     let lookup: TodoLookup
     let now: Date
     let onCheck: (UUID) -> Void
+    /// A to-do dropped on a column, and whether the column is Done.
+    let onDrop: (UUID, Bool) -> Bool
 
     var body: some View {
         HStack(alignment: .top, spacing: 16) {
@@ -224,6 +229,8 @@ private struct ProjectBoard: View {
                 }
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .topLeading)
+                // The light sits between the column and its ground.
+                .budDropTarget(cornerRadius: Radius.card) { onDrop($0, column.title == "Done") }
                 .background(Theme.sidebar, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
             }
         }

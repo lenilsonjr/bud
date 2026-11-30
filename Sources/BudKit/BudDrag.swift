@@ -1,0 +1,88 @@
+import Foundation
+
+/// Where a dragged bud can land on the day face. Calendar and Projects take nothing, so they
+/// have no case: a drag over them shows no highlight.
+public enum BudDropTarget: Hashable, Sendable {
+    /// The Today row, Today's list and the day page around it.
+    case today
+    /// An area row on the sidebar, a folder row or card, a crumb, or the open area's page.
+    case into(UUID)
+    /// The Archive row.
+    case archive
+    /// A column of a project's board: Open, or Done.
+    case board(project: UUID, done: Bool)
+}
+
+/// What a drop does to the bud that lands.
+public enum BudDropAction: Hashable, Sendable {
+    /// Its `when` becomes today; it stays where it lives.
+    case planToday
+    /// A block of today's calendar back in the list: its time comes off, its day stays.
+    case unschedule
+    /// It moves under the place, its branch with it.
+    case move(under: UUID)
+    /// It closes, and what is open inside with it, and moves to the top level, so it shows as a
+    /// finished chapter.
+    case archive
+    case close
+    case reopen
+}
+
+/// What each target does with the bud dropped on it, told from the tree alone, so every view
+/// that takes a drop forwards the id here and the store writes what comes back. Nil means the
+/// target turns the bud down and nothing changes.
+public enum BudDrag {
+    public static func action(for id: UUID, on target: BudDropTarget, in tree: Tree, today: Date, calendar: Calendar) -> BudDropAction? {
+        guard let bud = tree.bud(id) else { return nil }
+        switch target {
+        case .today:
+            guard bud.isTodo, !bud.isDone else { return nil }
+            if let when = bud.when, calendar.isDate(when, inSameDayAs: today) {
+                return when == calendar.startOfDay(for: when) ? nil : .unschedule
+            }
+            return .planToday
+        case .into(let place):
+            guard place != id, bud.parent != place, tree.bud(place) != nil,
+                  !tree.ancestors(of: place).contains(id) else { return nil }
+            return .move(under: place)
+        case .archive:
+            guard bud.isTodo, !(bud.isDone && bud.parent == rootID) else { return nil }
+            return .archive
+        case .board(let project, let done):
+            guard bud.isTodo, tree.ancestors(of: id).contains(project) else { return nil }
+            if done { return bud.isDone ? nil : .close }
+            return bud.isDone ? .reopen : nil
+        }
+    }
+}
+
+/// What lands on an area's page: a bud dragged by its id, or a file or folder from outside by
+/// its address. The page takes both through one drop, so neither hides the other.
+public enum PageDropItem: Hashable, Sendable {
+    case bud(UUID)
+    case file(URL)
+
+    /// Reads one dragged string: a bud's id, or a file's address; nil for anything else.
+    public init?(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let id = UUID(uuidString: trimmed) {
+            self = .bud(id)
+        } else if let url = URL(string: trimmed), url.isFileURL {
+            self = .file(url)
+        } else {
+            return nil
+        }
+    }
+
+    /// The ids and the file addresses among `items`, each in its order.
+    public static func split(_ items: [PageDropItem]) -> (buds: [UUID], files: [URL]) {
+        var buds: [UUID] = [], files: [URL] = []
+        for item in items {
+            switch item {
+            case .bud(let id): buds.append(id)
+            case .file(let url): files.append(url)
+            }
+        }
+        return (buds, files)
+    }
+}
