@@ -1298,6 +1298,42 @@ public final class BudStore: ObservableObject {
         center = tree.parent(of: center) ?? rootID
     }
 
+    // MARK: folders
+
+    /// What the folder of `id`'s children holds, as the vault reads it; empty when it cannot.
+    public func listing(of id: UUID) async -> ListingRecord {
+        (try? await vault.listing(parentPath(id))) ?? ListingRecord()
+    }
+
+    /// The folder on disk that holds `id`'s children; nil for a vault with no folder.
+    public func folderURL(of id: UUID) -> URL? {
+        guard let root = vault.vaultFolder else { return nil }
+        guard let dir = parentPath(id) else { return root }
+        return root.appendingPathComponent(dir.hasSuffix(".md") ? String(dir.dropLast(3)) : dir)
+    }
+
+    /// `id`'s path in the vault, when the vault is a folder of files.
+    public func diskPath(of id: UUID) -> String? { vault.vaultFolder == nil ? nil : path(id) }
+
+    /// Whether `id` opens as a folder's listing rather than as a document.
+    public func isFolder(_ id: UUID) -> Bool {
+        guard let bud = tree.bud(id) else { return false }
+        return AreaListing.isFolder(bud, in: tree, path: path(id), onDisk: vault.vaultFolder != nil)
+    }
+
+    /// The listing of the folder `id`, from the tree and what the vault read of its folder.
+    public func areaListing(_ id: UUID, listing: ListingRecord, describe: (String) -> String? = { _ in nil }) -> AreaListing {
+        let root = vault.vaultFolder
+        return AreaListing(
+            folder: id, tree: tree, listing: listing, onDisk: root != nil, path: path,
+            modified: { [book] in
+                guard let root else { return nil }
+                let file = root.appendingPathComponent(book.path(of: $0))
+                return (try? FileManager.default.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date
+            },
+            describe: describe)
+    }
+
     // MARK: commands
 
     /// The command run last, so the surface that owns the rest of its work can follow it.

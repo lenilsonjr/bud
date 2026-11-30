@@ -27,9 +27,13 @@ struct DayFace: View {
             CalendarView(store: store)
         case .projects:
             ProjectsPage(store: store)
-        case .area:
-            // The center's page, which is the area or a bud inside it.
-            if let id = store.page {
+        case .area(let area):
+            // The center's page: the area or a folder inside it lists what it holds; a document
+            // or a project inside it is its page.
+            if let id = store.page, id == area || store.isFolder(id) {
+                AreaPage(id: id, store: store)
+                    .id(id)
+            } else if let id = store.page {
                 DocumentView(id: id, store: store)
                     .id(id)
             } else {
