@@ -97,7 +97,7 @@ struct DocumentView: View {
 
     private func docBar(_ bud: Bud) -> some View {
         HStack(spacing: 12) {
-            if !compact { SidebarToggle(store: store, side: .left) }
+            if !compact && !store.dayFace { SidebarToggle(store: store, side: .left) }
             Text(store.tree.filePath(of: id))
                 .textRole(.mono)
                 .lineLimit(1)
@@ -116,17 +116,20 @@ struct DocumentView: View {
                     .foregroundStyle(Theme.text3)
             }
             .textRole(.caption)
-            Button {
-                flush()
-                withAnimation(.spring(duration: 0.8, bounce: 0.12)) { store.center = id }
-                store.surface = .canvas
-            } label: {
-                Image(systemName: "circle.dotted")
+            // The canvas and the panels wait behind the classic views' flag.
+            if !store.dayFace {
+                Button {
+                    flush()
+                    withAnimation(.spring(duration: 0.8, bounce: 0.12)) { store.center = id }
+                    store.surface = .canvas
+                } label: {
+                    Image(systemName: "circle.dotted")
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Theme.leaf)
+                .help("Show on the canvas")
+                if !compact { SidebarToggle(store: store, side: .right) }
             }
-            .buttonStyle(.plain)
-            .foregroundStyle(Theme.leaf)
-            .help("Show on the canvas")
-            if !compact { SidebarToggle(store: store, side: .right) }
         }
     }
 

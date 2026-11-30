@@ -61,7 +61,8 @@ public struct BudRootView: View {
             Group {
                 Button("") { store.perform(.goAnywhere) }
                     .keyboardShortcut(windowKey(.goAnywhere))
-                ForEach(Surface.allCases, id: \.self) { view in
+                // On the sidebar the calendar's key alone: the other views wait behind the flag.
+                ForEach(Surface.allCases.filter { !dayFace || $0 == .calendar }, id: \.self) { view in
                     Button("") { store.perform(view.command) }
                         .keyboardShortcut(windowKey(view.command))
                 }
@@ -79,6 +80,8 @@ public struct BudRootView: View {
         // Every keycap and key binding in the window reads the store's layout.
         .environment(\.keys, store.keys)
         .environment(\.goAnywhere, { store.perform(.goAnywhere) })
+        .onAppear { store.dayFace = dayFace }
+        .onChange(of: dayFace) { _, now in store.dayFace = now }
         .onAppear {
             guard listensForCaptures, listener == nil else { return }
             // The store itself, not this view, which may be gone by the time a line comes.

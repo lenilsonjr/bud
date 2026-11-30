@@ -14,19 +14,13 @@ struct DayFace: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Theme.canvas)
         }
-        // A bud picked anywhere else, Go anywhere or a link, opens in its area.
-        .onChange(of: store.center) { _, now in
-            guard let area = SidebarItem.area(containing: now, in: store.tree) else { return }
-            store.opened = .area(area)
-        }
-        // The calendar's command opens the calendar here too.
-        .onChange(of: store.surface) { _, now in
-            if now == .calendar { store.opened = .calendar }
-        }
     }
 
     @ViewBuilder private var page: some View {
         switch store.opened {
+        case nil:
+            // A page with no row: the Inbox, the Trash, the Warehouse, a lens or Everything.
+            FilesPage(store: store)
         case .today:
             DayPage(store: store)
         case .calendar:
@@ -35,14 +29,20 @@ struct DayFace: View {
             ProjectsPage(store: store)
         case .area:
             // The center's page, which is the area or a bud inside it.
-            if store.center != rootID, store.tree.bud(store.center) != nil {
-                DocumentView(id: store.center, store: store)
-                    .id(store.center)
+            if let id = store.page {
+                DocumentView(id: id, store: store)
+                    .id(id)
             } else {
                 DayPage(store: store)
             }
         case .archive:
-            ArchivePage(store: store)
+            // The Archive, or a closed thread opened from it, under the same row.
+            if let id = store.page {
+                DocumentView(id: id, store: store)
+                    .id(id)
+            } else {
+                ArchivePage(store: store)
+            }
         }
     }
 }
@@ -60,23 +60,37 @@ struct DaySidebar: View {
             header
             MaybeScroll {
                 VStack(alignment: .leading, spacing: 2) {
-                    row("Today", glyph: "sun.max", item: .today)
-                    row("Calendar", glyph: "calendar", item: .calendar)
-                    row("Projects", glyph: "target", item: .projects)
-                    Spacer().frame(height: 16)
-                    ForEach(SidebarItem.areas(in: store.tree), id: \.id) { area in
-                        areaRow(area)
+                    ForEach(items.filter { $0 != .archive }, id: \.self) { item in
+                        rowView(item)
                     }
                     newArea
                 }
                 .padding(.horizontal, 10)
             }
-            row("Archive", glyph: "archivebox", item: .archive, quiet: true)
-                .padding(.horizontal, 10)
-                .padding(.bottom, 14)
+            ForEach(items.filter { $0 == .archive }, id: \.self) { item in
+                rowView(item)
+                    .padding(.horizontal, 10)
+                    .padding(.bottom, 14)
+            }
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .background(Theme.hub.ignoresSafeArea())
+    }
+
+    /// The rows, in the order `SidebarItem.items(in:)` gives them.
+    private var items: [SidebarItem] { SidebarItem.items(in: store.tree) }
+
+    @ViewBuilder private func rowView(_ item: SidebarItem) -> some View {
+        switch item {
+        case .today: row("Today", glyph: "sun.max", item: item)
+        case .calendar: row("Calendar", glyph: "calendar", item: item)
+        case .projects:
+            // The gap between the views and the areas.
+            row("Projects", glyph: "target", item: item).padding(.bottom, 16)
+        case .area(let id):
+            if let bud = store.tree.bud(id) { areaRow(AreaRow(bud)) }
+        case .archive: row("Archive", glyph: "archivebox", item: item, quiet: true)
+        }
     }
 
     /// The mark and the search, clear of the window's controls, and the window's grip.

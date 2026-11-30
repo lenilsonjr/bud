@@ -1151,6 +1151,7 @@ final class SnapshotTests: XCTestCase {
         let folder = try pictureFolder()
         let store = stillStore()
         let newsletter = try XCTUnwrap(store.tree.children(of: rootID).first { $0.text == "Launch the newsletter" })
+        store.dayFace = true
         for (name, item) in [("today", SidebarItem.today), ("area", .area(newsletter.id))] {
             store.show(item)
             for scheme in [ColorScheme.light, .dark] {
