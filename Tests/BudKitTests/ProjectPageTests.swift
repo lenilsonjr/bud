@@ -102,6 +102,24 @@ final class ProjectPageNavigationTests: XCTestCase {
         }
     }
 
+    func testEditShowsTheDocumentWhereverTheProjectLives() throws {
+        let store = BudStore(fileURL: nil)
+        store.dayFace = true
+        store.show(.projects)
+        let outer = store.add("Sort the loose ends", todo: true, under: inboxID)
+        let holder = try XCTUnwrap(outer)
+        XCTAssertNotNil(store.add("Return the books", todo: true, under: holder.id))
+        store.openProject(holder.id)
+        XCTAssertEqual(store.project, holder.id)
+        store.editProject()
+        XCTAssertTrue(store.editingProject)
+        XCTAssertEqual(store.project, holder.id, "an Inbox project stays open, as its document")
+        XCTAssertEqual(store.opened, .projects)
+        store.show(.today)
+        XCTAssertNil(store.project)
+        XCTAssertFalse(store.editingProject)
+    }
+
     func testAProjectThatIsGoneClosesItsPage() throws {
         let (store, project) = try opened()
         store.trash(project)
