@@ -43,11 +43,28 @@ public struct DayPlan {
     }
 
     private static func format(_ pattern: String, _ date: Date, _ calendar: Calendar) -> String {
+        DayFormats.shared.string(pattern, date, calendar)
+    }
+}
+
+/// The page's date formatters, made once per pattern, calendar, zone and locale.
+private final class DayFormats: @unchecked Sendable {
+    static let shared = DayFormats()
+    private let lock = NSLock()
+    private var made: [String: DateFormatter] = [:]
+
+    func string(_ pattern: String, _ date: Date, _ calendar: Calendar) -> String {
+        let locale = calendar.locale ?? Locale(identifier: "en_US_POSIX")
+        let key = [pattern, "\(calendar.identifier)", calendar.timeZone.identifier, locale.identifier].joined(separator: "|")
+        lock.lock()
+        defer { lock.unlock() }
+        if let formatter = made[key] { return formatter.string(from: date) }
         let formatter = DateFormatter()
         formatter.calendar = calendar
         formatter.timeZone = calendar.timeZone
-        formatter.locale = calendar.locale ?? Locale(identifier: "en_US_POSIX")
+        formatter.locale = locale
         formatter.dateFormat = pattern
+        made[key] = formatter
         return formatter.string(from: date)
     }
 }

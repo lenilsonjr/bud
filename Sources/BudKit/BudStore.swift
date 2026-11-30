@@ -29,6 +29,7 @@ public final class BudStore: ObservableObject {
             dropGoneFacets()
             calendarState.keep(threads: Set(tree.children(of: rootID).map(\.id)))
             regroup()
+            dayCache = nil
         }
     }
     /// Which buds link to which, read again whenever the tree changes.
@@ -185,7 +186,10 @@ public final class BudStore: ObservableObject {
     /// The accounts this device reads below the soil. Nothing in them reaches the vault until an
     /// item is planted.
     @Published public var sources: [SourceAccount] = [] {
-        didSet { calendarEvents = CalendarEvent.list(in: sources, calendar: calendar) }
+        didSet {
+            calendarEvents = CalendarEvent.list(in: sources, calendar: calendar)
+            dayCache = nil
+        }
     }
     /// The events the connected calendars last read, made once per read of the soil. None when no
     /// calendar is connected or none could be read: the calendar shows the buds alone.
@@ -196,7 +200,13 @@ public final class BudStore: ObservableObject {
     }
     static let soilFoldedKey = "soilFolded"
     /// Today's journal, earliest first, as the vault last gave it.
-    @Published public internal(set) var journal: [JournalLine] = []
+    @Published public private(set) var journal: [JournalLine] = []
+    /// The moment `journal` was read for: its lines belong to that day.
+    public private(set) var journalDate: Date?
+    /// Bumped by every journal change made here, so a read one overtook is read again.
+    private var journalEdits = 0
+    /// Today's page and day column, kept until the tree, the events or the minute changes.
+    var dayCache: (minute: Int, page: DayPlan, column: DayColumn)?
     /// Whether the day page shows Pull from beside its list. Kept on this device only.
     @Published public var pullFromShown = false {
         didSet { if pullFromShown != oldValue { defaults.set(pullFromShown, forKey: Self.pullFromShownKey) } }
@@ -374,6 +384,7 @@ public final class BudStore: ObservableObject {
             // A sync writes the files itself, which the vault's watch does not report.
             Task { @MainActor in
                 await self?.reload()
+                await self?.reloadJournal()
                 await self?.soil?.reloadShared()
                 await self?.reloadTriggers()
                 await self?.reloadLayout()
@@ -442,7 +453,10 @@ public final class BudStore: ObservableObject {
 
     private func startWatching() async {
         watch = try? await vault.watch { [weak self] in
-            Task { @MainActor in await self?.reload() }
+            Task { @MainActor in
+                await self?.reload()
+                await self?.reloadJournal()
+            }
         }
     }
 
@@ -462,7 +476,7 @@ public final class BudStore: ObservableObject {
     /// Runs a write to a map beside the buds after the writes before it. The tree is not
     /// touched, so nothing reloads; `failed` runs in the queue, when the vault refuses it, so
     /// what it queues lands before `settle` returns.
-    func writeBeside(_ operation: @escaping @MainActor (Vault) async throws -> Void, failed: @escaping @MainActor () -> Void) {
+    private func writeBeside(_ operation: @escaping @MainActor (Vault) async throws -> Void, failed: @escaping @MainActor () -> Void) {
         let previous = pending
         pending = Task { @MainActor [self] in
             await previous?.value
@@ -691,9 +705,10 @@ public final class BudStore: ObservableObject {
         #endif
     }
 
-    /// Captures one line into the Inbox and offers to take it back. A blank line captures nothing.
+    /// Captures one line into the Inbox and offers to take it back, saying so with `message`. A
+    /// blank line captures nothing.
     @discardableResult
-    public func capture(_ text: String, source: String = BudStore.platformSource) -> Bud? {
+    public func capture(_ text: String, source: String = BudStore.platformSource, message: String = "Captured to the Inbox") -> Bud? {
         let line = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !line.isEmpty else { return nil }
         var captured: Bud?
@@ -707,7 +722,7 @@ public final class BudStore: ObservableObject {
             book.learn(id, at: path)
         }
         lastPlanted = Planted(id: id, at: now)
-        toasts.show(Undoable(message: "Captured to the Inbox") { [weak self] in
+        toasts.show(Undoable(message: message) { [weak self] in
             Task { @MainActor in self?.remove(id) }
         })
         return captured
@@ -715,19 +730,110 @@ public final class BudStore: ObservableObject {
 
     /// A line from the ⌥Space panel, onto today's page: a to-do when asked or typed as one,
     /// captured with its device word, the app it came from in the body, and `when` today; any
-    /// other line a journal line.
+    /// other line a journal line that names the app it came from. Either offers to take it back.
     @discardableResult
     public func capture(_ line: CaptureRelay.Line) -> Bud? {
         let today = line.today
+        guard !today.text.isEmpty else { return nil }
         guard today.todo else {
-            addJournalLine(today.text)
+            let text = line.from.map { "\(today.text) (from \($0))" } ?? today.text
+            guard let written = addJournalLine(text) else { return nil }
+            toasts.show(Undoable(message: "Added to today's journal") { [weak self] in
+                Task { @MainActor in self?.removeJournalLine(written.line, on: written.date) }
+            })
             return nil
         }
-        guard let bud = capture(today.text, source: line.source) else { return nil }
+        guard let bud = capture(today.text, source: line.source, message: "Captured to today's page") else { return nil }
         setWhen(bud.id, self.today)
         if !line.body.isEmpty { setBody(bud.id, line.body) }
         makeTodo(bud.id)
         return tree.bud(bud.id)
+    }
+
+    // MARK: Today's journal
+
+    /// Reads today's journal once the writes queued here have landed; a read that a change made
+    /// here overtook is read again. A read the vault refuses keeps the lines and says so.
+    public func reloadJournal() async {
+        while true {
+            await settle()
+            let started = journalEdits, moment = now
+            let lines: [JournalLine]
+            do {
+                lines = try await vault.journal(moment)
+            } catch {
+                toasts.show(Undoable(message: "Couldn't read today's journal", systemImage: "exclamationmark.triangle"))
+                return
+            }
+            guard started == journalEdits else { continue }
+            (journal, journalDate) = (lines, moment)
+            return
+        }
+    }
+
+    /// Writes a line into today's journal with the time it is now. It shows at once and goes
+    /// again, with a toast, when the vault refuses it. Blank text writes nothing. Returns the
+    /// line and the day it was written on.
+    @discardableResult
+    public func addJournalLine(_ text: String) -> (line: JournalLine, date: Date)? {
+        guard let clean = JournalLine.clean(text) else { return nil }
+        let moment = now
+        let line = JournalLine(time: JournalLine.time(moment), text: clean)
+        if !journalShows(moment) { (journal, journalDate) = ([], moment) }
+        journal.append(line)
+        journalEdits += 1
+        writeBeside({ vault in _ = try await vault.addJournalLine(clean, at: moment) }, failed: { [self] in
+            dropJournalLine(line, on: moment)
+            toasts.show(Undoable(message: "Couldn't write to the journal", systemImage: "exclamationmark.triangle"))
+        })
+        return (line, moment)
+    }
+
+    /// Takes a line out of the journal of the day `date` falls on. A removal the vault refuses
+    /// puts the line back and says so.
+    public func removeJournalLine(_ line: JournalLine, on date: Date) {
+        let index = dropJournalLine(line, on: date)
+        writeBeside({ vault in try await vault.removeJournalLine(line, on: date) }, failed: { [self] in
+            restoreJournalLine(line, at: index, on: date)
+            toasts.show(Undoable(message: "Couldn't take the line out of the journal", systemImage: "exclamationmark.triangle"))
+        })
+    }
+
+    /// Makes a line of the journal on show a to-do on today's page and takes the line out of
+    /// its own day. A removal the vault refuses takes the to-do back and keeps the line, so the
+    /// two never both stay.
+    @discardableResult
+    public func makeTodo(from line: JournalLine) -> Bud? {
+        let date = journalDate ?? now
+        guard let bud = addToday(line.text) else { return nil }
+        let index = dropJournalLine(line, on: date)
+        writeBeside({ vault in try await vault.removeJournalLine(line, on: date) }, failed: { [self] in
+            remove(bud.id)
+            restoreJournalLine(line, at: index, on: date)
+            toasts.show(Undoable(message: "Couldn't make the line a to-do", systemImage: "exclamationmark.triangle"))
+        })
+        return bud
+    }
+
+    /// Takes the last copy of `line` out of the journal on show when it shows that day; returns
+    /// where it was.
+    @discardableResult
+    private func dropJournalLine(_ line: JournalLine, on date: Date) -> Int? {
+        journalEdits += 1
+        guard journalShows(date), let index = journal.lastIndex(of: line) else { return nil }
+        journal.remove(at: index)
+        return index
+    }
+
+    /// Whether the journal on show is the day `date` falls on.
+    private func journalShows(_ date: Date) -> Bool {
+        journalDate.map { JournalLine.day($0) } == JournalLine.day(date)
+    }
+
+    private func restoreJournalLine(_ line: JournalLine, at index: Int?, on date: Date) {
+        journalEdits += 1
+        guard let index, journalShows(date) else { return }
+        journal.insert(line, at: min(index, journal.count))
     }
 
     /// Gives a bud and its branch a new parent and offers to move it back. A move the tree

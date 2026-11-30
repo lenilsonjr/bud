@@ -25,9 +25,11 @@ public final class CaptureRelay {
         public var body: String { from.map { "from \($0)" } ?? "" }
 
         /// What today's page makes of the line: a to-do when the panel asked for one or the text
-        /// starts with "[] ", which is left out of its title; a journal line otherwise.
+        /// starts with "[] ", which is left out of its title; a journal line otherwise. A box
+        /// with nothing after it leaves no text, which captures nothing.
         public var today: (text: String, todo: Bool) {
             let line = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if line == "[]" { return ("", true) }
             guard line.hasPrefix("[] ") else { return (line, todo) }
             return (line.dropFirst(3).trimmingCharacters(in: .whitespacesAndNewlines), true)
         }
