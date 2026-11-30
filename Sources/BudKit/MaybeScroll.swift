@@ -106,7 +106,7 @@ extension View {
     /// Accepts a dragged bud as `budDrop` does, and lights itself while one hovers: the leaf's
     /// soft ground and a dashed leaf line, as a board column's drop slot draws.
     func budDropTarget(cornerRadius: CGFloat = Radius.sm, _ onDrop: @escaping (UUID) -> Bool) -> some View {
-        modifier(BudDropTarget(cornerRadius: cornerRadius, onDrop: onDrop))
+        modifier(LitBudDrop(cornerRadius: cornerRadius, onDrop: onDrop))
     }
 
     /// Lets a to-do, a file or a card be dragged by its id, to a list, a folder, a column or a
@@ -117,7 +117,7 @@ extension View {
 }
 
 /// A drop target that lights while a bud hovers over it.
-struct BudDropTarget: ViewModifier {
+struct LitBudDrop: ViewModifier {
     var cornerRadius: CGFloat
     let onDrop: (UUID) -> Bool
     @State private var targeted = false
