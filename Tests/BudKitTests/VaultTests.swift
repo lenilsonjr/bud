@@ -343,6 +343,87 @@ final class VaultTests: XCTestCase {
             XCTFail("An unknown folder is not listed")
         } catch VaultError.notFound {}
     }
+
+    func testAnEmojiATimeAndALengthReachTheRecordAndComeBack() async throws {
+        let vault = vault()
+        let records = try await vault.snapshot()
+        let area = try path(of: "Launch the newsletter", in: records)
+        let todo = try path(of: "Pick a name", in: records)
+        let at = Date(timeIntervalSince1970: 1_796_048_400)
+        try await vault.setEmoji(area, "🚀")
+        try await vault.setEmoji(todo, "👩‍💻")
+        try await vault.setWhen(todo, at)
+        try await vault.setLength(todo, 90)
+        let after = try await vault.snapshot()
+        let areaRecord = try XCTUnwrap(after.first { $0.path == area })
+        let todoRecord = try XCTUnwrap(after.first { $0.path == todo })
+        XCTAssertEqual(areaRecord.emoji, "🚀")
+        XCTAssertEqual(todoRecord.emoji, "👩‍💻")
+        XCTAssertEqual(todoRecord.when, at)
+        XCTAssertEqual(todoRecord.length, 90)
+        let text = try await vault.text(todo)
+        XCTAssertTrue(text.contains("emoji: 👩‍💻\nlength: 90\n"), text)
+
+        let back = Tree(records: after)
+        let bud = try XCTUnwrap(back.bud(Bud.id(forPath: todo)))
+        XCTAssertEqual(bud.emoji, "👩‍💻")
+        XCTAssertEqual(bud.length, 90)
+        XCTAssertEqual(back.records(), Tree(records: back.records()).records(), "a second trip changes nothing")
+
+        let data = try JSONEncoder().encode(back)
+        let decoded = try JSONDecoder().decode(Tree.self, from: data)
+        XCTAssertEqual(decoded.bud(bud.id)?.emoji, "👩‍💻")
+        XCTAssertEqual(decoded.bud(bud.id)?.length, 90)
+
+        try await vault.setEmoji(area, nil)
+        try await vault.setLength(todo, 0)
+        let cleared = try await vault.snapshot()
+        XCTAssertNil(cleared.first { $0.path == area }?.emoji)
+        XCTAssertNil(cleared.first { $0.path == todo }?.length)
+    }
+
+    func testAnEmojiThatIsNotOneEmojiIsRefused() async throws {
+        let vault = vault()
+        let records = try await vault.snapshot()
+        let area = try path(of: "Launch the newsletter", in: records)
+        for bad in ["🚀🚀", "a", "🚀 Launch", ":)"] {
+            do {
+                try await vault.setEmoji(area, bad)
+                XCTFail("\(bad) was taken")
+            } catch let error as VaultError {
+                XCTAssertEqual(error, .refused("Not one emoji: \(bad)"))
+            }
+        }
+        let after = try await vault.snapshot()
+        XCTAssertNil(after.first { $0.path == area }?.emoji)
+    }
+
+    func testBudEmojiTakesOneEmojiOfEveryShape() {
+        for text in ["🚀", "☀️", "✅", "👍🏽", "👩‍💻", "👨‍👩‍👧‍👦", "🏳️‍🌈", "🇧🇷", "#️⃣", "🏴\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}"] {
+            XCTAssertTrue(BudEmoji.isOne(text), text)
+        }
+        for text in ["", "a", "1", "#", "🚀🚀", "🚀 ", "🇧", "👩‍", "🏽"] {
+            XCTAssertFalse(BudEmoji.isOne(text), text)
+        }
+    }
+
+    func testATimedWhenIsTheSameInstantOnEveryDevice() throws {
+        let at = Date(timeIntervalSince1970: 1_796_048_400) // 2026-11-30 14:20 UTC
+        var here = Calendar(identifier: .gregorian)
+        here.timeZone = try XCTUnwrap(TimeZone(identifier: "America/Sao_Paulo"))
+        var there = Calendar(identifier: .gregorian)
+        there.timeZone = try XCTUnwrap(TimeZone(identifier: "Asia/Tokyo"))
+        let written = DayText.fileDate(at, calendar: here)
+        XCTAssertEqual(written, "2026-11-30T11:20:00-03:00")
+        XCTAssertEqual(DayText.date(fromFile: written, calendar: here), at)
+        XCTAssertEqual(DayText.date(fromFile: written, calendar: there), at, "the same instant in another zone")
+        XCTAssertEqual(DayText.date(fromFile: "2026-11-30T14:20:00Z", calendar: there), at)
+
+        let midnight = try XCTUnwrap(here.date(from: DateComponents(year: 2026, month: 11, day: 30)))
+        XCTAssertEqual(DayText.fileDate(midnight, calendar: here), "2026-11-30")
+        XCTAssertEqual(DayText.date(fromFile: "2026-11-30", calendar: here), midnight, "a day alone still loads")
+        XCTAssertNil(DayText.date(fromFile: "soon", calendar: here))
+    }
 }
 
 private final class Counter: @unchecked Sendable {

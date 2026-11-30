@@ -842,6 +842,20 @@ public final class BudStore: ObservableObject {
         write { [self] _ in try await edit(id) { try await $0.setPinned($1, pinned) } }
     }
 
+    /// One emoji before the bud's name; nil clears it. A text that is not one emoji changes nothing.
+    public func setEmoji(_ id: UUID, _ emoji: String?) {
+        guard emoji.map(BudEmoji.isOne) ?? true else { return }
+        commit { $0.setEmoji(id, emoji) }
+        write { [self] _ in try await edit(id) { try await $0.setEmoji($1, emoji) } }
+    }
+
+    /// How long the bud takes, in minutes; nil or zero clears it.
+    public func setLength(_ id: UUID, _ minutes: Int?) {
+        let minutes = minutes.flatMap { $0 > 0 ? $0 : nil }
+        commit { $0.setLength(id, minutes) }
+        write { [self] _ in try await edit(id) { try await $0.setLength($1, minutes) } }
+    }
+
     // MARK: Tags
 
     /// Adds a tag to a bud's own list, unless the bud carries it already.

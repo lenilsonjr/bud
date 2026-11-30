@@ -92,6 +92,10 @@ pub struct BudRecord {
     pub from: Option<String>,
     /// How a planted bud stands with its source, as in `moved 2026-11-05T21:00:00Z`.
     pub from_state: Option<String>,
+    /// One emoji shown before its name, as in `🚀`.
+    pub emoji: Option<String>,
+    /// How long it takes, in minutes.
+    pub length: Option<u32>,
     pub body: String,
     pub place: BudPlace,
     /// The tags of its frontmatter list; the `#tags` in its body are read from the body.
@@ -824,7 +828,19 @@ impl Vault {
         Ok(self.core().set_pinned(&path, pinned)?)
     }
 
-    /// The day to do the bud (`YYYY-MM-DD`); none clears it.
+    /// One emoji shown before the bud's name; none clears it. A text that is not one emoji is
+    /// refused.
+    pub fn set_emoji(&self, path: String, emoji: Option<String>) -> Result<()> {
+        Ok(self.core().set_emoji(&path, emoji.as_deref())?)
+    }
+
+    /// How long the bud takes, in minutes; none or zero clears it.
+    pub fn set_length(&self, path: String, minutes: Option<u32>) -> Result<()> {
+        Ok(self.core().set_length(&path, minutes)?)
+    }
+
+    /// The day to do the bud (`YYYY-MM-DD`), or a moment with its offset
+    /// (`2026-11-30T14:00:00-03:00`); none clears it.
     pub fn set_when(&self, path: String, when: Option<String>) -> Result<()> {
         Ok(self.core().set_when(&path, when.as_deref())?)
     }
@@ -1294,6 +1310,8 @@ impl From<bud_core::Bud> for BudRecord {
             source: bud.source,
             from: bud.from,
             from_state: bud.from_state,
+            emoji: bud.emoji,
+            length: bud.length,
             body: bud.body,
             place: bud.place.into(),
             tags: bud.tags,

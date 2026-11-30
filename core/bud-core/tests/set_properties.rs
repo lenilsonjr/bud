@@ -60,6 +60,8 @@ fn the_row_follows_every_property() {
         source: Some("phone".into()),
         from: None,
         from_state: None,
+        emoji: Some("🚀".into()),
+        length: Some(90),
     };
     vault.set_properties("Note.md", &props).unwrap();
     let bud = vault.bud("Note.md").unwrap().unwrap();
@@ -69,6 +71,8 @@ fn the_row_follows_every_property() {
     assert!(bud.pinned);
     assert_eq!(bud.created.as_deref(), Some("2026-10-02T11:00:00Z"));
     assert_eq!(bud.source.as_deref(), Some("phone"));
+    assert_eq!(bud.emoji.as_deref(), Some("🚀"));
+    assert_eq!(bud.length, Some(90));
     assert_eq!(bud.body, "Just a note\n");
 
     vault
@@ -115,4 +119,104 @@ fn an_unknown_path_is_an_error_and_writes_nothing() {
         .unwrap_err();
     assert!(matches!(err, bud_core::Error::NoSuchBud(_)));
     assert!(!dir.path().join("Missing.md").exists());
+}
+
+#[test]
+fn an_area_a_folder_and_a_todo_each_take_one_emoji() {
+    let (mut vault, dir, _index) = vault_with(&[
+        ("Garden.md", "An area\n"),
+        ("Garden/Seeds/Order.md", "---\nstate: open\n---\n"),
+    ]);
+    vault.set_emoji("Garden.md", Some("🌱")).unwrap();
+    vault
+        .set_emoji("Garden/Seeds/Order.md", Some("📦"))
+        .unwrap();
+    vault.set_emoji("Garden/Seeds", Some("🫘")).unwrap();
+
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("Garden.md")).unwrap(),
+        "---\nemoji: 🌱\n---\nAn area\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("Garden/Seeds/Order.md")).unwrap(),
+        "---\nstate: open\nemoji: 📦\n---\n"
+    );
+    let order = vault.bud("Garden/Seeds/Order.md").unwrap().unwrap();
+    assert_eq!(order.emoji.as_deref(), Some("📦"));
+    assert!(order.is_todo());
+
+    // The folder gained its own file beside it and kept its child.
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("Garden/Seeds.md")).unwrap(),
+        "---\nemoji: 🫘\n---\n"
+    );
+    assert!(vault.bud("Garden/Seeds").unwrap().is_none());
+    let folder = vault.bud("Garden/Seeds.md").unwrap().unwrap();
+    assert_eq!(folder.emoji.as_deref(), Some("🫘"));
+    let children = vault.children("Garden/Seeds.md").unwrap();
+    assert_eq!(children.len(), 1);
+    assert_eq!(children[0].path, "Garden/Seeds/Order.md");
+    assert_eq!(children[0].parent.as_deref(), Some("Garden/Seeds.md"));
+
+    let before = vault.all().unwrap();
+    vault.rescan().unwrap();
+    assert_eq!(vault.all().unwrap(), before, "a rescan reads the same");
+
+    vault.set_emoji("Garden.md", None).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("Garden.md")).unwrap(),
+        "---\n---\nAn area\n"
+    );
+}
+
+#[test]
+fn an_emoji_that_is_not_one_emoji_is_refused_and_writes_nothing() {
+    let (mut vault, dir, _index) = vault_with(&[("Note.md", "x")]);
+    for bad in ["🚀🚀", "a", "🚀 Launch", ":)"] {
+        let err = vault.set_emoji("Note.md", Some(bad)).unwrap_err();
+        assert!(matches!(err, bud_core::Error::Invalid(_)), "{bad}");
+        let props = Properties {
+            emoji: Some(bad.into()),
+            ..Default::default()
+        };
+        assert!(vault.set_properties("Note.md", &props).is_err());
+    }
+    let err = vault
+        .set_properties(
+            "Note.md",
+            &Properties {
+                length: Some(0),
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+    assert!(matches!(err, bud_core::Error::Invalid(_)));
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("Note.md")).unwrap(),
+        "x"
+    );
+    assert_eq!(vault.bud("Note.md").unwrap().unwrap().emoji, None);
+}
+
+#[test]
+fn a_length_and_a_timed_when_are_kept() {
+    let (mut vault, dir, _index) = vault_with(&[("Call.md", "---\nwhen: 2026-11-30\n---\n")]);
+    assert_eq!(
+        vault.bud("Call.md").unwrap().unwrap().when.as_deref(),
+        Some("2026-11-30"),
+        "a day alone still loads"
+    );
+    vault
+        .set_when("Call.md", Some("2026-11-30T14:00:00-03:00"))
+        .unwrap();
+    vault.set_length("Call.md", Some(45)).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("Call.md")).unwrap(),
+        "---\nwhen: 2026-11-30T14:00:00-03:00\nlength: 45\n---\n"
+    );
+    let bud = vault.bud("Call.md").unwrap().unwrap();
+    assert_eq!(bud.when.as_deref(), Some("2026-11-30T14:00:00-03:00"));
+    assert_eq!(bud.length, Some(45));
+    vault.set_length("Call.md", Some(0)).unwrap();
+    assert_eq!(vault.bud("Call.md").unwrap().unwrap().length, None);
 }

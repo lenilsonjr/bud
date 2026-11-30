@@ -20,6 +20,12 @@ pub struct Properties {
     /// How a planted bud stands with its source, as the device that keeps it live last saw it:
     /// `moved 2026-11-05T21:00:00Z`, `cancelled`, `closed` or `gone`. None while nothing happened.
     pub from_state: Option<String>,
+    /// One emoji shown before the bud's name, as in `🚀`. A value that is not one emoji reads as
+    /// none.
+    pub emoji: Option<String>,
+    /// How long the bud takes, in minutes, as in `90`. Zero or a value that is not a whole
+    /// number reads as none.
+    pub length: Option<u32>,
 }
 
 /// Split a file into its frontmatter YAML (without the `---` fences) and its body.
@@ -76,6 +82,10 @@ pub fn parse(yaml: &str) -> Properties {
         source: text("source"),
         from: text("from"),
         from_state: text("from-state"),
+        emoji: text("emoji").filter(|e| crate::emoji::is_emoji(e)),
+        length: text("length")
+            .and_then(|n| n.parse().ok())
+            .filter(|n| *n > 0),
     }
 }
 
@@ -183,7 +193,7 @@ pub fn write_layout(text: &str, layout: &Layout) -> String {
 }
 
 /// The keys this module writes, in the order new ones are appended.
-const KEYS: [&str; 8] = [
+const KEYS: [&str; 10] = [
     "state",
     "when",
     "due",
@@ -192,10 +202,12 @@ const KEYS: [&str; 8] = [
     "source",
     "from",
     "from-state",
+    "emoji",
+    "length",
 ];
 
 /// The text of each key as it is written; none means the key is absent.
-fn wanted(props: &Properties) -> [Option<String>; 8] {
+fn wanted(props: &Properties) -> [Option<String>; 10] {
     [
         props.state.map(|s| s.as_str().to_string()),
         props.when.as_deref().map(scalar),
@@ -205,7 +217,24 @@ fn wanted(props: &Properties) -> [Option<String>; 8] {
         props.source.as_deref().map(scalar),
         props.from.as_deref().map(scalar),
         props.from_state.as_deref().map(scalar),
+        props.emoji.as_deref().map(bare),
+        props.length.map(|n| n.to_string()),
     ]
+}
+
+/// A YAML scalar for `value`, plain whenever that reads back as the same string: an emoji is
+/// written as itself, unless it starts with a mark YAML reads otherwise, as `#️⃣` does.
+fn bare(value: &str) -> String {
+    let plain = !value.contains(['\n', '\r', '\t', ':', '"', '\''])
+        && matches!(
+            serde_yaml::from_str::<serde_yaml::Value>(value),
+            Ok(serde_yaml::Value::String(ref s)) if s == value
+        );
+    if plain {
+        value.to_string()
+    } else {
+        scalar(value)
+    }
 }
 
 /// A YAML scalar for `value`: plain when that reads back as the same string, else double-quoted.
@@ -293,13 +322,20 @@ fn unchanged(key: usize, chunk: &str, current: &Properties) -> bool {
         4 => existing.created == current.created,
         5 => existing.source == current.source,
         6 => existing.from == current.from,
-        _ => existing.from_state == current.from_state,
+        7 => existing.from_state == current.from_state,
+        8 => existing.emoji == current.emoji,
+        _ => existing.length == current.length,
     }
 }
 
-fn edit_block(yaml: &str, current: &Properties, wanted: &[Option<String>; 8], eol: &str) -> String {
+fn edit_block(
+    yaml: &str,
+    current: &Properties,
+    wanted: &[Option<String>; 10],
+    eol: &str,
+) -> String {
     let mut out = String::with_capacity(yaml.len() + 64);
-    let mut seen = [false; 8];
+    let mut seen = [false; KEYS.len()];
     let mut lines = yaml.split_inclusive('\n').peekable();
     while let Some(line) = lines.next() {
         let hit = KEYS.iter().position(|key| {
@@ -359,6 +395,8 @@ mod tests {
             source: Some("phone".into()),
             from: None,
             from_state: None,
+            emoji: None,
+            length: None,
         }
     }
 
@@ -538,6 +576,8 @@ mod tests {
                 source: Some("phone".into()),
                 from: None,
                 from_state: None,
+                emoji: None,
+                length: None,
             }
         );
     }
@@ -628,6 +668,71 @@ mod tests {
             order: vec!["tags".into()],
         };
         assert_eq!(write_layout("Hi\n", &wanted), "---\ntags: [a]\n---\nHi\n");
+    }
+
+    #[test]
+    fn an_emoji_and_a_length_are_written_last_and_read_back() {
+        let props = Properties {
+            state: Some(State::Open),
+            emoji: Some("🚀".into()),
+            length: Some(90),
+            ..Default::default()
+        };
+        let out = write("Body\n", &props);
+        assert_eq!(out, "---\nstate: open\nemoji: 🚀\nlength: 90\n---\nBody\n");
+        assert_eq!(parse(split(&out).0.unwrap()), props);
+        assert_eq!(write(&out, &props), out, "a second write changes nothing");
+    }
+
+    #[test]
+    fn an_emoji_yaml_reads_otherwise_is_quoted() {
+        for emoji in ["#️⃣", "*️⃣", "👩‍💻", "🇧🇷"] {
+            let props = Properties {
+                emoji: Some(emoji.into()),
+                ..Default::default()
+            };
+            let out = write("", &props);
+            assert_eq!(parse(split(&out).0.unwrap()).emoji.as_deref(), Some(emoji));
+        }
+    }
+
+    #[test]
+    fn an_emoji_that_is_not_one_and_a_length_that_is_not_minutes_read_as_none() {
+        let props = parse("emoji: 🚀🚀\nlength: soon\n");
+        assert_eq!((props.emoji, props.length), (None, None));
+        let props = parse("emoji: Launch\nlength: 0\n");
+        assert_eq!((props.emoji, props.length), (None, None));
+        assert_eq!(parse("length: -5\n").length, None);
+        assert_eq!(parse("length: \"45\"\n").length, Some(45));
+    }
+
+    #[test]
+    fn a_when_with_a_time_of_day_is_kept_as_written() {
+        for when in [
+            "2026-11-30T14:00:00Z",
+            "2026-11-30T09:30:00-03:00",
+            "2026-11-30T23:15:00+05:30",
+        ] {
+            let props = Properties {
+                when: Some(when.into()),
+                ..Default::default()
+            };
+            let out = write("", &props);
+            assert_eq!(out, format!("---\nwhen: {when}\n---\n"), "written plain");
+            assert_eq!(parse(split(&out).0.unwrap()).when.as_deref(), Some(when));
+        }
+    }
+
+    #[test]
+    fn a_when_with_only_a_day_still_reads() {
+        assert_eq!(
+            parse("when: 2026-11-30\n").when.as_deref(),
+            Some("2026-11-30")
+        );
+        let text = "---\nwhen: 2026-11-30\nlength: 30\n---\nB\n";
+        let read = parse(split(text).0.unwrap());
+        assert_eq!(read.length, Some(30));
+        assert_eq!(write(text, &read), text);
     }
 
     #[test]

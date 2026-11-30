@@ -40,6 +40,19 @@ final class SidebarTests: XCTestCase {
         XCTAssertEqual(Mirror(reflecting: rows[0]).children.map(\.label), ["id", "emoji", "name"], "No count and no badge")
     }
 
+    func testAnAreasOwnEmojiComesBeforeItsName() {
+        var tree = Tree()
+        let area = tree.add("Garden", todo: false, under: rootID)
+        tree.setEmoji(area.id, "🌱")
+        let named = tree.add("🚀 Launch", todo: false, under: rootID)
+        tree.setEmoji(named.id, "📦")
+        let rows = SidebarItem.areas(in: tree)
+        XCTAssertEqual(rows.map(\.emoji), ["🌱", "📦"])
+        XCTAssertEqual(rows.map(\.name), ["Garden", "🚀 Launch"], "the name stays as written")
+        tree.setEmoji(area.id, "two words")
+        XCTAssertNil(tree.bud(area.id)?.emoji, "a text that is not one emoji clears it")
+    }
+
     func testANameThatIsOnlyAnEmojiKeepsItAsTheName() {
         XCTAssertEqual(AreaRow.split("🌱").0, nil)
         XCTAssertEqual(AreaRow.split("🌱").1, "🌱")

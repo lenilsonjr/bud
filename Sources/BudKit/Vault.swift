@@ -34,12 +34,19 @@ public struct BudRecord: Codable, Hashable, Sendable {
     public var place: BudPlace
     /// The tags in the bud's own list: its frontmatter `tags`, not the `#tags` in its body.
     public var tags: [String]
+    /// One emoji shown before its name, as in `🚀`: its frontmatter `emoji`.
+    public var emoji: String?
+    /// How long it takes, in minutes: its frontmatter `length`.
+    public var length: Int?
 
     public init(
         path: String, parent: String? = nil, title: String, kind: BudKind = .note, state: BudState? = nil,
         when: Date? = nil, due: Date? = nil, pinned: Bool = false, created: Date? = nil, source: String? = nil,
-        from: String? = nil, fromState: String? = nil, body: String = "", place: BudPlace = .everything, tags: [String] = []
+        from: String? = nil, fromState: String? = nil, body: String = "", place: BudPlace = .everything, tags: [String] = [],
+        emoji: String? = nil, length: Int? = nil
     ) {
+        self.emoji = emoji
+        self.length = length
         self.from = from
         self.fromState = fromState
         self.path = path
@@ -235,6 +242,10 @@ public protocol Vault: Sendable {
     /// How a planted bud stands with its source; nil clears it.
     func setFromState(_ path: String, _ state: String?) async throws
     func setPinned(_ path: String, _ pinned: Bool) async throws
+    /// One emoji shown before the bud's name; nil clears it. A text that is not one emoji is refused.
+    func setEmoji(_ path: String, _ emoji: String?) async throws
+    /// How long the bud takes, in minutes; nil or zero clears it.
+    func setLength(_ path: String, _ minutes: Int?) async throws
     /// Returns the new path.
     func rename(_ path: String, to title: String) async throws -> String
     /// Gives the bud and its branch a new parent, last among its children; nil is the top level.

@@ -39,12 +39,19 @@ public struct Bud: Identifiable, Codable, Hashable, Sendable {
     /// The tags in the bud's own list (its frontmatter `tags`). The `#tags` in its body are read
     /// from the body: see `allTags`.
     public var tags: [String]
+    /// One emoji shown before its name, as in `🚀`: its frontmatter `emoji`. Nil for most buds.
+    public var emoji: String?
+    /// How long it takes, in minutes: its frontmatter `length`.
+    public var length: Int?
 
     public init(
         id: UUID = UUID(), text: String, state: BudState? = nil, parent: UUID = rootID, order: Double = 0,
         body: String = "", when: Date? = nil, due: Date? = nil, pinned: Bool = false, created: Date = Date(),
-        source: String? = nil, from: String? = nil, fromState: String? = nil, tags: [String] = []
+        source: String? = nil, from: String? = nil, fromState: String? = nil, tags: [String] = [],
+        emoji: String? = nil, length: Int? = nil
     ) {
+        self.emoji = emoji
+        self.length = length
         self.source = source
         self.from = from
         self.fromState = fromState
@@ -78,6 +85,8 @@ public struct Bud: Identifiable, Codable, Hashable, Sendable {
         from = try c.decodeIfPresent(String.self, forKey: .from)
         fromState = try c.decodeIfPresent(String.self, forKey: .fromState)
         tags = try c.decodeIfPresent([String].self, forKey: .tags) ?? []
+        emoji = try c.decodeIfPresent(String.self, forKey: .emoji)
+        length = try c.decodeIfPresent(Int.self, forKey: .length)
     }
 
     public var isTodo: Bool { state != nil }
@@ -457,6 +466,18 @@ public struct Tree: Codable, Equatable, Sendable {
     public mutating func setDue(_ id: UUID, _ due: Date?) {
         guard let i = buds.firstIndex(where: { $0.id == id }) else { return }
         buds[i].due = due
+    }
+
+    /// One emoji before the bud's name; nil, or a text that is not one emoji, clears it.
+    public mutating func setEmoji(_ id: UUID, _ emoji: String?) {
+        guard let i = buds.firstIndex(where: { $0.id == id }) else { return }
+        buds[i].emoji = emoji.flatMap { BudEmoji.isOne($0) ? $0 : nil }
+    }
+
+    /// How long the bud takes, in minutes; nil or no minutes clears it.
+    public mutating func setLength(_ id: UUID, _ minutes: Int?) {
+        guard let i = buds.firstIndex(where: { $0.id == id }) else { return }
+        buds[i].length = minutes.flatMap { $0 > 0 ? $0 : nil }
     }
 
     public mutating func setPinned(_ id: UUID, _ pinned: Bool) {

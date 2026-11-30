@@ -39,13 +39,17 @@ public enum SidebarItem: Hashable, Sendable {
 /// An area's row: its emoji and its name, and nothing else.
 public struct AreaRow: Hashable, Sendable {
     public let id: UUID
-    /// The emoji the name starts with, when it starts with one.
+    /// The bud's own emoji, else the emoji the name starts with, when it starts with one.
     public let emoji: String?
     public let name: String
 
     public init(_ bud: Bud) {
         id = bud.id
-        (emoji, name) = Self.split(bud.text)
+        if let own = bud.emoji {
+            (emoji, name) = (own, bud.text.trimmingCharacters(in: .whitespaces))
+        } else {
+            (emoji, name) = Self.split(bud.text)
+        }
     }
 
     /// A leading emoji and the rest of the text, trimmed; the whole text when it starts with none.

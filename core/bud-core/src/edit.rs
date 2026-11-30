@@ -401,7 +401,9 @@ impl Vault {
         self.set_properties(path, &props)
     }
 
-    /// Set `when` (`YYYY-MM-DD`) on one bud; none or an empty day removes it.
+    /// Set `when` on one bud: a day (`YYYY-MM-DD`) or a moment with its offset
+    /// (`2026-11-30T14:00:00-03:00`), which every device reads as the same instant; none or an
+    /// empty day removes it.
     pub fn set_when(&mut self, path: &str, when: Option<&str>) -> Result<()> {
         let mut props = self.properties_of(path)?;
         props.when = when.filter(|day| !day.is_empty()).map(str::to_string);
@@ -433,6 +435,21 @@ impl Vault {
         self.set_properties(path, &props)
     }
 
+    /// Set `emoji` on one bud: one emoji, as in `🚀`; none or an empty one removes it. A text
+    /// that is not one emoji is refused. A bud that is only a folder gets its file first.
+    pub fn set_emoji(&mut self, path: &str, emoji: Option<&str>) -> Result<()> {
+        let mut props = self.properties_of(path)?;
+        props.emoji = emoji.filter(|e| !e.is_empty()).map(str::to_string);
+        self.set_properties(path, &props)
+    }
+
+    /// Set `length` on one bud, in minutes; none or zero removes it.
+    pub fn set_length(&mut self, path: &str, minutes: Option<u32>) -> Result<()> {
+        let mut props = self.properties_of(path)?;
+        props.length = minutes.filter(|n| *n > 0);
+        self.set_properties(path, &props)
+    }
+
     fn properties_of(&self, path: &str) -> Result<Properties> {
         let bud = self
             .bud(path)?
@@ -446,6 +463,8 @@ impl Vault {
             source: bud.source,
             from: bud.from,
             from_state: bud.from_state,
+            emoji: bud.emoji,
+            length: bud.length,
         })
     }
 

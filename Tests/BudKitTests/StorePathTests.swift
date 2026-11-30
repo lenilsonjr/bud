@@ -123,6 +123,8 @@ private actor FolderVault: Vault {
     func setDue(_ path: String, _ due: Date?) async throws { records[try file(path)].due = due }
     func setPinned(_ path: String, _ pinned: Bool) async throws { records[try file(path)].pinned = pinned }
     func setFromState(_ path: String, _ state: String?) async throws { records[try file(path)].fromState = state }
+    func setEmoji(_ path: String, _ emoji: String?) async throws { records[try file(path)].emoji = emoji }
+    func setLength(_ path: String, _ minutes: Int?) async throws { records[try file(path)].length = minutes }
     private var maps: [SharedMap: [String: String]] = [:]
     func shared(_ map: SharedMap) async throws -> [String: String] { maps[map] ?? [:] }
     func setShared(_ map: SharedMap, _ key: String, _ value: String?) async throws { maps[map, default: [:]][key] = value }

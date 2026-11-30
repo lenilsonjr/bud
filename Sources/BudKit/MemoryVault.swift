@@ -72,6 +72,8 @@ public actor MemoryVault: Vault {
         if let due = bud.due { keys.append("due: \(DayText.fileDate(due))") }
         if bud.pinned { keys.append("pinned: true") }
         if let from = bud.from { keys.append("from: \(from)") }
+        if let emoji = bud.emoji { keys.append("emoji: \(emoji)") }
+        if let length = bud.length { keys.append("length: \(length)") }
         if !bud.tags.isEmpty { keys.append("tags: [\(bud.tags.joined(separator: ", "))]") }
         return (keys.isEmpty ? "" : "---\n" + keys.joined(separator: "\n") + "\n---\n") + bud.body
     }
@@ -175,6 +177,20 @@ public actor MemoryVault: Vault {
 
     public func setPinned(_ path: String, _ pinned: Bool) async throws {
         tree.setPinned(try known(path), pinned)
+        save()
+    }
+
+    /// Refuses a text that is not one emoji, as the vault on disk does.
+    public func setEmoji(_ path: String, _ emoji: String?) async throws {
+        let id = try known(path)
+        let emoji = emoji.flatMap { $0.isEmpty ? nil : $0 }
+        if let emoji, !BudEmoji.isOne(emoji) { throw VaultError.refused("Not one emoji: \(emoji)") }
+        tree.setEmoji(id, emoji)
+        save()
+    }
+
+    public func setLength(_ path: String, _ minutes: Int?) async throws {
+        tree.setLength(try known(path), minutes)
         save()
     }
 
