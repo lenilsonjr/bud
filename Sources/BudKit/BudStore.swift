@@ -24,10 +24,11 @@ public enum Place: String, CaseIterable, Sendable {
 public final class BudStore: ObservableObject {
     @Published public private(set) var tree: Tree {
         didSet {
+            treeGeneration += 1
             links = LinkGraph(tree)
             backlinkCache = [:]
             dropGoneFacets()
-            calendarState.keep(threads: Set(tree.children(of: rootID).map(\.id)))
+            calendarState.keep(threads: Set(tree.children(of: rootID).map(\.id) + [inboxID]))
             regroup()
             dayCache = nil
         }
@@ -347,6 +348,9 @@ public final class BudStore: ObservableObject {
     private var inFlight = 0
     /// Counts local changes, so a snapshot taken before one is never applied after it.
     private var generation = 0
+    /// Moves with every change to the tree, here or read from the vault: what a view keys a
+    /// cache of the tree's reads on.
+    public private(set) var treeGeneration = 0
     /// Counts saved lenses kept or let go here, so a read of the vault taken before one is
     /// never applied after it.
     private var lensEdits = 0
@@ -1024,13 +1028,21 @@ public final class BudStore: ObservableObject {
             book.learn(id, at: path)
             try await edit(id) { try await $0.setWhen($1, planted.when) }
             try await edit(id) { try await $0.setLength($1, planted.length) }
+            // A link the vault refuses is left out; the ones it took stay.
+            var failed = 0
             for target in linked {
-                try await edit(id) { try await $0.linkTodo($1, to: self.path(target)) }
+                do {
+                    try await edit(id) { try await $0.linkTodo($1, to: self.path(target)) }
+                } catch {
+                    failed += 1
+                }
             }
+            let planted = "Planted \(planted.text) in the Inbox"
+            let message = failed == 0 ? planted : "\(planted). \(failed) of \(linked.count) links could not be written"
+            toasts.show(Undoable(message: message) { [weak self] in
+                Task { @MainActor in self?.remove(id) }
+            })
         }
-        toasts.show(Undoable(message: "Planted \(planted.text) in the Inbox") { [weak self] in
-            Task { @MainActor in self?.remove(id) }
-        })
         return planted
     }
 

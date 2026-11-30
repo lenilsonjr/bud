@@ -281,4 +281,20 @@ final class CalendarTests: XCTestCase {
         XCTAssertEqual(tree.progress(of: hour.id), ProgressRecord(done: 1, total: 2))
         XCTAssertEqual(tree.bud(pick.id)?.parent, pick.parent, "The linked to-dos stay in their areas")
     }
+
+    func testTheInboxIsAThreadOnceItHoldsAToDoWithADay() throws {
+        var tree = world()
+        let roots = tree.children(of: rootID).count
+        XCTAssertFalse(CalendarThread.list(in: tree).contains { $0.id == inboxID })
+        let hour = try XCTUnwrap(tree.plant(NewTodoDraft(name: "Planning hour", slot: HourSlot(day: at(3), start: 8 * 60, length: 60)), calendar: calendar))
+        let threads = CalendarThread.list(in: tree)
+        XCTAssertEqual(threads.last, CalendarThread(id: inboxID, title: "Inbox", tone: .at(roots)), "Last, in the tone next in turn")
+        let entry = try XCTUnwrap(entries(tree).first { $0.id == hour.id })
+        XCTAssertEqual([entry.thread], [inboxID])
+        XCTAssertEqual(entry.tone, ThreadTone.at(roots))
+        var state = CalendarState()
+        state.toggle(thread: inboxID)
+        let plan = CalendarDays.day(containing: now, now: now, entries: entries(tree), state: state, calendar: calendar)
+        XCTAssertFalse(plan.blocks.contains { $0.entry == hour.id }, "Hidden with its thread")
+    }
 }

@@ -119,10 +119,28 @@ public struct HourSlot: Hashable, Sendable {
         return drop(on: day, at: minutes, length: length, calendar: calendar)
     }
 
+    /// The due a to-do keeps when it is dropped into the slot: a due with a time on the slot's
+    /// day would end the block there whatever its length, so it keeps its day and loses its
+    /// time; any other due is kept as it is.
+    public func due(keeping due: Date?, calendar: Calendar) -> Date? {
+        guard let due, calendar.isDate(due, inSameDayAs: day), CalendarDays.isTimed(due, calendar: calendar) else { return due }
+        return calendar.startOfDay(for: due)
+    }
+
     /// The length a block's bottom edge pulled by `minutes` gives: snapped to the quarter hour,
     /// never under one.
     public static func stretched(_ length: Int, by minutes: Int) -> Int {
         max(step, snapped(length + minutes))
+    }
+}
+
+extension Bud {
+    /// Whether its block's bottom edge sets its length: a to-do with a time on its `when` and
+    /// no due with a time that day ending the block instead.
+    public func stretches(calendar: Calendar) -> Bool {
+        guard isTodo, let when, CalendarDays.isTimed(when, calendar: calendar) else { return false }
+        guard let due else { return true }
+        return !(calendar.isDate(due, inSameDayAs: when) && CalendarDays.isTimed(due, calendar: calendar))
     }
 }
 

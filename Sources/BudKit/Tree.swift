@@ -213,7 +213,11 @@ public struct Tree: Codable, Equatable, Sendable {
 
     /// Descendants in reading order: each bud before its children, siblings in their order.
     public func walk(under id: UUID) -> [Bud] {
-        let index = childIndex()
+        walk(under: id, index: childIndex())
+    }
+
+    /// The same, from a child index read once by the caller, for a walk of more than one root.
+    func walk(under id: UUID, index: [UUID: [Bud]]) -> [Bud] {
         var out: [Bud] = []
         // Each bud before its children: a stack of the siblings still to read, last first.
         var stack = Array((index[id] ?? []).reversed())

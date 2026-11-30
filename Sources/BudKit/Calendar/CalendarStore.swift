@@ -48,24 +48,27 @@ extension BudStore {
     public func schedule(_ id: UUID, in slot: HourSlot) -> Bool {
         guard let bud = tree.bud(id), bud.isTodo else { return false }
         let new = slot.when(calendar: calendar)
-        let (oldWhen, oldLength) = (bud.when, bud.length)
-        guard new != oldWhen || slot.length != oldLength else { return true }
+        let (oldWhen, oldLength, oldDue) = (bud.when, bud.length, bud.due)
+        let due = slot.due(keeping: oldDue, calendar: calendar)
+        guard new != oldWhen || slot.length != oldLength || due != oldDue else { return true }
         setWhen(id, new)
         if slot.length != oldLength { setLength(id, slot.length) }
+        if due != oldDue { setDue(id, due) }
         let label = "\(DayText.short(new, calendar: calendar)), \(CalendarDays.time(slot.start))"
         toasts.show(Undoable(message: "Scheduled \(bud.text) for \(label)", systemImage: "calendar") { [weak self] in
             Task { @MainActor in
                 self?.setWhen(id, oldWhen)
                 if slot.length != oldLength { self?.setLength(id, oldLength) }
+                if due != oldDue { self?.setDue(id, oldDue) }
             }
         })
         return true
     }
 
-    /// Gives a timed to-do a new length, from its block's bottom edge. A note, a to-do with no
-    /// time, or the length it has changes nothing.
+    /// Gives a timed to-do a new length, from its block's bottom edge. A bud whose block the
+    /// length does not end, or the length it has, changes nothing.
     public func resize(_ id: UUID, to minutes: Int) {
-        guard let bud = tree.bud(id), bud.isTodo, bud.when != nil, bud.length != minutes else { return }
+        guard let bud = tree.bud(id), bud.stretches(calendar: calendar), bud.length != minutes else { return }
         setLength(id, minutes)
     }
 

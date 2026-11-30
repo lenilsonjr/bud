@@ -36,11 +36,20 @@ public struct CalendarThread: Hashable, Identifiable, Sendable {
     public let title: String
     public let tone: ThreadTone
 
-    /// Every thread under Everything in its order, coloured in turn.
+    /// Every thread under Everything in its order, coloured in turn, then the Inbox when it
+    /// holds a to-do with a day.
     public static func list(in tree: Tree) -> [CalendarThread] {
-        tree.children(of: rootID).enumerated().map { index, bud in
+        let roots = tree.children(of: rootID)
+        let threads = roots.enumerated().map { index, bud in
             CalendarThread(id: bud.id, title: bud.text, tone: .at(index))
         }
+        let dated = tree.walk(under: inboxID).contains { $0.isTodo && ($0.when != nil || $0.due != nil) }
+        return dated ? threads + [inbox(after: roots.count)] : threads
+    }
+
+    /// The Inbox as a thread, in the tone next in turn after `count` threads.
+    static func inbox(after count: Int) -> CalendarThread {
+        CalendarThread(id: inboxID, title: "Inbox", tone: .at(count))
     }
 }
 
@@ -78,7 +87,8 @@ public struct CalendarEntry: Hashable, Identifiable, Sendable {
         var out: [CalendarEntry] = []
         var thread: CalendarThread?
         var index = -1
-        for bud in tree.walk(under: rootID) {
+        let children = tree.childIndex()
+        for bud in tree.walk(under: rootID, index: children) {
             if bud.parent == rootID {
                 index += 1
                 thread = CalendarThread(id: bud.id, title: bud.text, tone: .at(index))
@@ -87,8 +97,8 @@ public struct CalendarEntry: Hashable, Identifiable, Sendable {
             if let entry = entry(bud, thread: thread, calendar: calendar) { out.append(entry) }
         }
         // The Inbox's to-dos, an hour planted from the calendar among them, under the Inbox.
-        let inbox = CalendarThread(id: inboxID, title: "Inbox", tone: .leaf)
-        for bud in tree.walk(under: inboxID) where bud.isTodo {
+        let inbox = CalendarThread.inbox(after: (children[rootID] ?? []).count)
+        for bud in tree.walk(under: inboxID, index: children) where bud.isTodo {
             if let entry = entry(bud, thread: inbox, calendar: calendar) { out.append(entry) }
         }
         return out
