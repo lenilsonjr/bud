@@ -230,6 +230,18 @@ public protocol Vault: Sendable {
     func counts(_ path: String) async throws -> CountsRecord
     /// The open to-do to do next under a bud, or anywhere when `under` is nil.
     func nextStep(under: String?, date: Date) async throws -> RowRecord?
+    /// The to-dos the to-do at `path` links to from the list lines of its body, each once, with
+    /// their state.
+    func linkedTodos(_ path: String) async throws -> [BudRecord]
+    /// Links the to-do at `target` inside the to-do at `path`, as a list line in its body. The
+    /// target stays where it is.
+    func linkTodo(_ path: String, to target: String) async throws
+    /// Takes the links to `target` out of the to-do at `path`.
+    func unlinkTodo(_ path: String, from target: String) async throws
+    /// Checks or unchecks a link: the state is set on the to-do it points to, nothing is copied.
+    func checkLinked(_ path: String, _ target: String, _ state: BudState) async throws
+    /// Done to-dos out of the children and the linked to-dos of the bud at `path`.
+    func progress(_ path: String) async throws -> ProgressRecord
     /// Adds a tag to a bud's own list. A bud that carries it already, in its list or as a `#tag`
     /// in its body, stays as it is.
     func addTag(_ path: String, _ tag: String) async throws
@@ -284,4 +296,11 @@ extension Vault {
     public func pathAfterEdit(_ path: String) -> String { path }
     public func picture(of path: String) async throws -> Data? { nil }
     public func listing(_ folder: String?) async throws -> ListingRecord { ListingRecord() }
+    public func linkedTodos(_ path: String) async throws -> [BudRecord] { [] }
+    public func linkTodo(_ path: String, to target: String) async throws { throw VaultError.refused("linked to-dos") }
+    public func unlinkTodo(_ path: String, from target: String) async throws { throw VaultError.refused("linked to-dos") }
+    public func checkLinked(_ path: String, _ target: String, _ state: BudState) async throws {
+        throw VaultError.refused("linked to-dos")
+    }
+    public func progress(_ path: String) async throws -> ProgressRecord { ProgressRecord(done: 0, total: 0) }
 }

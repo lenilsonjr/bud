@@ -46,6 +46,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 pub use attachments::Attachment;
 pub use journal::{JournalLine, JOURNAL};
+pub use links::Progress;
 pub use links::{Embed, Link};
 pub use listing::{FileEntry, Listing, Repository};
 pub use peer::{

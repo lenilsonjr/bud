@@ -12,8 +12,11 @@
 //! bud's own folder comes first, then the one beside the bud's file, then the one at the root.
 //! More than one at the first rank that has any, or none at all, leaves it unresolved. Trash is
 //! never a target.
+//!
+//! A to-do holds another to-do by a link on a list line of its body, `- [[Other to-do]]`: the
+//! linked to-do stays where it lives, and checking the link checks it.
 
-use crate::{lock, prose, Result, Vault};
+use crate::{lock, prose, Bud, Error, Result, State, Vault};
 use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::HashMap;
 
@@ -492,6 +495,160 @@ impl Vault {
             .into_iter()
             .filter(|e| e.to.as_deref() == Some(path))
             .collect())
+    }
+}
+
+/// How far a to-do is: its done to-dos out of all of them, its own children and the to-dos it
+/// links to counted once each.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Progress {
+    pub done: usize,
+    pub total: usize,
+}
+
+/// Whether the line around byte `at` of `body` is a list item: `- `, `* ` or `+ ` first.
+fn on_list_line(body: &str, at: usize) -> bool {
+    let start = body[..at].rfind('\n').map_or(0, |i| i + 1);
+    let line = body[start..].trim_start();
+    ["- ", "* ", "+ "].iter().any(|mark| line.starts_with(mark))
+}
+
+/// The byte range of the line around `at`, its line ending included.
+fn line_around(body: &str, at: usize) -> std::ops::Range<usize> {
+    let start = body[..at].rfind('\n').map_or(0, |i| i + 1);
+    let end = body[at..].find('\n').map_or(body.len(), |i| at + i + 1);
+    start..end
+}
+
+impl Vault {
+    /// The to-dos the to-do at `path` links to from the list lines of its body, in the order
+    /// they appear, each once. A link to a note, to itself, or to no bud is left out.
+    pub fn linked_todos(&self, path: &str) -> Result<Vec<Bud>> {
+        let mut out: Vec<Bud> = Vec::new();
+        for (_, bud) in self.linked_lines(path)? {
+            if !out.iter().any(|b| b.path == bud.path) {
+                out.push(bud);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Each list-line link of the bud at `path` that resolves to a to-do, with the byte offset
+    /// of the link in its body.
+    fn linked_lines(&self, path: &str) -> Result<Vec<(usize, Bud)>> {
+        let bud = self
+            .bud(path)?
+            .ok_or_else(|| Error::NoSuchBud(path.to_string()))?;
+        let mut out = Vec::new();
+        for parsed in parse(&bud.body) {
+            if parsed.kind != Kind::Link || !on_list_line(&bud.body, parsed.position) {
+                continue;
+            }
+            let Some(to) = resolve(&lock(&self.conn), &parsed.target)? else {
+                continue;
+            };
+            if to == bud.path {
+                continue;
+            }
+            if let Some(target) = self.bud(&to)?.filter(Bud::is_todo) {
+                out.push((parsed.position, target));
+            }
+        }
+        Ok(out)
+    }
+
+    /// Link the to-do at `target` inside the to-do at `path`: a list line `- [[Title]]` at the end
+    /// of its body, by the target's path when its title names more than one bud. The target
+    /// stays where it is. A to-do linked already is left as it is.
+    pub fn link_todo(&mut self, path: &str, target: &str) -> Result<()> {
+        let bud = self
+            .bud(path)?
+            .ok_or_else(|| Error::NoSuchBud(path.to_string()))?;
+        let other = self
+            .bud(target)?
+            .ok_or_else(|| Error::NoSuchBud(target.to_string()))?;
+        if !bud.is_todo() || !other.is_todo() {
+            return Err(Error::Invalid(format!(
+                "{path} and {target} must both be to-dos"
+            )));
+        }
+        if bud.path == other.path {
+            return Err(Error::Invalid(format!("{path} cannot hold itself")));
+        }
+        if self
+            .linked_todos(path)?
+            .iter()
+            .any(|b| b.path == other.path)
+        {
+            return Ok(());
+        }
+        let written = if resolve(&lock(&self.conn), &other.title)?.as_deref() == Some(target) {
+            other.title.clone()
+        } else {
+            target.strip_suffix(".md").unwrap_or(target).to_string()
+        };
+        let mut body = bud.body.clone();
+        if !body.is_empty() && !body.ends_with('\n') {
+            body.push('\n');
+        }
+        body.push_str(&format!("- [[{written}]]\n"));
+        self.set_body(path, &body)
+    }
+
+    /// Take out of the to-do at `path` every list line that links to the to-do at `target`. The
+    /// target itself is untouched.
+    pub fn unlink_todo(&mut self, path: &str, target: &str) -> Result<()> {
+        let lines: Vec<_> = self
+            .linked_lines(path)?
+            .into_iter()
+            .filter(|(_, bud)| bud.path == target)
+            .map(|(at, _)| at)
+            .collect();
+        if lines.is_empty() {
+            return Ok(());
+        }
+        let body = self.bud(path)?.map(|b| b.body).unwrap_or_default();
+        let gone: Vec<_> = lines.iter().map(|&at| line_around(&body, at)).collect();
+        let kept: String = body
+            .split_inclusive('\n')
+            .scan(0, |offset, line| {
+                let start = *offset;
+                *offset += line.len();
+                Some((start, line))
+            })
+            .filter(|(start, _)| !gone.iter().any(|range| range.start == *start))
+            .map(|(_, line)| line)
+            .collect();
+        self.set_body(path, &kept)
+    }
+
+    /// Check or uncheck the link to `target` in the to-do at `path`: the state is set on the
+    /// to-do the link points to, where it lives. Nothing is copied into `path`.
+    pub fn check_linked(&mut self, path: &str, target: &str, state: State) -> Result<()> {
+        if !self.linked_todos(path)?.iter().any(|b| b.path == target) {
+            return Err(Error::Invalid(format!("{path} holds no link to {target}")));
+        }
+        self.set_state(target, Some(state))
+    }
+
+    /// The to-dos among the children of the bud at `path` and the to-dos it links to, done out
+    /// of all, each counted once. Nothing here changes the bud's own state: a to-do with open
+    /// to-dos inside stays as it is.
+    pub fn progress(&self, path: &str) -> Result<Progress> {
+        let mut todos: Vec<Bud> = self
+            .children(path)?
+            .into_iter()
+            .filter(Bud::is_todo)
+            .collect();
+        for bud in self.linked_todos(path)? {
+            if !todos.iter().any(|b| b.path == bud.path) {
+                todos.push(bud);
+            }
+        }
+        Ok(Progress {
+            done: todos.iter().filter(|b| b.is_done()).count(),
+            total: todos.len(),
+        })
     }
 }
 

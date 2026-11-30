@@ -218,6 +218,22 @@ pub struct CountsRecord {
     pub open_todos: u64,
 }
 
+/// How far a to-do is: done to-dos out of its children and the to-dos it links to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct ProgressRecord {
+    pub done: u64,
+    pub total: u64,
+}
+
+impl From<bud_core::Progress> for ProgressRecord {
+    fn from(progress: bud_core::Progress) -> Self {
+        ProgressRecord {
+            done: progress.done as u64,
+            total: progress.total as u64,
+        }
+    }
+}
+
 /// Told once per batch of changes made outside the app, after the index has followed them.
 /// `paths` are relative to the vault root and `/`-separated.
 #[uniffi::export(callback_interface)]
@@ -974,6 +990,36 @@ impl Vault {
     /// bud's file names the folder of its children.
     pub fn listing(&self, folder: String) -> Result<ListingRecord> {
         Ok(self.core().listing(&folder)?.into())
+    }
+
+    /// The to-dos the to-do at `path` links to from list lines, each once, with their state.
+    pub fn linked_todos(&self, path: String) -> Result<Vec<BudRecord>> {
+        Ok(self
+            .core()
+            .linked_todos(&path)?
+            .into_iter()
+            .map(Into::into)
+            .collect())
+    }
+
+    /// Link the to-do at `target` inside the to-do at `path`; the target stays where it is.
+    pub fn link_todo(&self, path: String, target: String) -> Result<()> {
+        Ok(self.core().link_todo(&path, &target)?)
+    }
+
+    /// Take the links to `target` out of the to-do at `path`.
+    pub fn unlink_todo(&self, path: String, target: String) -> Result<()> {
+        Ok(self.core().unlink_todo(&path, &target)?)
+    }
+
+    /// Check or uncheck a link: the state is set on the to-do it points to.
+    pub fn check_linked(&self, path: String, target: String, state: BudState) -> Result<()> {
+        Ok(self.core().check_linked(&path, &target, state.into())?)
+    }
+
+    /// Done to-dos out of the children and the linked to-dos of the bud at `path`.
+    pub fn progress(&self, path: String) -> Result<ProgressRecord> {
+        Ok(self.core().progress(&path)?.into())
     }
 
     /// Every picture in the index, by path; the Trash included, under `.trash/`.
