@@ -67,6 +67,101 @@ final class SidebarStoreTests: XCTestCase {
         XCTAssertEqual(BudStore(fileURL: nil).opened, .today)
     }
 
+    /// A store drawn as the Mac's sidebar.
+    private func sidebarStore() -> BudStore {
+        let store = BudStore(fileURL: nil)
+        store.dayFace = true
+        return store
+    }
+
+    func testOpeningAnAreaMakesItThePageTheDocumentsCommandsActOn() throws {
+        let store = sidebarStore()
+        let area = try XCTUnwrap(store.tree.children(of: rootID).first { $0.isTodo && !$0.isDone })
+        store.place = .inbox
+        store.show(.area(area.id))
+        XCTAssertEqual(store.opened, .area(area.id))
+        XCTAssertEqual(store.center, area.id)
+        XCTAssertNil(store.place)
+        XCTAssertEqual(store.page, area.id)
+        XCTAssertTrue(store.allows(.closeOrReopen))
+        store.show(.today)
+        XCTAssertNil(store.page, "Today draws no bud's page")
+        XCTAssertFalse(store.allows(.closeOrReopen))
+    }
+
+    func testTheClassicViewsAreOutOfReachAndTheCalendarKeyOpensItsRow() {
+        let store = sidebarStore()
+        for id in [Command.ID.canvas, .files, .board] {
+            XCTAssertFalse(store.allows(id))
+            XCTAssertFalse(store.perform(id))
+        }
+        store.surface = .canvas
+        XCTAssertEqual(store.surface, .files, "The canvas is not drawn here")
+        XCTAssertTrue(store.perform(.calendar))
+        XCTAssertEqual(store.opened, .calendar)
+        store.show(.today)
+        XCTAssertTrue(store.perform(.calendar), "Again, with the calendar already the surface")
+        XCTAssertEqual(store.opened, .calendar)
+    }
+
+    func testGoAnywhereAlwaysLandsOnSomethingShown() throws {
+        let store = sidebarStore()
+        let area = try XCTUnwrap(store.tree.children(of: rootID).first { store.tree.hasChildren($0.id) })
+        let inside = try XCTUnwrap(store.tree.children(of: area.id).first)
+        store.go(.bud(inside.id), inFiles: false)
+        XCTAssertEqual(store.opened, .area(area.id))
+        XCTAssertEqual(store.page, inside.id)
+
+        store.show(.today)
+        store.go(.bud(inside.id), inFiles: false)
+        XCTAssertEqual(store.opened, .area(area.id), "The same bud again reopens it")
+
+        store.go(.destination(.archive), inFiles: false)
+        XCTAssertEqual(store.opened, .archive)
+        XCTAssertEqual(store.place, .archive)
+        for (destination, place) in [(Destination.inbox, Place.inbox), (.trash, .trash)] {
+            store.go(.destination(destination), inFiles: false)
+            XCTAssertNil(store.opened, "\(destination.rawValue) is a page with no row")
+            XCTAssertEqual(store.place, place)
+            XCTAssertEqual(store.surface, .files)
+        }
+        store.go(.destination(.today), inFiles: false)
+        XCTAssertNil(store.opened)
+        XCTAssertEqual(store.lens, .today)
+        store.go(.destination(.everything), inFiles: false)
+        XCTAssertNil(store.opened)
+        XCTAssertEqual(store.center, rootID)
+        if let inboxed = store.tree.inbox().first {
+            store.show(.today)
+            store.go(.bud(inboxed.id), inFiles: false)
+            XCTAssertNil(store.opened)
+            XCTAssertEqual(store.place, .inbox)
+        }
+    }
+
+    func testAClosedThreadOpensUnderTheArchive() throws {
+        let store = sidebarStore()
+        let thread = try XCTUnwrap(store.add("Spring fair", todo: true, under: rootID))
+        store.close(thread.id, cascade: true)
+        store.show(.archive)
+        store.openAsFile(thread.id)
+        XCTAssertEqual(store.opened, .archive)
+        XCTAssertEqual(store.page, thread.id)
+    }
+
+    func testAnOpenAreaThatGoesFallsBackToToday() throws {
+        let store = sidebarStore()
+        let area = try XCTUnwrap(store.add("Spring fair", todo: false, under: rootID))
+        store.show(.area(area.id))
+        store.trash(area.id)
+        XCTAssertEqual(store.opened, .today)
+
+        let moved = try XCTUnwrap(store.add("Old notes", todo: false, under: rootID))
+        store.show(.area(moved.id))
+        store.keepAsTemplate(moved.id)
+        XCTAssertNotEqual(store.opened, .area(moved.id))
+    }
+
     func testOpeningAnAreaMakesItTheCenter() throws {
         let store = BudStore(fileURL: nil)
         let area = try XCTUnwrap(store.tree.children(of: rootID).first)

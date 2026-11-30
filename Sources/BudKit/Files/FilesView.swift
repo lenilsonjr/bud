@@ -136,7 +136,7 @@ struct FilesPage: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if !compact && store.page == nil {
+            if !compact && store.page == nil && !store.dayFace {
                 HStack {
                     SidebarToggle(store: store, side: .left)
                     Spacer()

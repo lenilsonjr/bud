@@ -41,9 +41,8 @@ public final class BudStore: ObservableObject {
         didSet {
             if center != oldValue {
                 relayout()
-                lens = nil
-                place = nil
-                savedLens = nil
+                clearPages()
+                if dayFace { follow(center) }
             }
         }
     }
@@ -56,9 +55,22 @@ public final class BudStore: ObservableObject {
         get { place == .inbox }
         set { place = newValue ? .inbox : nil }
     }
-    @Published public var surface: Surface = .canvas
-    /// The row the Mac's sidebar has open.
-    @Published public var opened: SidebarItem = .today
+    @Published public var surface: Surface = .canvas {
+        // The sidebar draws pages and the calendar only: the other views wait behind the flag.
+        didSet { if dayFace, surface != .files, surface != .calendar { surface = .files } }
+    }
+    /// The row the Mac's sidebar has open; nil while it shows a page with no row of its own: the
+    /// Inbox, the Trash, the Warehouse, the triggers, a lens or Everything.
+    @Published public var opened: SidebarItem? = .today
+    /// Whether the window is the Mac's sidebar rather than the classic views, as `Flags.classic`
+    /// says. Its pages and the calendar are all it shows, so the store routes every pick to one.
+    @Published public var dayFace = false {
+        didSet {
+            guard dayFace, !oldValue else { return }
+            if surface != .calendar { surface = .files }
+            if let opened { show(opened) }
+        }
+    }
     /// Whether Go anywhere is open over the window.
     @Published public var searching = false
     /// The lens Files shows instead of the center's page; a change of center clears it.
@@ -404,6 +416,7 @@ public final class BudStore: ObservableObject {
         if center != rootID, tree.bud(center) == nil { center = rootID }
         relayout()
         relight()
+        keepOpenedRow()
     }
 
     /// Waits until every queued vault write is done and the tree has reloaded after it.
@@ -1048,34 +1061,74 @@ public final class BudStore: ObservableObject {
     /// Open as file: the Files view with this bud as the page. The center is the selection there.
     public func openAsFile(_ id: UUID) {
         center = id
+        clearPages()
+        surface = .files
+        // The same bud again moves no center, so the sidebar is told here as well.
+        if dayFace { follow(id) }
+    }
+
+    /// The lens, the saved lens and the place Files shows over the center's page.
+    private func clearPages() {
         lens = nil
         place = nil
         savedLens = nil
-        surface = .files
     }
 
-    /// Opens a row of the Mac's sidebar. An area becomes the center, so its page is the one shown.
+    /// Opens a row of the Mac's sidebar. An area becomes the center, so its page is the one
+    /// shown and the document's commands act on it; the Archive is its page.
     public func show(_ item: SidebarItem) {
         opened = item
-        if case .area(let id) = item {
+        switch item {
+        case .area(let id):
             center = id
+            clearPages()
+            surface = .files
+        case .archive:
             lens = nil
-            place = nil
-            savedLens = nil
+            place = .archive
+            surface = .files
+        case .calendar:
+            surface = .calendar
+        case .today, .projects:
+            clearPages()
+            surface = .files
         }
+    }
+
+    /// Lights the row a bud lives under on the sidebar: its area, or the Archive for a closed
+    /// one. A bud with no area (the root, a removed area) falls back to Today unless a page with
+    /// no row is open.
+    private func follow(_ id: UUID) {
+        if let area = SidebarItem.area(containing: id, in: tree) {
+            opened = tree.bud(area)?.isDone == true ? .archive : .area(area)
+            surface = .files
+        } else if opened != nil, opened != .calendar {
+            opened = .today
+        }
+    }
+
+    /// After an edit: an open area that is gone from the root, deleted, closed or moved away,
+    /// gives its place to the row the center lives under, or Today.
+    private func keepOpenedRow() {
+        guard dayFace, case .area(let id) = opened, !SidebarItem.areas(in: tree).contains(where: { $0.id == id }) else { return }
+        follow(center)
+        if opened == .area(id) { opened = .today }
     }
 
     /// The Files view on a lens.
     public func open(_ lens: Lens) {
         self.lens = lens
         surface = .files
+        if dayFace { opened = nil }
     }
 
-    /// The Files view on a place.
+    /// The Files view on a place. On the sidebar the Archive is its row; the others are pages
+    /// with no row.
     public func open(_ place: Place) {
         lens = nil
         self.place = place
         surface = .files
+        if dayFace { opened = place == .archive ? .archive : nil }
     }
 
     /// Go anywhere to a bud: an inbox bud opens the Inbox page, since it has no place on the
@@ -1085,8 +1138,16 @@ public final class BudStore: ObservableObject {
             openInbox()
         } else if tree.ancestors(of: id).contains(warehouseID) {
             openWarehouse()
-        } else if inFiles {
-            openAsFile(id)
+        } else if inFiles || dayFace {
+            if dayFace && id == rootID {
+                // Everything has no row: its page, under none.
+                center = rootID
+                clearPages()
+                surface = .files
+                opened = nil
+            } else {
+                openAsFile(id)
+            }
         } else {
             center = id
             surface = .canvas
@@ -1208,6 +1269,8 @@ public final class BudStore: ObservableObject {
     /// The bud whose page Files shows; nil on the canvas, a lens, a place or Everything.
     public var page: UUID? {
         guard surface == .files, lens == nil, place == nil, savedLens == nil, center != rootID, tree.bud(center) != nil else { return nil }
+        // Today and Projects draw no bud's page, whatever the center.
+        if dayFace, opened == .today || opened == .projects { return nil }
         return center
     }
 
@@ -1219,6 +1282,8 @@ public final class BudStore: ObservableObject {
     public func allows(_ id: Command.ID) -> Bool {
         guard keys.recording == nil else { return false }
         guard modal == nil || (modal == .shortcuts && id == .shortcuts) else { return false }
+        // The classic views are behind the flag; the calendar is a row of the sidebar.
+        if dayFace, id == .canvas || id == .files || id == .board { return false }
         switch id {
         case .newUnderThis: return surface == .canvas || page != nil
         case .closeOrReopen: return page.flatMap { tree.bud($0) }?.isTodo == true
@@ -1245,6 +1310,7 @@ public final class BudStore: ObservableObject {
         switch id {
         case .goAnywhere, .goAnywhereDesktop: searching = true
         case .capture: modal = .capture
+        case .calendar where dayFace: show(.calendar)
         case .canvas, .files, .board, .calendar: if let view = id.surface { surface = view }
         case .shortcuts: modal = modal == .shortcuts ? nil : .shortcuts
         case .newUnderThis: modal = .adding(under: bud ?? page ?? center)

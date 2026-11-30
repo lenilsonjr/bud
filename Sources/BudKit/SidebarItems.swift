@@ -22,12 +22,17 @@ public enum SidebarItem: Hashable, Sendable {
     }
 
     /// The area a bud lives in: itself when it sits right under the root, else the ancestor that
-    /// does. Nil for the root, and for a bud in the Inbox or the Warehouse.
+    /// does. Nil for the root, and for a bud in the Inbox or the Warehouse. One pass over the
+    /// tree for the parents, then one step per level.
     public static func area(containing id: UUID, in tree: Tree) -> UUID? {
-        guard tree.bud(id) != nil else { return nil }
-        let chain = [id] + tree.ancestors(of: id)
-        guard chain.count >= 2, chain.last == rootID else { return nil }
-        return chain[chain.count - 2]
+        let parents = Dictionary(tree.buds.map { ($0.id, $0.parent) }, uniquingKeysWith: { first, _ in first })
+        var cursor = id
+        var seen: Set<UUID> = []
+        while let parent = parents[cursor], seen.insert(cursor).inserted {
+            if parent == rootID { return cursor }
+            cursor = parent
+        }
+        return nil
     }
 }
 
