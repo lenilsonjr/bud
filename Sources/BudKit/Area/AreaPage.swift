@@ -22,9 +22,9 @@ struct AreaPage: View {
     /// Where each folder's view is remembered.
     var views = ListingViews()
 
-    @ObservedObject private var thumbnails = Thumbnails.shared
-    /// The views chosen while the page is up, so a choice shows before the defaults are read again.
-    @State private var picked: [UUID: AreaView] = [:]
+    /// The view chosen while this folder is open, so a choice shows before the defaults are read
+    /// again.
+    @State private var picked: AreaView?
 
     @StateObject private var focus = TodoFocus()
     @State private var selected: String?
@@ -44,7 +44,7 @@ struct AreaPage: View {
                     }
                 }
                 if shown == .gallery {
-                    gallery(model.cards(tree: store.tree, now: store.now))
+                    gallery(model.cards(tree: store.tree, items: contents.items, now: store.now))
                 } else {
                     table(model.rows)
                 }
@@ -74,10 +74,12 @@ struct AreaPage: View {
         .dropDestination(for: URL.self, action: { urls, _ in drop(urls) }, isTargeted: { dropping = $0 })
         #endif
         .task(id: store.tree) { contents = await store.contents(of: id) }
+        .onChange(of: id) { _, _ in picked = nil }
+        .onAppear { [views, tree = store.tree] in views.forget { tree.bud($0) != nil } }
     }
 
     /// The view the open folder shows in.
-    private var shown: AreaView { picked[id] ?? views.view(at: store.listingPath(id)) }
+    private var shown: AreaView { picked ?? views.view(of: id) }
 
     private var shownPath: String { AreaListing.shownPath(id, in: store.tree, disk: store.folderURL(of: id)) }
 
@@ -271,27 +273,14 @@ struct AreaPage: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .background(framed)
         case .thumbnail(let path):
-            let key = Thumbnails.key(path, card.row.modified)
-            if let image = thumbnails.images[key] {
-                Image(decorative: image, scale: 1)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Theme.surface)
-            } else {
-                iconPreview(card.row)
-                    .task(id: key) {
-                        guard let url = fileURL(path) else { return }
-                        await thumbnails.load(url, key: key)
-                    }
-            }
+            ThumbnailPreview(url: fileURL(path), modified: card.row.modified) { iconPreview(card.row) }
         case .icon:
             iconPreview(card.row)
         }
     }
 
     /// What a card with no preview shows: its icon and its kind.
-    private func iconPreview(_ row: ListingRow) -> some View {
+    func iconPreview(_ row: ListingRow) -> some View {
         VStack(spacing: 10) {
             Image(systemName: Self.icon(row.kind)).font(Theme.font(TextStyle(typeface: .text, size: 32, weight: 300)))
                 .foregroundStyle(Theme.text2)
@@ -352,8 +341,8 @@ struct AreaPage: View {
     }
 
     private func choose(_ view: AreaView) {
-        picked[id] = view
-        views.set(view, at: store.listingPath(id))
+        picked = view
+        views.set(view, of: id)
     }
 
     private func make(_ kind: ListingNew) {
@@ -394,34 +383,82 @@ struct AreaPage: View {
     #endif
 }
 
-/// The system's thumbnails of files, kept by path and modified date, so a file changed on disk
-/// is drawn again and an unchanged one is not.
-@MainActor
-final class Thumbnails: ObservableObject {
-    static let shared = Thumbnails()
-    /// How many are kept before the oldest go.
-    private static let limit = 300
+/// A file's card while the system draws its thumbnail, and after: its icon and kind until the
+/// thumbnail arrives, so only this card draws again when it does.
+private struct ThumbnailPreview<Placeholder: View>: View {
+    let url: URL?
+    let modified: Date?
+    @ViewBuilder let placeholder: () -> Placeholder
 
-    @Published private(set) var images: [String: CGImage] = [:]
-    private var asked: [String] = []
+    @State private var image: CGImage?
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(decorative: image, scale: 1)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Theme.surface)
+            } else {
+                placeholder()
+            }
+        }
+        .task(id: Thumbnails.key(url?.path ?? "", modified)) {
+            guard let url else { return }
+            image = await Thumbnails.shared.image(of: url, modified: modified)
+        }
+    }
+}
+
+/// The system's thumbnails of files, kept by path and modified date, so a file changed on disk
+/// is drawn again and an unchanged one is not. A newer date drops the path's older thumbnail; a
+/// failed or cancelled request is asked again next time.
+@MainActor
+final class Thumbnails {
+    static let shared = Thumbnails()
+
+    private final class Box {
+        let image: CGImage
+        init(_ image: CGImage) { self.image = image }
+    }
+
+    private let cache: NSCache<NSString, Box> = {
+        let cache = NSCache<NSString, Box>()
+        cache.totalCostLimit = 40 * 1024 * 1024
+        return cache
+    }()
+    /// The key each path was last asked under.
+    private var latest: [String: String] = [:]
+    private var asking: [String: Task<CGImage?, Never>] = [:]
 
     static func key(_ path: String, _ modified: Date?) -> String {
         "\(path)|\(modified?.timeIntervalSinceReferenceDate ?? 0)"
     }
 
-    /// Asks the system for `url`'s thumbnail once per key; a file it has none for keeps its icon.
-    func load(_ url: URL, key: String) async {
-        guard !asked.contains(key) else { return }
-        asked.append(key)
-        if asked.count > Self.limit {
-            let gone = asked.removeFirst()
-            images[gone] = nil
+    /// `url`'s thumbnail as of `modified`; nil when the system has none for it.
+    func image(of url: URL, modified: Date?) async -> CGImage? {
+        let key = Self.key(url.path, modified)
+        if let old = latest[url.path], old != key { cache.removeObject(forKey: old as NSString) }
+        latest[url.path] = key
+        if let box = cache.object(forKey: key as NSString) { return box.image }
+        let task = asking[key] ?? Task { await Self.generate(url) }
+        asking[key] = task
+        let image = await task.value
+        asking[key] = nil
+        if let image {
+            cache.setObject(Box(image), forKey: key as NSString, cost: image.bytesPerRow * image.height)
         }
+        return image
+    }
+
+    private nonisolated static func generate(_ url: URL) async -> CGImage? {
         #if canImport(QuickLookThumbnailing)
         let request = QLThumbnailGenerator.Request(
             fileAt: url, size: CGSize(width: 320, height: 150), scale: 2, representationTypes: .thumbnail)
-        guard let thumbnail = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request) else { return }
-        images[key] = thumbnail.cgImage
+        return try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).cgImage
+        #else
+        return nil
         #endif
     }
 }

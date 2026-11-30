@@ -1482,14 +1482,18 @@ public final class BudStore: ObservableObject {
     /// of each bud's file read off the main actor; empty when it cannot be read.
     public func contents(of id: UUID) async -> FolderContents {
         let listing = (try? await vault.listing(parentPath(id))) ?? ListingRecord()
-        guard let root = vault.vaultFolder else { return FolderContents(listing: listing) }
+        var items: [UUID: Int] = [:]
+        for bud in tree.children(of: id) where !bud.isDone && isFolder(bud.id) {
+            if let inside = try? await vault.listing(parentPath(bud.id)) { items[bud.id] = inside.items }
+        }
+        guard let root = vault.vaultFolder else { return FolderContents(listing: listing, items: items) }
         let files = tree.children(of: id).compactMap { bud in knownPath(bud.id).map { (bud.id, root.appendingPathComponent($0).path) } }
         let modified = await Task.detached {
             files.reduce(into: [UUID: Date]()) { dates, file in
                 dates[file.0] = (try? FileManager.default.attributesOfItem(atPath: file.1))?[.modificationDate] as? Date
             }
         }.value
-        return FolderContents(listing: listing, modified: modified)
+        return FolderContents(listing: listing, modified: modified, items: items)
     }
 
     /// The folder on disk that holds `id`'s children; nil for a vault with no folder, or while
@@ -1500,9 +1504,6 @@ public final class BudStore: ObservableObject {
         guard let dir = knownPath(id) else { return nil }
         return root.appendingPathComponent(dir.hasSuffix(".md") ? String(dir.dropLast(3)) : dir)
     }
-
-    /// The key a folder's choices are kept under: its path in the vault, "" for the top.
-    public func listingPath(_ id: UUID) -> String { id == rootID ? "" : path(id) }
 
     /// `id`'s path in the vault, once the vault has given one.
     private func knownPath(_ id: UUID) -> String? {

@@ -51,21 +51,33 @@ final class ListingTests: XCTestCase {
 
     func testEachFolderRemembersItsView() throws {
         let views = ListingViews(defaults: try freshDefaults())
-        XCTAssertEqual(views.view(at: "Newsletter"), .list)
-        views.set(.gallery, at: "Newsletter")
-        XCTAssertEqual(views.view(at: "Newsletter"), .gallery)
-        XCTAssertEqual(views.view(at: "Newsletter/Issues"), .list)
-        views.set(.list, at: "Newsletter")
-        XCTAssertEqual(views.view(at: "Newsletter"), .list)
+        XCTAssertEqual(views.view(of: area.id), .list)
+        views.set(.gallery, of: area.id)
+        XCTAssertEqual(views.view(of: area.id), .gallery)
+        XCTAssertEqual(views.view(of: issues.id), .list)
+        views.set(.list, of: area.id)
+        XCTAssertEqual(views.view(of: area.id), .list)
     }
 
     func testAViewItDoesNotKnowShowsAsAList() throws {
         let defaults = try freshDefaults()
-        defaults.set("board", forKey: ListingViews.prefix + "Newsletter")
-        defaults.set(3, forKey: ListingViews.prefix + "Newsletter/Issues")
+        defaults.set("board", forKey: ListingViews.prefix + area.id.uuidString)
+        defaults.set(3, forKey: ListingViews.prefix + issues.id.uuidString)
         let views = ListingViews(defaults: defaults)
-        XCTAssertEqual(views.view(at: "Newsletter"), .list)
-        XCTAssertEqual(views.view(at: "Newsletter/Issues"), .list)
+        XCTAssertEqual(views.view(of: area.id), .list)
+        XCTAssertEqual(views.view(of: issues.id), .list)
+    }
+
+    func testTheChoicesOfGoneFoldersAreForgotten() throws {
+        let defaults = try freshDefaults()
+        let views = ListingViews(defaults: defaults)
+        views.set(.gallery, of: area.id)
+        views.set(.gallery, of: issues.id)
+        defaults.set("gallery", forKey: ListingViews.prefix + "not an id")
+        views.forget { $0 == area.id }
+        XCTAssertEqual(views.view(of: area.id), .gallery)
+        XCTAssertNil(defaults.object(forKey: ListingViews.prefix + issues.id.uuidString))
+        XCTAssertNil(defaults.object(forKey: ListingViews.prefix + "not an id"))
     }
 
     func testTheGalleryPreviewsEachKind() {
@@ -86,11 +98,30 @@ final class ListingTests: XCTestCase {
         XCTAssertEqual(GalleryCard.items(0), "Empty")
     }
 
-    func testADocumentCardShowsItsFirstLines() {
-        let long = Bud(text: "Style guide", parent: area.id, order: 0, body: "\n\n# Style\n\nOne\nTwo\nThree\nFour\nFive")
-        let cards = AreaListing(folder: area.id, tree: Tree(buds: [area, long]), listing: ListingRecord())
-            .cards(tree: Tree(buds: [area, long]), now: day(30), calendar: utc)
-        XCTAssertEqual(cards.first?.preview, .lines(["# Style", "", "One", "Two", "Three", "Four"]))
+    func testAFolderCardCountsWhatItHoldsOnDisk() {
+        let listing = AreaListing(folder: area.id, tree: tree(), listing: record, isFolder: folders)
+        XCTAssertEqual(listing.cards(tree: tree(), items: [issues.id: 5], now: day(30), calendar: utc)[0].preview, .folder(items: 5))
+        XCTAssertEqual(record.items, 3)
+    }
+
+    func testAProjectCardShowsItsLinkedToDos() {
+        let linked = Bud(text: "Book the printer", state: .open, parent: area.id, order: 6)
+        var launch = launch
+        launch.body = "- [[Book the printer]]\n"
+        let tree = Tree(buds: [area, launch, pick, sender, linked])
+        let card = AreaListing(folder: area.id, tree: tree, listing: ListingRecord()).cards(tree: tree, now: day(30), calendar: utc)
+            .first { $0.row.name == "Launch week" }
+        guard case .todos(let todos)? = card?.preview else { return XCTFail("no to-dos") }
+        XCTAssertEqual(todos.map(\.text), ["Pick a name", "Set up the sender", "Book the printer"])
+        XCTAssertEqual(card?.caption, "Project · 1 of 3")
+    }
+
+    func testADocumentCardShowsItsFirstLinesAsRead() {
+        let body = "\n\n# Style\n\n- One [[Voice and tone]]\n* [x] **Two**\n1. [[voice|Three]]\n> Four\nFive\nSix\nSeven"
+        let long = Bud(text: "Style guide", parent: area.id, order: 0, body: body)
+        let tree = Tree(buds: [area, long])
+        let cards = AreaListing(folder: area.id, tree: tree, listing: ListingRecord()).cards(tree: tree, now: day(30), calendar: utc)
+        XCTAssertEqual(cards.first?.preview, .lines(["Style", "One Voice and tone", "Two", "Three", "Four", "Five"]))
     }
 
     func testTheSystemNamesAFilesKindWhenItCan() {
