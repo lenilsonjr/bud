@@ -100,13 +100,9 @@ extension BudStore {
         let day = calendar.startOfDay(for: when)
         let oldLength = bud.length
         guard day != when || oldLength != nil else { return false }
-        if day != when { setWhen(id, day) }
-        if oldLength != nil { setLength(id, nil) }
+        put(id, when: day, length: nil)
         toasts.show(Undoable(message: "Took the time off \(bud.text)", systemImage: "clock") { [weak self] in
-            Task { @MainActor in
-                if day != when { self?.setWhen(id, when) }
-                if oldLength != nil { self?.setLength(id, oldLength) }
-            }
+            Task { @MainActor in self?.put(id, when: when, length: oldLength) }
         })
         return true
     }
