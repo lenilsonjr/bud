@@ -9,7 +9,7 @@ extension BudStore {
     public var timeline: Timeline? {
         Timeline(
             range: calendarState.range, containing: calendarFocus, now: now,
-            entries: CalendarEntry.all(in: tree, calendar: calendar), threads: calendarThreads,
+            entries: CalendarEntry.all(in: tree, calendar: calendar, repeating: repeatIndex.todos), threads: calendarThreads,
             state: calendarState, calendar: calendar
         )
     }

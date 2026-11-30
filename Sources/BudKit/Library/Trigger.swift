@@ -21,7 +21,9 @@ public struct Trigger: Codable, Hashable, Sendable, Identifiable {
     public var holderName: String?
     /// The newest firings first, at most `kept`.
     public var log: [Firing]
-    /// The vault path of the to-do a repeat was set on; nil for a trigger made in the Library.
+    /// The id of the to-do a repeat was set on; nil for a trigger made in the Library. A repeat
+    /// keeps its own Warehouse copy, planted under `templateKey`, and stamps its copies under its
+    /// own id, so a Library template of the same name is never its.
     public var todo: String?
 
     public struct Firing: Codable, Hashable, Sendable {
@@ -51,10 +53,18 @@ public struct Trigger: Codable, Hashable, Sendable, Identifiable {
         log = []
     }
 
-    /// Whether this is `bud`'s repeat: set on it, at `path`, or the one that landed it.
-    public func repeats(_ bud: Bud, at path: String) -> Bool {
+    public var isRepeat: Bool { todo != nil }
+
+    /// The `from` key of a repeat's Warehouse copy.
+    public var templateKey: String { "repeat/\(id)" }
+
+    /// The `from` key of the copy a repeat lands for `occurrence`.
+    public func stampKey(at occurrence: Date) -> String { Tree.stampKey(id, at: occurrence) }
+
+    /// Whether this is `bud`'s repeat: set on it, or the one that landed it.
+    public func repeats(_ bud: Bud) -> Bool {
         guard let todo else { return false }
-        return todo == path || (bud.from?.hasPrefix("tpl/\(template)/") ?? false)
+        return todo == bud.id.uuidString || (bud.from?.hasPrefix("tpl/\(id)/") ?? false)
     }
 
     /// The last occurrence it stamped or skipped; its creation before the first.
