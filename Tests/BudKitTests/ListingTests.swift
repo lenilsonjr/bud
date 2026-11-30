@@ -49,6 +49,50 @@ final class ListingTests: XCTestCase {
         XCTAssertNil(listing.rows[2].count)
     }
 
+    func testEachFolderRemembersItsView() throws {
+        let views = ListingViews(defaults: try freshDefaults())
+        XCTAssertEqual(views.view(at: "Newsletter"), .list)
+        views.set(.gallery, at: "Newsletter")
+        XCTAssertEqual(views.view(at: "Newsletter"), .gallery)
+        XCTAssertEqual(views.view(at: "Newsletter/Issues"), .list)
+        views.set(.list, at: "Newsletter")
+        XCTAssertEqual(views.view(at: "Newsletter"), .list)
+    }
+
+    func testAViewItDoesNotKnowShowsAsAList() throws {
+        let defaults = try freshDefaults()
+        defaults.set("board", forKey: ListingViews.prefix + "Newsletter")
+        defaults.set(3, forKey: ListingViews.prefix + "Newsletter/Issues")
+        let views = ListingViews(defaults: defaults)
+        XCTAssertEqual(views.view(at: "Newsletter"), .list)
+        XCTAssertEqual(views.view(at: "Newsletter/Issues"), .list)
+    }
+
+    func testTheGalleryPreviewsEachKind() {
+        let listing = AreaListing(folder: area.id, tree: tree(), listing: record, isFolder: folders)
+        let cards = listing.cards(tree: tree(), now: day(30), calendar: utc)
+        XCTAssertEqual(cards.map(\.id), listing.rows.map(\.id))
+        XCTAssertEqual(cards[0].preview, .folder(items: 2))
+        XCTAssertEqual(cards[0].caption, "2 to-dos")
+        XCTAssertEqual(cards[1].preview, .todos([GalleryTodo(text: "Pick a name", done: true), GalleryTodo(text: "Set up the sender", done: false)]))
+        XCTAssertEqual(cards[1].caption, "Project · 1 of 2")
+        XCTAssertEqual(cards[2].preview, .lines(["Warm, not corporate."]))
+        XCTAssertEqual(cards[3].preview, .icon, "a document with no text shows its icon")
+        XCTAssertEqual(cards[4].preview, .icon)
+        XCTAssertEqual(cards[4].caption, "Repository · main")
+        XCTAssertEqual(cards[5].preview, .thumbnail("Newsletter/Cover.png"))
+        XCTAssertEqual(cards[6].caption, "PDF · 3 Sep")
+        XCTAssertEqual(GalleryCard.items(1), "1 item")
+        XCTAssertEqual(GalleryCard.items(0), "Empty")
+    }
+
+    func testADocumentCardShowsItsFirstLines() {
+        let long = Bud(text: "Style guide", parent: area.id, order: 0, body: "\n\n# Style\n\nOne\nTwo\nThree\nFour\nFive")
+        let cards = AreaListing(folder: area.id, tree: Tree(buds: [area, long]), listing: ListingRecord())
+            .cards(tree: Tree(buds: [area, long]), now: day(30), calendar: utc)
+        XCTAssertEqual(cards.first?.preview, .lines(["# Style", "", "One", "Two", "Three", "Four"]))
+    }
+
     func testTheSystemNamesAFilesKindWhenItCan() {
         let listing = AreaListing(folder: area.id, tree: tree(), listing: record, describe: { $0 == "png" ? "PNG image" : nil })
         XCTAssertEqual(listing.rows.last { $0.name == "Cover.png" }?.kindText, "PNG image")

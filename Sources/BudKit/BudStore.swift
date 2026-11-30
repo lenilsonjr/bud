@@ -1501,6 +1501,9 @@ public final class BudStore: ObservableObject {
         return root.appendingPathComponent(dir.hasSuffix(".md") ? String(dir.dropLast(3)) : dir)
     }
 
+    /// The key a folder's choices are kept under: its path in the vault, "" for the top.
+    public func listingPath(_ id: UUID) -> String { id == rootID ? "" : path(id) }
+
     /// `id`'s path in the vault, once the vault has given one.
     private func knownPath(_ id: UUID) -> String? {
         let path = path(id)
