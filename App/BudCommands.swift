@@ -21,7 +21,7 @@ struct BudCommands: Commands {
         // On the sidebar's face ⌘N makes a to-do where the window is, in New Window's place.
         CommandGroup(replacing: .newItem) {
             if store.dayFace {
-                item(Command.of(.newTodo))
+                ForEach(Command.fileMenu(dayFace: true)) { command in item(command) }
             } else {
                 Button("New Window") { NSApp.sendAction(#selector(NSResponder.newWindowForTab(_:)), to: nil, from: nil) }
                     .keyboardShortcut("n")
@@ -30,7 +30,7 @@ struct BudCommands: Commands {
         CommandMenu("Commands") {
             ForEach(Command.menuScopes(dayFace: store.dayFace), id: \.self) { scope in
                 Section(scope.rawValue) {
-                    ForEach(Command.menu(in: scope, dayFace: store.dayFace).filter { $0.id != .newTodo }) { command in
+                    ForEach(Command.menu(in: scope, dayFace: store.dayFace)) { command in
                         item(command)
                     }
                 }

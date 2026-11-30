@@ -52,7 +52,7 @@ final class CommandTests: XCTestCase {
         let inPlace: Set<Command.ID> = [
             .undo, .rowDown, .rowUp, .choose, .openInFiles, .close, .nest, .rise, .linkAsTyped,
             .check, .trash, .closeProject, .preview, .openBelow, .upALevel, .nextCard, .previousCard,
-            .previousRange, .nextRange, .calendarToday,
+            .previousRange, .nextRange, .calendarToday, .nextSidebarRow, .previousSidebarRow,
         ]
         for id in Command.ID.allCases {
             let command = Command.of(id)
@@ -102,8 +102,11 @@ final class CommandTests: XCTestCase {
         XCTAssertTrue(listed.allSatisfy { !$0.inPlace })
         XCTAssertEqual(Command.menuScopes(), [.everywhere, .canvas, .document], "Files has no row of its own yet")
         let day = Command.menuScopes(dayFace: true).flatMap { Command.menu(in: $0, dayFace: true) }
-        XCTAssertEqual(day.map(\.id), [.goAnywhere, .capture, .goAnywhereDesktop, .shortcuts, .newTodo, .today, .dayCalendar, .projects, .firstArea, .nextSidebarRow, .previousSidebarRow, .closeOrReopen, .read])
+        XCTAssertEqual(day.map(\.id), [.goAnywhere, .capture, .goAnywhereDesktop, .shortcuts, .today, .dayCalendar, .projects, .firstArea, .closeOrReopen, .read])
         XCTAssertEqual(Command.menuScopes(dayFace: true), [.everywhere, .document])
+        XCTAssertEqual(Command.fileMenu(dayFace: true).map(\.id), [.newTodo], "New to-do takes New Window's place")
+        XCTAssertEqual(Command.fileMenu(dayFace: false), [], "The classic face keeps New Window")
+        XCTAssertTrue(Command.all.allSatisfy { $0.menu == .commands || $0.id == .newTodo })
     }
 
     func testNoTwoMenuRowsShareAModifiedKeyWhateverTheirScope() {

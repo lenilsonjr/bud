@@ -312,24 +312,16 @@ struct TodoList: View {
                         .budMenu(line.bud.id, store: store)
                     }
                 }
-                .overlay {
-                    if hasKeys, focus.selected == line.id {
-                        RoundedRectangle(cornerRadius: Radius.sm, style: .continuous)
-                            .strokeBorder(Theme.leaf, lineWidth: 2)
-                            .padding(.horizontal, -8)
-                            .allowsHitTesting(false)
-                    }
-                }
+                .selectionRing(hasKeys && focus.selected == line.id)
             }
         }
         .focusable()
         .focused($hasKeys)
         .focusEffectDisabled()
-        .onKeyPress(phases: [.down, .repeat]) { press in
-            guard let key = Key(press), let action = DayKeys.listAction(for: key, in: keys) else { return .ignored }
-            return perform(action, in: lines) ? .handled : .ignored
-        }
+        .onDayKeys({ DayKeys.listAction(for: $0, in: keys) }) { perform($0, in: lines) }
         .onAppear { if takesKeys { hasKeys = true } }
+        // A line ringed from outside, as a to-do just made, gives the list the keyboard.
+        .onChange(of: focus.selected) { _, now in if now != nil { hasKeys = true } }
     }
 
     private func select(_ line: TodoLine) {

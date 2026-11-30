@@ -29,20 +29,12 @@ public enum DayKeys {
         return (0..<min(count, 10 - digit)).map { Key(Character(String(digit + $0)), first.modifiers) }
     }
 
-    /// The sidebar row `by` steps from `from`, held at either end; from no row, the first row
-    /// down or the last one up.
-    public static func step(_ from: SidebarItem?, by offset: Int, in items: [SidebarItem]) -> SidebarItem? {
+    /// The item `by` steps from `from`: a sidebar row, a line of a list. Held at either end;
+    /// from none, the first item down or the last one up.
+    public static func step<Item: Equatable>(_ from: Item?, by offset: Int, in items: [Item]) -> Item? {
         guard !items.isEmpty else { return nil }
         guard let from, let index = items.firstIndex(of: from) else { return offset > 0 ? items.first : items.last }
         return items[max(0, min(items.count - 1, index + offset))]
-    }
-
-    /// The line `by` steps from `selected` in a list, held at either end; with none selected,
-    /// the first line down or the last one up.
-    public static func step(_ selected: String?, by offset: Int, in ids: [String]) -> String? {
-        guard !ids.isEmpty else { return nil }
-        guard let selected, let index = ids.firstIndex(of: selected) else { return offset > 0 ? ids.first : ids.last }
-        return ids[max(0, min(ids.count - 1, index + offset))]
     }
 
     /// The line selected once `removed` leaves the list: the one after it, else the one before.
@@ -59,6 +51,14 @@ public enum DayKeys {
         case area(UUID)
         case project(UUID)
         case inbox
+
+        /// The page that makes the to-do and opens its card; nil for Today's line and the Inbox.
+        public var page: UUID? {
+            switch self {
+            case .area(let id), .project(let id): return id
+            case .today, .inbox: return nil
+            }
+        }
     }
 
     /// Where ⌘N makes a to-do, from what the window shows: the project over the row first, then
@@ -78,7 +78,7 @@ public enum DayKeys {
     }
 
     /// What a key does in a list of to-dos or of projects.
-    public enum ListAction: Equatable, Sendable {
+    public enum ListAction: DayKeyAction {
         /// Selects the line `by` steps away.
         case step(Int)
         /// Opens or closes the selected line's card, or opens its project.
@@ -89,6 +89,8 @@ public enum DayKeys {
         case trash
         /// Closes the project open over the row.
         case closeProject
+
+        public var repeats: Bool { if case .step = self { return true } else { return false } }
     }
 
     public static func listAction(for key: Key, in keys: KeyLayout) -> ListAction? {
@@ -105,12 +107,14 @@ public enum DayKeys {
     }
 
     /// What a key does on an area's page: the list steps on ↑ and ↓, the gallery on ← and →.
-    public enum AreaAction: Equatable, Sendable {
+    public enum AreaAction: DayKeyAction {
         case step(Int)
         case open
         case up
         case trash
         case preview
+
+        public var repeats: Bool { if case .step = self { return true } else { return false } }
     }
 
     public static func areaAction(for key: Key, gallery: Bool, in keys: KeyLayout) -> AreaAction? {
@@ -126,9 +130,21 @@ public enum DayKeys {
     }
 
     /// What a key does in the calendar: a step back or forward through the range, or today.
-    public enum CalendarAction: Equatable, Sendable {
+    public enum CalendarAction: DayKeyAction {
         case shift(Int)
         case today
+
+        public var repeats: Bool { self != .today }
+    }
+
+    /// The sidebar's own key: ⌥↓ and ⌥↑ step its rows. Never while a text field has the
+    /// keyboard, where they move the insertion point.
+    public static func sidebarStep(for key: Key, in keys: KeyLayout) -> Int? {
+        switch key {
+        case keys.key(for: .nextSidebarRow): return 1
+        case keys.key(for: .previousSidebarRow): return -1
+        default: return nil
+        }
     }
 
     public static func calendarAction(for key: Key, in keys: KeyLayout) -> CalendarAction? {
@@ -139,4 +155,10 @@ public enum DayKeys {
         default: return nil
         }
     }
+}
+
+/// What a key does on the day face. A held key repeats a step and nothing else: an open, a
+/// check or a trash happens once per press.
+public protocol DayKeyAction: Equatable, Sendable {
+    var repeats: Bool { get }
 }

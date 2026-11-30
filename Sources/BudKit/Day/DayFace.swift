@@ -5,6 +5,7 @@ import SwiftUI
 /// Board, the Files tree and the lenses wait behind `Flags.classic`.
 struct DayFace: View {
     @ObservedObject var store: BudStore
+    @Environment(\.keys) private var keys
 
     var body: some View {
         HStack(spacing: 0) {
@@ -13,6 +14,12 @@ struct DayFace: View {
             page
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Theme.canvas)
+        }
+        // ⌥↓ and ⌥↑ step the sidebar from whichever page has the keyboard, never from a text
+        // field, where they move the insertion point.
+        .onKeyPress(phases: [.down, .repeat]) { press in
+            guard !Keys.typing, let key = Key(press), let offset = DayKeys.sidebarStep(for: key, in: keys) else { return .ignored }
+            return store.stepSidebar(by: offset) ? .handled : .ignored
         }
     }
 

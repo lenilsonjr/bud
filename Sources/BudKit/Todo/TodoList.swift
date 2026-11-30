@@ -152,10 +152,19 @@ public final class TodoFocus: ObservableObject {
         lines.first { $0.id == selected }
     }
 
-    /// Moves the selection off `line` as it leaves `lines`: to the next line, else the one before.
+    /// Moves the selection off `line` as it leaves `lines`, its to-dos inside going with it: to
+    /// the next line outside it, else the one before.
     public func letGo(_ line: TodoLine, in lines: [TodoLine]) {
         if open == line.id { close() }
-        selected = DayKeys.after(removing: line.id, in: lines.map(\.id))
+        let staying = lines.filter { $0.id == line.id || $0.under != line.bud.id }
+        selected = DayKeys.after(removing: line.id, in: staying.map(\.id))
+    }
+
+    /// Rings and opens the card of a to-do just made at the top level of the list.
+    public func openNew(_ bud: Bud) {
+        let line = TodoLine(bud: bud, depth: 0, under: nil, unfolded: false)
+        selected = line.id
+        if open != line.id { toggleOpen(line) }
     }
 
     /// Opens `line` in place, closing the card open before; opening the open one closes it.

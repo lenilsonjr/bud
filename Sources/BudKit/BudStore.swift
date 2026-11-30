@@ -1761,20 +1761,17 @@ public final class BudStore: ObservableObject {
     @discardableResult
     public func perform(_ id: Command.ID, on bud: UUID? = nil) -> Bool {
         guard allows(id), !Command.of(id).inPlace else { return false }
+        var noted = bud
         switch id {
         case .goAnywhere, .goAnywhereDesktop: searching = true
         case .capture: modal = .capture
         // Capture for the Inbox; elsewhere the page showing the target finishes it from the
         // command noted: Today focuses its add line, an area or a project opens a new card.
-        case .newTodo: if newTodoTarget == .inbox { modal = .capture }
-        case .today: show(.today)
-        case .dayCalendar: show(.calendar)
-        case .projects: show(.projects)
-        case .firstArea: if !showRow(number: 4) { return false }
-        case .nextSidebarRow, .previousSidebarRow:
-            let items = SidebarItem.items(in: tree)
-            guard let row = DayKeys.step(opened, by: id == .nextSidebarRow ? 1 : -1, in: items) else { return false }
-            show(row)
+        case .newTodo:
+            let target = newTodoTarget
+            if target == .inbox { modal = .capture }
+            noted = target.page
+        case .today, .dayCalendar, .projects, .firstArea: if !showRow(number: Self.rowNumbers[id] ?? 0) { return false }
         case .canvas, .files, .board, .calendar: if let view = id.surface { surface = view }
         case .shortcuts: modal = modal == .shortcuts ? nil : .shortcuts
         case .newUnderThis: modal = .adding(under: bud ?? page ?? center)
@@ -1784,21 +1781,23 @@ public final class BudStore: ObservableObject {
         case .back, .nextMatch, .previousMatch, .read: break
         case .undo, .rowDown, .rowUp, .choose, .openInFiles, .close, .nest, .rise, .linkAsTyped,
              .check, .trash, .closeProject, .preview, .openBelow, .upALevel, .nextCard, .previousCard,
-             .previousRange, .nextRange, .calendarToday:
+             .previousRange, .nextRange, .calendarToday, .nextSidebarRow, .previousSidebarRow:
             return false
         }
         performed += 1
-        lastCommand = Performed(command: id, bud: bud ?? newTodoBud(id), serial: performed)
+        lastCommand = Performed(command: id, bud: noted, serial: performed)
         return true
     }
 
-    /// The page a new to-do is made on, noted with the command so that page answers it.
-    private func newTodoBud(_ id: Command.ID) -> UUID? {
-        guard id == .newTodo else { return nil }
-        switch newTodoTarget {
-        case .area(let page), .project(let page): return page
-        case .today, .inbox: return nil
-        }
+    /// The sidebar rows the view commands open, by the number `DayKeys.row` reads.
+    private static let rowNumbers: [Command.ID: Int] = [.today: 1, .dayCalendar: 2, .projects: 3, .firstArea: 4]
+
+    /// Opens the sidebar row `by` steps from the open one, as ⌥↓ and ⌥↑ do.
+    @discardableResult
+    public func stepSidebar(by offset: Int) -> Bool {
+        guard let row = DayKeys.step(opened, by: offset, in: SidebarItem.items(in: tree)) else { return false }
+        show(row)
+        return true
     }
 
     /// Where ⌘N makes a to-do now, as `DayKeys.newTarget` reads the window.
