@@ -154,12 +154,15 @@ public actor MemoryVault: Vault {
         kept[folder ?? ""] = ListingRecord(files: files, repositories: repositories)
     }
 
-    /// The buds are the folder's children in their order; a bud that holds others is a folder too.
+    /// The buds are the folder's children in their order. A memory bud has no file and no folder
+    /// of its own, so the folders are the children that hold buds, as on disk the folder beside
+    /// a bud is the one that holds its children.
     public func listing(_ folder: String?) async throws -> ListingRecord {
         let children = tree.children(of: try parentID(folder))
+        let parents = Set(tree.buds.map(\.parent))
         var listing = kept[folder ?? ""] ?? ListingRecord()
         listing.buds = children.map(\.path)
-        listing.folders = children.filter { !tree.children(of: $0.id).isEmpty }.map(\.path)
+        listing.folders = children.filter { parents.contains($0.id) }.map(\.path)
         return listing
     }
 
