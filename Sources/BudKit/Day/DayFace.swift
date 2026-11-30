@@ -18,9 +18,15 @@ struct DayFace: View {
 
     @ViewBuilder private var page: some View {
         if let id = store.project, store.tree.bud(id) != nil {
-            // A project opened from a list, over the row it was opened from.
-            ProjectPage(id: id, store: store)
-                .id(id)
+            // A project opened from a list, over the row it was opened from, or its document
+            // while it is edited.
+            if store.editingProject {
+                DocumentView(id: id, store: store)
+                    .id(id)
+            } else {
+                ProjectPage(id: id, store: store)
+                    .id(id)
+            }
         } else {
             rowPage
         }

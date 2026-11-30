@@ -150,7 +150,7 @@ struct ProjectPage: View {
                             .lineLimit(1)
                         Spacer(minLength: 12)
                         // The title and the note are written in the document.
-                        Button("Edit") { store.openAsFile(id) }
+                        Button("Edit") { store.editProject() }
                             .buttonStyle(.plain)
                             .textRole(.label)
                             .foregroundStyle(Theme.text2)

@@ -71,7 +71,12 @@ public final class BudStore: ObservableObject {
     @Published public var opened: SidebarItem? = .today
     /// The to-do with to-dos inside whose page shows over the sidebar's row, opened from a list;
     /// nil for none. Another row or page closes it.
-    @Published public private(set) var project: UUID?
+    @Published public private(set) var project: UUID? {
+        didSet { if project != oldValue { editingProject = false } }
+    }
+    /// Whether the open project shows its document, to write its title and note, in its page's
+    /// place, wherever the bud lives.
+    @Published public private(set) var editingProject = false
     /// Whether the window is the Mac's sidebar rather than the classic views, as `Flags.classic`
     /// says. Its pages and the calendar are all it shows, so the store routes every pick to one.
     @Published public var dayFace = false {
@@ -1161,6 +1166,12 @@ public final class BudStore: ObservableObject {
         guard tree.bud(id) != nil else { return }
         guard isProject(id) else { return openAsFile(id) }
         project = id
+    }
+
+    /// Shows the open project's document in its page's place, to edit its title and note.
+    public func editProject() {
+        guard project != nil else { return }
+        editingProject = true
     }
 
     /// Whether `id` is a to-do with to-dos inside, children or linked, whose page is a project's.
