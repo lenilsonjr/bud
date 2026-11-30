@@ -148,6 +148,37 @@ pub struct AttachmentRecord {
     pub mtime: i64,
 }
 
+/// A file that is not Markdown: its path, its name, its extension in lower case (empty when it
+/// has none), its size in bytes and its modification time in seconds since the epoch.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FileRecord {
+    pub path: String,
+    pub name: String,
+    pub extension: String,
+    pub size: u64,
+    pub mtime: i64,
+}
+
+/// A folder that holds `.git`: one row with the branch its `HEAD` names, or the short commit of
+/// a detached one.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct RepositoryRecord {
+    pub path: String,
+    pub name: String,
+    pub branch: Option<String>,
+    pub mtime: i64,
+}
+
+/// What one folder holds: its sub-folders and its buds by path, its files that are not
+/// Markdown and its repositories.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ListingRecord {
+    pub folders: Vec<String>,
+    pub buds: Vec<String>,
+    pub files: Vec<FileRecord>,
+    pub repositories: Vec<RepositoryRecord>,
+}
+
 /// An embed (`![[photo.png]]` or `![alt](photo.png)`) written in a bud: the file as written, its
 /// label, and the attachment it names when exactly one does.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -939,6 +970,12 @@ impl Vault {
             .collect())
     }
 
+    /// What the folder at `folder` holds, read from the folder; empty is the vault root, and a
+    /// bud's file names the folder of its children.
+    pub fn listing(&self, folder: String) -> Result<ListingRecord> {
+        Ok(self.core().listing(&folder)?.into())
+    }
+
     /// Every picture in the index, by path; the Trash included, under `.trash/`.
     pub fn attachments(&self) -> Result<Vec<AttachmentRecord>> {
         Ok(self
@@ -1158,6 +1195,36 @@ impl From<bud_core::Attachment> for AttachmentRecord {
             name: attachment.name,
             size: attachment.size,
             mtime: attachment.mtime,
+        }
+    }
+}
+
+impl From<bud_core::Listing> for ListingRecord {
+    fn from(listing: bud_core::Listing) -> Self {
+        ListingRecord {
+            folders: listing.folders,
+            buds: listing.buds,
+            files: listing
+                .files
+                .into_iter()
+                .map(|file| FileRecord {
+                    path: file.path,
+                    name: file.name,
+                    extension: file.extension,
+                    size: file.size,
+                    mtime: file.mtime,
+                })
+                .collect(),
+            repositories: listing
+                .repositories
+                .into_iter()
+                .map(|repo| RepositoryRecord {
+                    path: repo.path,
+                    name: repo.name,
+                    branch: repo.branch,
+                    mtime: repo.mtime,
+                })
+                .collect(),
         }
     }
 }

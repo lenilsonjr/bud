@@ -4,7 +4,8 @@
 //! its children; a folder with no such file is a bud of its own; `Inbox/`, `Archive/` and
 //! `.trash/` at the root are places, not buds; a day of the journal, `Journal/2026-11-30.md`, is
 //! in the journal place, and `Journal/` is a bud only when it holds more than days; other dot folders are skipped. A picture file is
-//! an attachment, found by its extension; any other file is skipped.
+//! an attachment, found by its extension; any other file is skipped. A folder below the root that
+//! holds `.git` is a repository: the walk never goes into it, so nothing in it is a bud.
 
 use crate::journal::{is_date, JOURNAL};
 use crate::{Attachment, Place};
@@ -45,6 +46,9 @@ pub fn walk(root: &Path) -> std::io::Result<Walked> {
 /// included when it is a bud or a picture. An empty `start` is the whole vault.
 pub fn walk_under(root: &Path, start: &Path) -> std::io::Result<Walked> {
     let mut found = Walked::default();
+    if repository_of(root, start).is_some() {
+        return Ok(found);
+    }
     let base = start.components().count();
     let walker = WalkDir::new(root.join(start))
         .min_depth(if base == 0 { 1 } else { 0 })
@@ -53,8 +57,9 @@ pub fn walk_under(root: &Path, start: &Path) -> std::io::Result<Walked> {
         .into_iter()
         .filter_entry(|entry| {
             let name = entry.file_name().to_string_lossy();
-            // Dot entries are skipped, except the trash at the root.
-            !name.starts_with('.') || (entry.depth() + base == 1 && name == ".trash")
+            // Dot entries are skipped, except the trash at the root, and so are repositories.
+            let kept = !name.starts_with('.') || (entry.depth() + base == 1 && name == ".trash");
+            kept && !(entry.file_type().is_dir() && is_repository(entry.path()))
         });
     for entry in walker {
         let entry = entry?;
@@ -82,7 +87,7 @@ pub fn walk_under(root: &Path, start: &Path) -> std::io::Result<Walked> {
 /// What is at `relative` right now, by the same rules as the walk: none when it is missing,
 /// ignored or not a bud.
 pub fn probe(root: &Path, relative: &Path) -> Option<Found> {
-    if is_ignored(relative) {
+    if is_ignored(relative) || repository_of(root, relative).is_some() {
         return None;
     }
     let meta = std::fs::symlink_metadata(root.join(relative)).ok()?;
@@ -99,7 +104,7 @@ pub fn probe(root: &Path, relative: &Path) -> Option<Found> {
 /// The picture at `relative` right now, by the same rules as the walk: none when it is missing,
 /// ignored or not a picture.
 pub fn probe_picture(root: &Path, relative: &Path) -> Option<Attachment> {
-    if is_ignored(relative) {
+    if is_ignored(relative) || repository_of(root, relative).is_some() {
         return None;
     }
     let meta = std::fs::symlink_metadata(root.join(relative)).ok()?;
@@ -126,7 +131,28 @@ pub fn is_ignored(relative: &Path) -> bool {
     })
 }
 
-fn mtime_of(meta: &std::fs::Metadata) -> i64 {
+/// True for a folder that holds `.git`, a folder or the file a worktree has.
+pub fn is_repository(dir: &Path) -> bool {
+    std::fs::symlink_metadata(dir.join(".git")).is_ok()
+}
+
+/// The repository `relative` is, or sits inside: the shortest folder on its way down from the
+/// root that holds `.git`. The root itself is never one, so a vault kept in git is still a vault.
+pub fn repository_of(root: &Path, relative: &Path) -> Option<PathBuf> {
+    let mut dir = PathBuf::new();
+    for component in relative.components() {
+        let Component::Normal(part) = component else {
+            continue;
+        };
+        dir.push(part);
+        if root.join(&dir).is_dir() && is_repository(&root.join(&dir)) {
+            return Some(dir);
+        }
+    }
+    None
+}
+
+pub(crate) fn mtime_of(meta: &std::fs::Metadata) -> i64 {
     meta.modified()
         .ok()
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
