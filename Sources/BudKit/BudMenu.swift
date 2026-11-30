@@ -4,8 +4,8 @@ import SwiftUI
 /// The one menu for a bud, the system's own: a long press on touch and TV, a right click or
 /// control click on the Mac. Add inside…, Open, Open as file, Rename… where the surface names a
 /// bud in place (the sidebar's areas), Close or Reopen (Make a to-do for a note), Move earlier
-/// and Move later where the surface shows every sibling (the canvas and the TV row), Move to…,
-/// Tag… (not on TV), then Trash. The hub (Everything) has no menu.
+/// and Move later where the surface shows every sibling (the canvas and the TV row), Today for
+/// an open to-do not planned for today, Move to…, Tag… (not on TV), then Trash. The hub (Everything) has no menu.
 ///
 /// Add inside… and Open take closures where the surface has its own way (the TV plants through
 /// its own sheet, the canvas opens the card in place); without them Add inside… raises the quick
@@ -139,6 +139,11 @@ struct BudMenuItems: View {
         if let onRename { Button("Rename…", systemImage: "pencil", action: onRename) }
         BudStateItem(id: id, store: store)
         if reorder { BudShiftItems(id: id, store: store) }
+        // What a drag on Today does, for a phone, where a list and Today are never on screen
+        // together.
+        if BudDrag.action(for: id, on: .today, in: store.tree, today: store.today, calendar: store.calendar) != nil {
+            Button("Today", systemImage: "sun.max") { store.land(id, on: .today) }
+        }
         Button("Move to…", systemImage: "arrow.turn.down.right", action: onMove)
         if let onTag { Button("Tag…", systemImage: "number", action: onTag) }
         if !store.tree.ancestors(of: id).contains(warehouseID), !store.tree.ancestors(of: id).contains(inboxID) {

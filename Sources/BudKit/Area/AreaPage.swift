@@ -2,6 +2,7 @@
 import SwiftUI
 import QuickLook
 import UniformTypeIdentifiers
+import CoreTransferable
 #if canImport(QuickLookThumbnailing)
 import QuickLookThumbnailing
 #endif
@@ -14,7 +15,8 @@ import UIKit
 /// An area or a folder open: its emoji and name with its path under them, the to-dos that sit
 /// directly in it, then what it holds. Opening a folder goes inside it, a document or a project
 /// opens its page, a file goes to the system's default app; Space previews a file. Files and
-/// folders dropped from outside are moved into the folder on disk. Each folder shows as a list
+/// folders dropped from outside are moved into the folder on disk; a bud dragged in by its id
+/// moves under it, and one dropped on a folder row, a card or a crumb moves there. Each folder shows as a list
 /// or a gallery, as it was shown last. On the iPhone and the iPad a tap opens a row, a file opens
 /// in a preview, and a file this device does not hold says so and stays shut. The list drops
 /// its columns from the right as the page narrows, down to the name and the kind.
@@ -90,9 +92,7 @@ struct AreaPage: View {
             return .handled
         }
         .quickLookPreview($preview)
-        #if os(macOS)
-        .dropDestination(for: URL.self, action: { urls, _ in drop(urls) }, isTargeted: { dropping = $0 })
-        #endif
+        .dropDestination(for: PageDrop.self, action: { items, _ in drop(items) }, isTargeted: { dropping = $0 })
         .task(id: store.tree) {
             contents = await store.contents(of: id)
             away = await missing(contents.listing)
@@ -122,6 +122,7 @@ struct AreaPage: View {
                             .buttonStyle(.plain)
                             .textRole(.label)
                             .foregroundStyle(Theme.text2)
+                            .budDropTarget { store.land($0, on: .into(crumb)) }
                         Image(systemName: "chevron.right").imageScale(.small).foregroundStyle(Theme.text3)
                     }
                 }
@@ -290,7 +291,27 @@ struct AreaPage: View {
         .background(selected == row.id ? Theme.leafSoft : Color.clear)
         .contentShape(Rectangle())
         .modifier(Opens(row: row, select: { select(row) }, open: { open(row) }))
+        .modifier(Drags(row: row, store: store))
         .accessibilityHint(gone ? AreaListing.awayText : "")
+    }
+
+    /// A bud's row or card drags by its id, and a folder's takes a bud dropped on it. A file
+    /// or a repository stays where it is.
+    private struct Drags: ViewModifier {
+        let row: ListingRow
+        let store: BudStore
+
+        func body(content: Content) -> some View {
+            if case .bud(let id) = row.target {
+                if row.kind == .folder {
+                    content.budDraggable(id).budDropTarget { store.land($0, on: .into(id)) }
+                } else {
+                    content.budDraggable(id)
+                }
+            } else {
+                content
+            }
+        }
     }
 
     /// Selecting a row or a card on a tap, opening it on a double tap, as List and Gallery share.
@@ -368,6 +389,7 @@ struct AreaPage: View {
             RoundedRectangle(cornerRadius: 14, style: .continuous).fill(selected == row.id ? Theme.leafSoft : Color.clear))
         .contentShape(Rectangle())
         .modifier(Opens(row: row, select: { select(row) }, open: { open(row) }))
+        .modifier(Drags(row: row, store: store))
     }
 
     @ViewBuilder
@@ -509,6 +531,18 @@ struct AreaPage: View {
         }
     }
 
+    /// Moves each bud dropped by its id under the open folder, and on the Mac each file or folder
+    /// dropped from outside into it on disk.
+    private func drop(_ items: [PageDrop]) -> Bool {
+        let split = PageDropItem.split(items.compactMap(\.item))
+        var landed = false
+        for bud in split.buds { landed = store.land(bud, on: .into(id)) || landed }
+        #if os(macOS)
+        if !split.files.isEmpty { landed = drop(split.files) || landed }
+        #endif
+        return landed
+    }
+
     #if os(macOS)
     /// Moves each dropped file or folder into the open folder on disk; the vault's watch picks
     /// the change up.
@@ -531,6 +565,19 @@ struct AreaPage: View {
         return true
     }
     #endif
+}
+
+/// What lands on an area's page through its one drop: a file from outside by its address, or a
+/// bud by its id. A file is read first, so a Finder drag never reads as text.
+private struct PageDrop: Transferable {
+    let item: PageDropItem?
+
+    static var transferRepresentation: some TransferRepresentation {
+        ProxyRepresentation(importing: { (url: URL) in
+            PageDrop(item: url.isFileURL ? .file(url) : PageDropItem(url.absoluteString))
+        })
+        ProxyRepresentation(importing: { (text: String) in PageDrop(item: PageDropItem(text)) })
+    }
 }
 
 /// A file's card while the system draws its thumbnail, and after: its icon and kind until the

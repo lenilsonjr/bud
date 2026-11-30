@@ -104,14 +104,18 @@ struct DaySidebar: View {
 
     @ViewBuilder private func rowView(_ item: SidebarItem) -> some View {
         switch item {
-        case .today: row("Today", glyph: "sun.max", item: item)
+        case .today:
+            row("Today", glyph: "sun.max", item: item)
+                .budDropTarget { store.land($0, on: .today) }
         case .calendar: row("Calendar", glyph: "calendar", item: item)
         case .projects:
             // The gap between the views and the areas.
             row("Projects", glyph: "target", item: item).padding(.bottom, 16)
         case .area(let id):
             if let bud = store.tree.bud(id) { areaRow(AreaRow(bud)) }
-        case .archive: row("Archive", glyph: "archivebox", item: item, quiet: true)
+        case .archive:
+            row("Archive", glyph: "archivebox", item: item, quiet: true)
+                .budDropTarget { store.land($0, on: .archive) }
         }
     }
 
@@ -184,7 +188,7 @@ struct DaySidebar: View {
         }
         .buttonStyle(.plain)
         .budMenu(area.id, store: store, onRename: { store.rename(area: area.id) })
-        .budDrop { store.move($0, under: area.id) }
+        .budDropTarget { store.land($0, on: .into(area.id)) }
     }
 
     /// Adds an area under the root and opens its page with its name field focused.

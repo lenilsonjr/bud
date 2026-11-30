@@ -14,6 +14,9 @@ struct DayPage: View {
     @State private var newLine = ""
     @State private var filing: Bud?
     @State private var width: CGFloat = .infinity
+    /// Whether a bud hovers over the list, or over the page around it.
+    @State private var overList = false
+    @State private var overPage = false
 
     var body: some View {
         let plan = store.todayPage
@@ -24,8 +27,12 @@ struct DayPage: View {
                     if !plan.leftFrom.isEmpty {
                         leftFrom(plan).padding(.bottom, 20)
                     }
-                    TodoList(store: store, focus: focus, ids: plan.list.map(\.id), mixesAreas: true)
-                    addRow
+                    VStack(alignment: .leading, spacing: 0) {
+                        TodoList(store: store, focus: focus, ids: plan.list.map(\.id), mixesAreas: true)
+                        addRow
+                    }
+                    .background { DropHighlight(on: overList || overPage, cornerRadius: Radius.md).padding(-8) }
+                    .budDrop(onTarget: { overList = $0 }) { store.land($0, on: .today) }
                     Theme.line.frame(height: 1).padding(.vertical, 24)
                     journal
                 }
@@ -35,6 +42,8 @@ struct DayPage: View {
                 .frame(maxWidth: .infinity, alignment: .topLeading)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            // The page around the list takes a bud too, and lights the list.
+            .budDrop(onTarget: { overPage = $0 }) { store.land($0, on: .today) }
             if showsPullFrom {
                 PullFromColumn(store: store)
                     .frame(width: PullFromColumn.width)
@@ -142,6 +151,8 @@ struct DayPage: View {
                     leftFromAction("File", ink: Theme.text3) { filing = bud }
                     leftFromAction("Drop", ink: Theme.text3) { store.trash(bud.id) }
                 }
+                .contentShape(Rectangle())
+                .budDraggable(bud.id)
             }
         }
         .padding(16)

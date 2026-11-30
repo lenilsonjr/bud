@@ -26,27 +26,6 @@ extension EnvironmentValues {
     }
 }
 
-/// A card that can be dragged by its id, to a column (a `budDrop`) or to a place in the sidebar.
-struct BoardDraggable: ViewModifier {
-    @Environment(\.stillPicture) private var still
-    let id: UUID
-
-    func body(content: Content) -> some View {
-        if still {
-            content
-        } else {
-            content.draggable(id.uuidString)
-        }
-    }
-}
-
-extension View {
-    /// Lets the card be dragged by its id.
-    func boardDraggable(_ id: UUID) -> some View {
-        modifier(BoardDraggable(id: id))
-    }
-}
-
 /// "Drop to close it": the slot at the top of a column while a card hovers over it, a dashed
 /// leaf line around the words.
 struct BoardDropHint: View {

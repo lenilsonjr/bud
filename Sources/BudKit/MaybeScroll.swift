@@ -102,5 +102,63 @@ extension View {
     func budDrop(onTarget: ((Bool) -> Void)? = nil, _ onDrop: @escaping (UUID) -> Bool) -> some View {
         modifier(BudDrop(onTarget: onTarget, onDrop: onDrop))
     }
+
+    /// Accepts a dragged bud as `budDrop` does, and lights itself while one hovers: the leaf's
+    /// soft ground and a dashed leaf line, as a board column's drop slot draws.
+    func budDropTarget(cornerRadius: CGFloat = Radius.sm, _ onDrop: @escaping (UUID) -> Bool) -> some View {
+        modifier(BudDropTarget(cornerRadius: cornerRadius, onDrop: onDrop))
+    }
+
+    /// Lets a to-do, a file or a card be dragged by its id, to a list, a folder, a column or a
+    /// place in the sidebar.
+    func budDraggable(_ id: UUID) -> some View {
+        modifier(BudDraggable(id: id))
+    }
+}
+
+/// A drop target that lights while a bud hovers over it.
+struct BudDropTarget: ViewModifier {
+    var cornerRadius: CGFloat
+    let onDrop: (UUID) -> Bool
+    @State private var targeted = false
+
+    func body(content: Content) -> some View {
+        content
+            .background { DropHighlight(on: targeted, cornerRadius: cornerRadius) }
+            .budDrop(onTarget: { targeted = $0 }, onDrop)
+    }
+}
+
+/// The light a drop target shows while a bud hovers over it.
+struct DropHighlight: View {
+    let on: Bool
+    var cornerRadius: CGFloat = Radius.sm
+
+    var body: some View {
+        if on {
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .fill(Theme.leafSoft)
+                .overlay(
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .strokeBorder(Theme.leafLine, style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
+                )
+                .allowsHitTesting(false)
+        }
+    }
+}
+
+/// A bud that can be dragged by its id. The picture renderer has no pointer, so a still picture
+/// leaves the drag off.
+struct BudDraggable: ViewModifier {
+    @Environment(\.stillPicture) private var still
+    let id: UUID
+
+    func body(content: Content) -> some View {
+        if still {
+            content
+        } else {
+            content.draggable(id.uuidString)
+        }
+    }
 }
 #endif

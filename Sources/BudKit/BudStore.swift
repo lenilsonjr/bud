@@ -2374,4 +2374,54 @@ extension BudStore {
     }
 }
 
+// MARK: dropping a bud on a place of the day face
+
+extension BudStore {
+    /// What a drop on the day face writes, as `BudDrag` decides it, each with its toast and its
+    /// Undo. Returns whether the bud changed.
+    @discardableResult
+    public func land(_ id: UUID, on target: BudDropTarget) -> Bool {
+        guard let bud = tree.bud(id),
+              let action = BudDrag.action(for: id, on: target, in: tree, today: today, calendar: calendar) else { return false }
+        switch action {
+        case .planToday, .unschedule:
+            // A block from the calendar comes back to the list without its time.
+            let old = bud.when
+            setWhen(id, today)
+            toasts.show(Undoable(message: "Planned \(bud.text) for today") { [weak self] in
+                Task { @MainActor in self?.setWhen(id, old) }
+            })
+            return true
+        case .move(let place):
+            return move(id, under: place)
+        case .archive:
+            let from = bud.parent
+            if from != rootID { guard put(id, under: rootID) else { return false } }
+            var closed = tree
+            let changed = closed.close(id, cascade: true)
+            if !changed.isEmpty { set(.done, on: changed) }
+            toasts.show(Undoable(message: "Archived \(bud.text)") { [weak self] in
+                Task { @MainActor in
+                    self?.set(.open, on: changed)
+                    if from != rootID { self?.put(id, under: from) }
+                }
+            })
+            return true
+        case .close:
+            if tree.openCount(under: id) > 0 {
+                modal = .closeBranch(id: id)
+                return false
+            }
+            close(id, cascade: false)
+            return true
+        case .reopen:
+            set(.open, on: [id])
+            toasts.show(Undoable(message: "Reopened \(bud.text)") { [weak self] in
+                Task { @MainActor in self?.set(.done, on: [id]) }
+            })
+            return true
+        }
+    }
+}
+
 #endif
