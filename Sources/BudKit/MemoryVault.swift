@@ -264,7 +264,7 @@ public actor MemoryVault: Vault {
 
     public func linkTodo(_ path: String, to target: String) async throws {
         guard tree.linkTodo(try known(path), to: try known(target)) else {
-            throw VaultError.refused("\(path) and \(target) must be two to-dos")
+            throw VaultError.refused("No link from \(path) can name \(target)")
         }
         save()
     }

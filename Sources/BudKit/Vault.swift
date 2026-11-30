@@ -296,11 +296,15 @@ extension Vault {
     public func pathAfterEdit(_ path: String) -> String { path }
     public func picture(of path: String) async throws -> Data? { nil }
     public func listing(_ folder: String?) async throws -> ListingRecord { ListingRecord() }
-    public func linkedTodos(_ path: String) async throws -> [BudRecord] { [] }
+    public func linkedTodos(_ path: String) async throws -> [BudRecord] { throw VaultError.refused("linked to-dos") }
     public func linkTodo(_ path: String, to target: String) async throws { throw VaultError.refused("linked to-dos") }
     public func unlinkTodo(_ path: String, from target: String) async throws { throw VaultError.refused("linked to-dos") }
     public func checkLinked(_ path: String, _ target: String, _ state: BudState) async throws {
         throw VaultError.refused("linked to-dos")
     }
-    public func progress(_ path: String) async throws -> ProgressRecord { ProgressRecord(done: 0, total: 0) }
+    /// A vault that keeps no links counts the to-dos among the bud's children.
+    public func progress(_ path: String) async throws -> ProgressRecord {
+        let todos = try await snapshot().filter { $0.parent == path && $0.kind == .todo && $0.place != .trash }
+        return ProgressRecord(done: todos.filter { $0.state == .done }.count, total: todos.count)
+    }
 }

@@ -120,7 +120,7 @@ fn a_title_that_names_two_buds_links_by_path() {
     vault
         .link_todo("Friday focus.md", "Kitchen/Water.md")
         .unwrap();
-    assert!(read(dir.path(), "Friday focus.md").ends_with("- [[Kitchen/Water]]\n"));
+    assert!(read(dir.path(), "Friday focus.md").ends_with("- [[Kitchen/Water.md]]\n"));
     assert_eq!(paths(&vault, "Friday focus.md"), vec!["Kitchen/Water.md"]);
 }
 
@@ -250,5 +250,106 @@ fn a_todo_with_open_linked_todos_stays_open() {
     assert_eq!(
         vault.bud("Friday focus.md").unwrap().unwrap().state,
         Some(State::Open)
+    );
+}
+
+#[test]
+fn a_top_level_title_shared_by_two_todos_links_by_path_and_only_once() {
+    let (mut vault, dir, _index) = vault_with(&[
+        WORLD[6],
+        ("Water.md", "---\nstate: open\n---\n"),
+        ("Kitchen/Water.md", "---\nstate: open\n---\n"),
+    ]);
+    vault.link_todo("Friday focus.md", "Water.md").unwrap();
+    vault.link_todo("Friday focus.md", "Water.md").unwrap();
+    assert_eq!(
+        read(dir.path(), "Friday focus.md"),
+        "---\nstate: open\n---\nThe block for the week.\n- [[Water.md]]\n"
+    );
+    assert_eq!(paths(&vault, "Friday focus.md"), vec!["Water.md"]);
+}
+
+#[test]
+fn a_target_no_link_can_name_is_refused_and_nothing_is_written() {
+    let (mut vault, dir, _index) = vault_with(&[
+        WORLD[6],
+        ("Fix bug #12.md", "---\nstate: open\n---\n"),
+        ("Fix bug.md", "---\nstate: open\n---\n"),
+    ]);
+    let before = read(dir.path(), "Friday focus.md");
+    assert!(matches!(
+        vault.link_todo("Friday focus.md", "Fix bug #12.md"),
+        Err(Error::Invalid(_))
+    ));
+    assert_eq!(read(dir.path(), "Friday focus.md"), before);
+    assert!(paths(&vault, "Friday focus.md").is_empty());
+}
+
+#[test]
+fn a_body_that_ends_in_a_fence_has_it_closed_before_the_link() {
+    let (mut vault, dir, _index) = vault_with(&[
+        ("Friday focus.md", "---\nstate: open\n---\n~~~~\nsome code"),
+        WORLD[4],
+    ]);
+    let target = "Q4 roadmap/Review the onboarding flow.md";
+    vault.link_todo("Friday focus.md", target).unwrap();
+    assert_eq!(
+        read(dir.path(), "Friday focus.md"),
+        "---\nstate: open\n---\n~~~~\nsome code\n~~~~\n- [[Review the onboarding flow]]\n"
+    );
+    assert_eq!(paths(&vault, "Friday focus.md"), vec![target]);
+}
+
+#[test]
+fn linking_and_unlinking_start_from_the_file_on_disk() {
+    let (mut vault, dir, _index) = vault_with(WORLD);
+    std::fs::write(
+        dir.path().join("Friday focus.md"),
+        "---\nstate: open\n---\nWritten elsewhere.\n",
+    )
+    .unwrap();
+    let target = "Q4 roadmap/Review the onboarding flow.md";
+    vault.link_todo("Friday focus.md", target).unwrap();
+    assert_eq!(
+        read(dir.path(), "Friday focus.md"),
+        "---\nstate: open\n---\nWritten elsewhere.\n- [[Review the onboarding flow]]\n"
+    );
+    std::fs::write(
+        dir.path().join("Friday focus.md"),
+        "---\nstate: open\n---\nWritten again.\n- [[Review the onboarding flow]]\n",
+    )
+    .unwrap();
+    vault.unlink_todo("Friday focus.md", target).unwrap();
+    assert_eq!(
+        read(dir.path(), "Friday focus.md"),
+        "---\nstate: open\n---\nWritten again.\n"
+    );
+}
+
+#[test]
+fn unlinking_keeps_the_rest_of_a_line_and_its_endings() {
+    let (mut vault, dir, _index) = vault_with(&[
+        (
+            "Friday focus.md",
+            "---\nstate: open\n---\r\n- [ ] [[Review the onboarding flow]]\r\n\
+             - [[Review the onboarding flow]] before lunch\r\n\
+             - [[Ten minutes a day]] and [[Review the onboarding flow]]\r\nEnd.\r\n",
+        ),
+        WORLD[4],
+        WORLD[5],
+    ]);
+    vault
+        .unlink_todo(
+            "Friday focus.md",
+            "Q4 roadmap/Review the onboarding flow.md",
+        )
+        .unwrap();
+    assert_eq!(
+        read(dir.path(), "Friday focus.md"),
+        "---\nstate: open\n---\r\n-  before lunch\r\n- [[Ten minutes a day]] and \r\nEnd.\r\n"
+    );
+    assert_eq!(
+        paths(&vault, "Friday focus.md"),
+        vec!["Learn a language/Ten minutes a day.md"]
     );
 }

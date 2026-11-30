@@ -16,9 +16,10 @@
 //! A to-do holds another to-do by a link on a list line of its body, `- [[Other to-do]]`: the
 //! linked to-do stays where it lives, and checking the link checks it.
 
-use crate::{lock, prose, Bud, Error, Result, State, Vault};
+use crate::{frontmatter, lock, prose, read_bud, Bud, Error, Result, State, Vault, SELECT};
 use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::HashMap;
+use std::ops::Range;
 
 /// One link as written, with the bud it resolves to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -506,26 +507,76 @@ pub struct Progress {
     pub total: usize,
 }
 
-/// Whether the line around byte `at` of `body` is a list item: `- `, `* ` or `+ ` first.
-fn on_list_line(body: &str, at: usize) -> bool {
-    let start = body[..at].rfind('\n').map_or(0, |i| i + 1);
-    let line = body[start..].trim_start();
-    ["- ", "* ", "+ "].iter().any(|mark| line.starts_with(mark))
-}
-
 /// The byte range of the line around `at`, its line ending included.
-fn line_around(body: &str, at: usize) -> std::ops::Range<usize> {
+fn line_around(body: &str, at: usize) -> Range<usize> {
     let start = body[..at].rfind('\n').map_or(0, |i| i + 1);
     let end = body[at..].find('\n').map_or(body.len(), |i| at + i + 1);
     start..end
+}
+
+/// Whether the line around byte `at` of `body` is a list item: `- `, `* ` or `+ ` after any
+/// spaces and tabs.
+fn on_list_line(body: &str, at: usize) -> bool {
+    let line = body[line_around(body, at)].trim_start_matches([' ', '\t']);
+    ["- ", "* ", "+ "].iter().any(|mark| line.starts_with(mark))
+}
+
+/// Whether what is left of a list line is only its mark, with or without a checkbox.
+fn bare_item(rest: &str) -> bool {
+    let rest = rest.trim();
+    let mark = rest.trim_start_matches(['-', '*', '+']);
+    rest.len() - mark.len() == 1 && ["", "[ ]", "[x]", "[X]"].contains(&mark.trim())
+}
+
+/// Each list-line link in `body`, written in the bud at `holder`, that resolves to another
+/// to-do: the bytes of the link, brackets included, and the to-do. One lock, each target
+/// resolved once.
+fn linked_in(conn: &Connection, holder: &str, body: &str) -> Result<Vec<(Range<usize>, Bud)>> {
+    let mut known: HashMap<String, Option<Bud>> = HashMap::new();
+    let mut out = Vec::new();
+    for parsed in parse(body) {
+        if parsed.kind != Kind::Link || !on_list_line(body, parsed.position) {
+            continue;
+        }
+        if !known.contains_key(&parsed.target) {
+            let bud = match resolve(conn, &parsed.target)? {
+                Some(to) if to != holder => conn
+                    .query_row(&format!("{SELECT} WHERE path = ?1"), params![to], read_bud)
+                    .optional()?
+                    .filter(Bud::is_todo),
+                _ => None,
+            };
+            known.insert(parsed.target.clone(), bud);
+        }
+        if let Some(Some(bud)) = known.get(&parsed.target) {
+            let close = body[parsed.position + 2..].find("]]").unwrap_or(0);
+            out.push((parsed.position..parsed.position + close + 4, bud.clone()));
+        }
+    }
+    Ok(out)
+}
+
+/// The paths of linked to-dos, each once, in order.
+fn once(linked: &[(Range<usize>, Bud)]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for (_, bud) in linked {
+        if !out.contains(&bud.path) {
+            out.push(bud.path.clone());
+        }
+    }
+    out
 }
 
 impl Vault {
     /// The to-dos the to-do at `path` links to from the list lines of its body, in the order
     /// they appear, each once. A link to a note, to itself, or to no bud is left out.
     pub fn linked_todos(&self, path: &str) -> Result<Vec<Bud>> {
+        let bud = self
+            .bud(path)?
+            .ok_or_else(|| Error::NoSuchBud(path.to_string()))?;
+        let linked = linked_in(&lock(&self.conn), path, &bud.body)?;
         let mut out: Vec<Bud> = Vec::new();
-        for (_, bud) in self.linked_lines(path)? {
+        for (_, bud) in linked {
             if !out.iter().any(|b| b.path == bud.path) {
                 out.push(bud);
             }
@@ -533,32 +584,16 @@ impl Vault {
         Ok(out)
     }
 
-    /// Each list-line link of the bud at `path` that resolves to a to-do, with the byte offset
-    /// of the link in its body.
-    fn linked_lines(&self, path: &str) -> Result<Vec<(usize, Bud)>> {
-        let bud = self
-            .bud(path)?
-            .ok_or_else(|| Error::NoSuchBud(path.to_string()))?;
-        let mut out = Vec::new();
-        for parsed in parse(&bud.body) {
-            if parsed.kind != Kind::Link || !on_list_line(&bud.body, parsed.position) {
-                continue;
-            }
-            let Some(to) = resolve(&lock(&self.conn), &parsed.target)? else {
-                continue;
-            };
-            if to == bud.path {
-                continue;
-            }
-            if let Some(target) = self.bud(&to)?.filter(Bud::is_todo) {
-                out.push((parsed.position, target));
-            }
-        }
-        Ok(out)
+    /// The body of the bud at `path` as its file has it now, which may be newer than the index.
+    fn body_on_disk(&self, path: &str) -> Result<String> {
+        let text = self.text(path)?;
+        Ok(frontmatter::split(&text).1.to_string())
     }
 
     /// Link the to-do at `target` inside the to-do at `path`: a list line `- [[Title]]` at the end
-    /// of its body, by the target's path when its title names more than one bud. The target
+    /// of its body, or `- [[path/to/Title.md]]` when the title does not name that to-do alone.
+    /// The line is read back before it is written: a target no link can name (a title with `#`
+    /// in it) is refused. A body that ends inside a code fence has it closed first. The target
     /// stays where it is. A to-do linked already is left as it is.
     pub fn link_todo(&mut self, path: &str, target: &str) -> Result<()> {
         let bud = self
@@ -575,51 +610,66 @@ impl Vault {
         if bud.path == other.path {
             return Err(Error::Invalid(format!("{path} cannot hold itself")));
         }
-        if self
-            .linked_todos(path)?
-            .iter()
-            .any(|b| b.path == other.path)
-        {
-            return Ok(());
-        }
-        let written = if resolve(&lock(&self.conn), &other.title)?.as_deref() == Some(target) {
-            other.title.clone()
-        } else {
-            target.strip_suffix(".md").unwrap_or(target).to_string()
+        let body = self.body_on_disk(path)?;
+        let written = {
+            let conn = lock(&self.conn);
+            let before = once(&linked_in(&conn, path, &body)?);
+            if before.iter().any(|p| p == target) {
+                return Ok(());
+            }
+            let mut base = body.clone();
+            if !base.is_empty() && !base.ends_with('\n') {
+                base.push('\n');
+            }
+            if let Some(fence) = prose::open_fence(&base) {
+                base.push_str(&fence);
+                base.push('\n');
+            }
+            let mut expected = before.clone();
+            expected.push(target.to_string());
+            let mut chosen = None;
+            for name in [other.title.as_str(), target] {
+                let candidate = format!("{base}- [[{name}]]\n");
+                if once(&linked_in(&conn, path, &candidate)?) == expected {
+                    chosen = Some(candidate);
+                    break;
+                }
+            }
+            chosen.ok_or_else(|| Error::Invalid(format!("no link can name {target}")))?
         };
-        let mut body = bud.body.clone();
-        if !body.is_empty() && !body.ends_with('\n') {
-            body.push('\n');
-        }
-        body.push_str(&format!("- [[{written}]]\n"));
-        self.set_body(path, &body)
+        self.set_body(path, &written)
     }
 
-    /// Take out of the to-do at `path` every list line that links to the to-do at `target`. The
+    /// Take out of the to-do at `path` every link to the to-do at `target` on its list lines: a
+    /// line that holds nothing else goes, and on a line with more in it only the link does. The
     /// target itself is untouched.
     pub fn unlink_todo(&mut self, path: &str, target: &str) -> Result<()> {
-        let lines: Vec<_> = self
-            .linked_lines(path)?
+        self.bud(path)?
+            .ok_or_else(|| Error::NoSuchBud(path.to_string()))?;
+        let mut body = self.body_on_disk(path)?;
+        let links: Vec<Range<usize>> = linked_in(&lock(&self.conn), path, &body)?
             .into_iter()
             .filter(|(_, bud)| bud.path == target)
-            .map(|(at, _)| at)
+            .map(|(range, _)| range)
             .collect();
-        if lines.is_empty() {
+        if links.is_empty() {
             return Ok(());
         }
-        let body = self.bud(path)?.map(|b| b.body).unwrap_or_default();
-        let gone: Vec<_> = lines.iter().map(|&at| line_around(&body, at)).collect();
-        let kept: String = body
-            .split_inclusive('\n')
-            .scan(0, |offset, line| {
-                let start = *offset;
-                *offset += line.len();
-                Some((start, line))
-            })
-            .filter(|(start, _)| !gone.iter().any(|range| range.start == *start))
-            .map(|(_, line)| line)
-            .collect();
-        self.set_body(path, &kept)
+        // From the last, so the ranges before stay where they are.
+        for link in links.into_iter().rev() {
+            let line = line_around(&body, link.start);
+            let rest = format!(
+                "{}{}",
+                &body[line.start..link.start],
+                &body[link.end..line.end]
+            );
+            if bare_item(&rest) {
+                body.replace_range(line, "");
+            } else {
+                body.replace_range(link, "");
+            }
+        }
+        self.set_body(path, &body)
     }
 
     /// Check or uncheck the link to `target` in the to-do at `path`: the state is set on the
