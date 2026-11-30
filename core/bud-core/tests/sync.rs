@@ -812,3 +812,44 @@ fn a_journal_day_written_outside_gets_a_document_like_any_file() {
     );
     assert_eq!(replica.vault.pending_changes().unwrap(), 0);
 }
+
+#[test]
+fn a_repository_and_files_that_are_not_markdown_never_reach_another_device() {
+    let (mut a, mut b) = pair();
+    for (name, text) in [
+        (
+            "Launch the newsletter/Website/.git/HEAD",
+            "ref: refs/heads/main\n",
+        ),
+        ("Launch the newsletter/Website/README.md", "# Site\n"),
+        ("Launch the newsletter/Website/notes.txt", "x\n"),
+        ("Launch the newsletter/Media kit.pdf", "pdf bytes"),
+        ("Launch the newsletter/cover.png", "png"),
+        ("Launch the newsletter/Budget.md", "Costs.\n"),
+    ] {
+        let path = a.dir.path().join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let report = a.rescan_and_sync();
+    assert_eq!(report.created, 1);
+    assert_eq!(
+        a.vault.doc_id("Launch the newsletter/Website").unwrap(),
+        None
+    );
+    assert_eq!(
+        a.vault
+            .doc_id("Launch the newsletter/Website/README.md")
+            .unwrap(),
+        None
+    );
+    let before = common::fingerprint(b.dir.path());
+    let updates = a.vault.updates_for(&b.vault.heads().unwrap()).unwrap();
+    b.vault.apply_updates(&updates).unwrap();
+    b.rescan_and_sync();
+    let mut after = common::fingerprint(b.dir.path());
+    // The one bud made beside them arrives; nothing else does.
+    assert!(after.remove("Launch the newsletter/Budget.md").is_some());
+    assert_eq!(after, before);
+    assert!(!b.exists("Launch the newsletter/Website"));
+}

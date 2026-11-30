@@ -348,3 +348,33 @@ fn a_journal_line_is_written_read_in_time_order_and_removed() {
         Err(VaultError::Invalid { .. })
     ));
 }
+
+#[test]
+fn a_listing_reaches_the_bindings_with_files_and_repositories() {
+    let f = fixture(&[
+        ("Launch the newsletter.md", "Plan.\n"),
+        ("Launch the newsletter/Design notes.md", "Warm.\n"),
+        ("Launch the newsletter/Media kit.pdf", "pdf"),
+        (
+            "Launch the newsletter/Website/.git/HEAD",
+            "ref: refs/heads/main\n",
+        ),
+        ("Launch the newsletter/Website/README.md", "# Site\n"),
+    ]);
+    let listing = f
+        .vault
+        .listing("Launch the newsletter.md".to_string())
+        .unwrap();
+    assert_eq!(listing.buds, vec!["Launch the newsletter/Design notes.md"]);
+    assert!(listing.folders.is_empty());
+    assert_eq!(listing.files.len(), 1);
+    assert_eq!(listing.files[0].extension, "pdf");
+    assert_eq!(listing.files[0].size, 3);
+    assert_eq!(listing.repositories.len(), 1);
+    assert_eq!(listing.repositories[0].branch.as_deref(), Some("main"));
+    assert!(f
+        .vault
+        .bud("Launch the newsletter/Website/README.md".to_string())
+        .unwrap()
+        .is_none());
+}

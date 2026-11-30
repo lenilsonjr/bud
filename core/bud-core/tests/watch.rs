@@ -180,3 +180,26 @@ fn dropping_the_watch_stops_it() {
     assert!(f.batches.recv_timeout(Duration::from_millis(800)).is_err());
     assert!(f.vault.bud("Late.md").unwrap().is_none());
 }
+
+#[test]
+fn a_folder_that_becomes_a_repository_leaves_the_index_and_its_edits_are_ignored() {
+    let f = fixture(&[
+        ("Website/Setup.md", "Steps.\n"),
+        ("Gift ideas.md", "Ideas.\n"),
+    ]);
+    let _watch = f.vault.watch(f.listener).unwrap();
+    std::fs::create_dir_all(f.dir.path().join("Website/.git")).unwrap();
+    std::fs::write(
+        f.dir.path().join("Website/.git/HEAD"),
+        "ref: refs/heads/main\n",
+    )
+    .unwrap();
+    assert!(wait_for(
+        || f.vault.bud("Website/Setup.md").unwrap().is_none(),
+        Duration::from_secs(2)
+    ));
+    assert_eq!(f.vault.bud("Website").unwrap(), None);
+    std::fs::write(f.dir.path().join("Website/Another.md"), "x\n").unwrap();
+    std::thread::sleep(Duration::from_millis(900));
+    assert_eq!(f.vault.all().unwrap().len(), 1);
+}

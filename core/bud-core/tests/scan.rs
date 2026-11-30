@@ -296,3 +296,177 @@ fn the_journal_is_a_place_and_its_days_are_not_buds() {
     assert_eq!((day.place, day.parent), (Place::Journal, None));
     assert_eq!(vault.bud("Journal").unwrap(), None);
 }
+
+/// Write `text` at `name` under `root`, making the folders on the way.
+fn put(root: &Path, name: &str, text: &str) {
+    let path = root.join(name);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+#[test]
+fn a_folder_with_git_is_one_repository_and_nothing_in_it_is_a_bud() {
+    let copy = copy_of_fixture();
+    let root = copy.path();
+    put(
+        root,
+        "Launch the newsletter/Website/.git/HEAD",
+        "ref: refs/heads/main\n",
+    );
+    put(root, "Launch the newsletter/Website/README.md", "# Site\n");
+    put(
+        root,
+        "Launch the newsletter/Website/docs/Setup.md",
+        "Steps.\n",
+    );
+    put(root, "Launch the newsletter/Website/logo.png", "png");
+    let (mut vault, _index) = open(root);
+    vault.rescan().unwrap();
+    let inside = |path: &str| path.starts_with("Launch the newsletter/Website");
+    assert!(!vault.all().unwrap().iter().any(|b| inside(&b.path)));
+    assert!(!vault.attachments().unwrap().iter().any(|a| inside(&a.path)));
+    assert_eq!(vault.bud_count().unwrap(), 13);
+
+    let listing = vault.listing("Launch the newsletter.md").unwrap();
+    assert_eq!(listing.repositories.len(), 1);
+    let repo = &listing.repositories[0];
+    assert_eq!(repo.path, "Launch the newsletter/Website");
+    assert_eq!(repo.name, "Website");
+    assert_eq!(repo.branch.as_deref(), Some("main"));
+    assert!(!listing.folders.iter().any(|f| inside(f)));
+    assert!(!listing.buds.iter().any(|b| inside(b)));
+    assert!(vault.listing("Launch the newsletter/Website").is_err());
+}
+
+#[test]
+fn a_repository_that_appears_or_goes_takes_its_buds_with_it() {
+    let copy = copy_of_fixture();
+    let root = copy.path();
+    let (mut vault, _index) = open(root);
+    vault.rescan().unwrap();
+    assert!(vault.bud("Routines/Weekly review.md").unwrap().is_some());
+    put(root, "Routines/.git/HEAD", "ref: refs/heads/main\n");
+    let report = vault.rescan().unwrap();
+    assert_eq!(report.removed, 2);
+    assert_eq!(vault.bud("Routines").unwrap(), None);
+    assert_eq!(vault.bud("Routines/Weekly review.md").unwrap(), None);
+    std::fs::remove_dir_all(root.join("Routines/.git")).unwrap();
+    assert_eq!(vault.rescan().unwrap().added, 2);
+    assert!(vault.bud("Routines/Weekly review.md").unwrap().is_some());
+}
+
+#[test]
+fn a_detached_head_shows_its_short_commit_and_a_worktree_follows_its_pointer() {
+    let copy = copy_of_fixture();
+    let root = copy.path();
+    put(
+        root,
+        "Detached/.git/HEAD",
+        "4b825dc642cb6eb9a060e54bf8d69288fbee4904\n",
+    );
+    put(root, "Elsewhere/HEAD", "ref: refs/heads/draft\n");
+    std::fs::rename(root.join("Elsewhere"), root.join(".worktree")).unwrap();
+    put(root, "Worktree/.git", "gitdir: ../.worktree\n");
+    put(root, "Unreadable/.git/config", "");
+    let (vault, _index) = open(root);
+    let listing = vault.listing("").unwrap();
+    let branches: Vec<(&str, Option<&str>)> = listing
+        .repositories
+        .iter()
+        .map(|r| (r.name.as_str(), r.branch.as_deref()))
+        .collect();
+    assert_eq!(
+        branches,
+        vec![
+            ("Detached", Some("4b825dc")),
+            ("Unreadable", None),
+            ("Worktree", Some("draft")),
+        ]
+    );
+}
+
+#[test]
+fn a_vault_kept_in_git_is_still_a_vault() {
+    let copy = copy_of_fixture();
+    put(copy.path(), ".git/HEAD", "ref: refs/heads/main\n");
+    let (mut vault, _index) = open(copy.path());
+    vault.rescan().unwrap();
+    assert_eq!(vault.bud_count().unwrap(), 13);
+    assert!(vault.listing("").unwrap().repositories.is_empty());
+}
+
+#[test]
+fn a_listing_holds_folders_buds_files_and_keeps_pictures_as_attachments() {
+    let copy = copy_of_fixture();
+    let root = copy.path();
+    put(root, "Launch the newsletter/Media kit.PDF", "pdf bytes");
+    put(root, "Launch the newsletter/cover.png", "png");
+    put(root, "Launch the newsletter/LICENSE", "text");
+    put(root, "Launch the newsletter/.DS_Store", "x");
+    let (mut vault, _index) = open(root);
+    vault.rescan().unwrap();
+
+    let listing = vault.listing("Launch the newsletter").unwrap();
+    assert_eq!(listing, vault.listing("Launch the newsletter.md").unwrap());
+    assert_eq!(listing.folders, vec!["Launch the newsletter/Pick a name"]);
+    assert_eq!(
+        listing.buds,
+        vec![
+            "Launch the newsletter/Design notes.md",
+            "Launch the newsletter/Pick a name.md",
+            "Launch the newsletter/Set up the sender.md",
+        ]
+    );
+    let files: Vec<(&str, &str, &str, u64)> = listing
+        .files
+        .iter()
+        .map(|f| {
+            (
+                f.path.as_str(),
+                f.name.as_str(),
+                f.extension.as_str(),
+                f.size,
+            )
+        })
+        .collect();
+    assert_eq!(
+        files,
+        vec![
+            ("Launch the newsletter/LICENSE", "LICENSE", "", 4),
+            (
+                "Launch the newsletter/Media kit.PDF",
+                "Media kit.PDF",
+                "pdf",
+                9
+            ),
+            ("Launch the newsletter/cover.png", "cover.png", "png", 3),
+        ]
+    );
+    assert!(listing.files.iter().all(|f| f.mtime > 0));
+    assert!(listing.repositories.is_empty());
+    let pictures: Vec<String> = vault
+        .attachments()
+        .unwrap()
+        .into_iter()
+        .map(|a| a.path)
+        .collect();
+    assert_eq!(pictures, vec!["Launch the newsletter/cover.png"]);
+
+    let top = vault.listing("").unwrap();
+    assert_eq!(top.folders, vec!["Launch the newsletter", "Routines"]);
+    assert_eq!(
+        top.buds,
+        vec![
+            "Broken.md",
+            "Gift ideas.md",
+            "Launch the newsletter.md",
+            "Routines"
+        ]
+    );
+    assert_eq!(top.files.len(), 1);
+    assert_eq!(top.files[0].name, "notes.txt");
+    assert!(vault.listing("Gift ideas.md").unwrap() == Default::default());
+    assert!(vault.listing("../outside").is_err());
+    assert!(vault.listing(".obsidian").is_err());
+    assert!(vault.listing("Nowhere").is_err());
+}

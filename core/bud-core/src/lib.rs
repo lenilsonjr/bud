@@ -23,6 +23,7 @@ mod edit;
 mod frontmatter;
 mod journal;
 mod links;
+mod listing;
 mod peer;
 mod prose;
 mod query;
@@ -46,6 +47,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 pub use attachments::Attachment;
 pub use journal::{JournalLine, JOURNAL};
 pub use links::{Embed, Link};
+pub use listing::{FileEntry, Listing, Repository};
 pub use peer::{
     Identity, JoinRequest, Node, NodeEvent, NodeListener, NodeOptions, NodeState, PeerInfo, Qr,
     Relay, RotateReport, RotationOutcome, Ticket, NODE_KEY_FILE, SESSION_TIMEOUT,
