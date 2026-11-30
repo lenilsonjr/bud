@@ -186,7 +186,7 @@ struct AreaPage: View {
                 .onTapGesture(count: 2, perform: open)
                 .onTapGesture(perform: select)
                 .accessibilityElement(children: .combine)
-                .accessibilityAction(open)
+                .accessibilityAction { open() }
         }
     }
 
