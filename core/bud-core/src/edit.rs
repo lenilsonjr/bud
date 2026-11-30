@@ -476,7 +476,7 @@ impl Vault {
     pub(crate) fn parent_dir(&self, parent: Option<&str>) -> Result<String> {
         match parent {
             None => Ok(String::new()),
-            Some(place @ ("Inbox" | "Archive" | "Warehouse")) => Ok(place.to_string()),
+            Some(place @ ("Inbox" | "Archive" | "Warehouse" | "Journal")) => Ok(place.to_string()),
             Some(path) => {
                 self.bud(path)?
                     .ok_or_else(|| Error::NoSuchBud(path.to_string()))?;

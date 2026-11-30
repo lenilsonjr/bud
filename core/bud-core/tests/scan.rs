@@ -272,3 +272,27 @@ fn the_vault_is_never_written() {
     vault.children("Launch the newsletter.md").unwrap();
     assert_eq!(fingerprint(&fixture()), before);
 }
+
+#[test]
+fn the_journal_is_a_place_and_its_days_are_not_buds() {
+    let dir = copy_of_fixture();
+    std::fs::create_dir_all(dir.path().join("Journal")).unwrap();
+    std::fs::write(
+        dir.path().join("Journal/2026-11-30.md"),
+        "- 09:10 Slept well.\n",
+    )
+    .unwrap();
+    let (mut vault, _index) = open(dir.path());
+    vault.rescan().unwrap();
+    let all = vault.all().unwrap();
+    assert_eq!(all.len(), 13);
+    assert!(all.iter().all(|b| !b.path.starts_with("Journal")));
+    assert!(vault
+        .roots(Place::Everything)
+        .unwrap()
+        .iter()
+        .all(|b| b.title != "Journal"));
+    let day = vault.bud("Journal/2026-11-30.md").unwrap().unwrap();
+    assert_eq!((day.place, day.parent), (Place::Journal, None));
+    assert_eq!(vault.bud("Journal").unwrap(), None);
+}

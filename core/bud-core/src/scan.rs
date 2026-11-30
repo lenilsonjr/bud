@@ -1,8 +1,8 @@
 //! Walk a vault folder and say which buds and pictures are in it, without reading any file body.
 //!
 //! The rules are ADR-002's: a Markdown file is a bud; a folder with the same name beside it holds
-//! its children; a folder with no such file is a bud of its own; `Inbox/`, `Archive/` and
-//! `.trash/` at the root are places, not buds; other dot folders are skipped. A picture file is
+//! its children; a folder with no such file is a bud of its own; `Inbox/`, `Archive/`,
+//! `Journal/` and `.trash/` at the root are places, not buds; other dot folders are skipped. A picture file is
 //! an attachment, found by its extension; any other file is skipped.
 
 use crate::{Attachment, Place};
@@ -30,7 +30,7 @@ pub struct Walked {
     pub pictures: Vec<Attachment>,
 }
 
-pub(crate) const RESERVED: [&str; 4] = ["Inbox", "Archive", "Warehouse", ".trash"];
+pub(crate) const RESERVED: [&str; 5] = ["Inbox", "Archive", "Warehouse", "Journal", ".trash"];
 
 /// The extensions, in lower case, of the files that are pictures.
 const PICTURES: [&str; 7] = ["png", "jpg", "jpeg", "gif", "heic", "webp", "svg"];
@@ -217,6 +217,7 @@ pub(crate) fn place_of(relative: &Path) -> Place {
             "Inbox" => Place::Inbox,
             "Archive" => Place::Archive,
             "Warehouse" => Place::Warehouse,
+            "Journal" => Place::Journal,
             ".trash" => Place::Trash,
             _ => Place::Everything,
         },

@@ -103,7 +103,7 @@ fn matches(conn: &Connection, expr: &str, limit: usize) -> Result<Vec<(String, S
     let mut stmt = conn.prepare_cached(
         "SELECT b.path, b.title, snippet(buds_fts, 1, '', '', '...', 12)
          FROM buds_fts JOIN buds b ON b.rowid = buds_fts.rowid
-         WHERE buds_fts MATCH ?1 AND b.place != 'trash'
+         WHERE buds_fts MATCH ?1 AND b.place NOT IN ('trash', 'journal')
          ORDER BY bm25(buds_fts, 10.0, 1.0), b.path
          LIMIT ?2",
     )?;
@@ -115,8 +115,8 @@ fn matches(conn: &Connection, expr: &str, limit: usize) -> Result<Vec<(String, S
 
 impl Vault {
     /// Buds whose title or body has every word of `query`, the last word as a prefix. Hits in the
-    /// title come first, then hits in the body, each best match first. Trash is left out; the Inbox
-    /// and the Archive are in. At most `limit` hits.
+    /// title come first, then hits in the body, each best match first. Trash and the journal are
+    /// left out; the Inbox and the Archive are in. At most `limit` hits.
     pub fn search(&self, query: &str, limit: usize) -> Result<Vec<Hit>> {
         let Some(expr) = match_expression(query) else {
             return Ok(Vec::new());

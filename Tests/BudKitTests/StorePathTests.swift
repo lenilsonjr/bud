@@ -160,6 +160,9 @@ private actor FolderVault: Vault {
         return nil
     }
     func renameTag(_ from: String, to: String) async throws -> [TagEditRecord] { [] }
+    func journal(_ date: Date) async throws -> [JournalLine] { [] }
+    func addJournalLine(_ text: String, at moment: Date) async throws -> JournalLine { JournalLine(time: "00:00", text: text) }
+    func removeJournalLine(_ line: JournalLine, on date: Date) async throws -> Bool { false }
     func restoreText(_ path: String, from expected: String, to text: String) async throws -> Bool { false }
 
     func paths() -> [String] { records.map(\.path) }

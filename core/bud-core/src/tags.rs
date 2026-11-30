@@ -565,7 +565,7 @@ impl Vault {
         let conn = lock(&self.conn);
         let mut stmt = conn.prepare(
             "SELECT bud_tags.key, bud_tags.tag, count(*) FROM bud_tags
-             JOIN buds ON buds.rowid = bud_tags.source WHERE buds.place != 'trash'
+             JOIN buds ON buds.rowid = bud_tags.source WHERE buds.place NOT IN ('trash', 'journal')
              GROUP BY bud_tags.key, bud_tags.tag ORDER BY bud_tags.key, count(*) DESC, bud_tags.tag",
         )?;
         let rows: Vec<(String, String, i64)> = stmt
@@ -698,7 +698,7 @@ impl Vault {
         };
         let conn = lock(&self.conn);
         let mut stmt = conn.prepare(&format!(
-            "{SELECT} WHERE place != 'trash' AND rowid IN
+            "{SELECT} WHERE place NOT IN ('trash', 'journal') AND rowid IN
              (SELECT source FROM bud_tags WHERE key = ?1) ORDER BY path"
         ))?;
         let rows = stmt.query_map(params![key(&tag)], read_bud)?;

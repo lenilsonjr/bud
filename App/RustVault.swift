@@ -76,6 +76,24 @@ final class RustVault: BudKit.Vault {
         }
     }
 
+    func journal(_ date: Date) async throws -> [BudKit.JournalLine] {
+        try core.journal(date: BudKit.JournalLine.day(date)).map { BudKit.JournalLine(time: $0.time, text: $0.text) }
+    }
+
+    func addJournalLine(_ text: String, at moment: Date) async throws -> BudKit.JournalLine {
+        let line = try core.addJournalLine(
+            date: BudKit.JournalLine.day(moment), time: BudKit.JournalLine.time(moment), text: text
+        )
+        return BudKit.JournalLine(time: line.time, text: line.text)
+    }
+
+    @discardableResult
+    func removeJournalLine(_ line: BudKit.JournalLine, on date: Date) async throws -> Bool {
+        try core.removeJournalLine(
+            date: BudKit.JournalLine.day(date), line: JournalLineRecord(time: line.time, text: line.text)
+        )
+    }
+
     /// The first embed of the bud that the index resolved to a picture, read from the folder.
     func picture(of path: String) async throws -> Data? {
         guard let to = try core.firstEmbed(path: path)?.to else { return nil }
@@ -204,6 +222,7 @@ final class RustVault: BudKit.Vault {
         case .archive: return .archive
         case .warehouse: return .warehouse
         case .trash: return .trash
+        case .journal: return .journal
         }
     }
 

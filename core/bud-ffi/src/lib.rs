@@ -65,6 +65,7 @@ pub enum BudPlace {
     Archive,
     Warehouse,
     Trash,
+    Journal,
 }
 
 /// The lenses of the sidebar that are a plain list.
@@ -170,6 +171,13 @@ pub struct TagEditRecord {
     pub path: String,
     pub before: String,
     pub after: String,
+}
+
+/// One line of a day's journal: the local time it was written, `HH:MM`, and its text.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct JournalLineRecord {
+    pub time: String,
+    pub text: String,
 }
 
 /// What is under a bud: every descendant, and the open to-dos among them.
@@ -856,6 +864,31 @@ impl Vault {
             .collect())
     }
 
+    /// The journal lines of `date` (`YYYY-MM-DD`), earliest first.
+    pub fn journal(&self, date: String) -> Result<Vec<JournalLineRecord>> {
+        Ok(self
+            .core()
+            .journal(&date)?
+            .into_iter()
+            .map(Into::into)
+            .collect())
+    }
+
+    /// Writes `text` into the journal of `date` at `time` (`HH:MM`, local).
+    pub fn add_journal_line(
+        &self,
+        date: String,
+        time: String,
+        text: String,
+    ) -> Result<JournalLineRecord> {
+        Ok(self.core().add_journal_line(&date, &time, &text)?.into())
+    }
+
+    /// Takes `line` out of the journal of `date`. Returns whether it was there.
+    pub fn remove_journal_line(&self, date: String, line: JournalLineRecord) -> Result<bool> {
+        Ok(self.core().remove_journal_line(&date, &line.into())?)
+    }
+
     pub fn counts(&self, path: String) -> Result<CountsRecord> {
         Ok(self.core().counts(&path)?.into())
     }
@@ -1062,6 +1095,7 @@ impl From<bud_core::Place> for BudPlace {
             bud_core::Place::Archive => BudPlace::Archive,
             bud_core::Place::Warehouse => BudPlace::Warehouse,
             bud_core::Place::Trash => BudPlace::Trash,
+            bud_core::Place::Journal => BudPlace::Journal,
         }
     }
 }
@@ -1146,6 +1180,24 @@ impl From<bud_core::Hit> for HitRecord {
             title: hit.title,
             trail: hit.trail,
             snippet: hit.snippet,
+        }
+    }
+}
+
+impl From<bud_core::JournalLine> for JournalLineRecord {
+    fn from(line: bud_core::JournalLine) -> Self {
+        JournalLineRecord {
+            time: line.time,
+            text: line.text,
+        }
+    }
+}
+
+impl From<JournalLineRecord> for bud_core::JournalLine {
+    fn from(line: JournalLineRecord) -> Self {
+        bud_core::JournalLine {
+            time: line.time,
+            text: line.text,
         }
     }
 }

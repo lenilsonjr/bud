@@ -10,6 +10,7 @@
 mod attachments;
 mod edit;
 mod frontmatter;
+mod journal;
 mod links;
 mod peer;
 mod prose;
@@ -32,6 +33,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 pub use attachments::Attachment;
+pub use journal::{JournalLine, JOURNAL};
 pub use links::{Embed, Link};
 pub use peer::{
     Identity, JoinRequest, Node, NodeEvent, NodeListener, NodeOptions, NodeState, PeerInfo, Qr,
@@ -91,6 +93,8 @@ pub enum Place {
     /// The Library's Warehouse: templates, kept out of the lenses until a copy is stamped.
     Warehouse,
     Trash,
+    /// The journal: one file per date. Synced like any bud, never listed as one.
+    Journal,
 }
 
 impl Kind {
@@ -135,6 +139,7 @@ impl Place {
             Place::Archive => "archive",
             Place::Warehouse => "warehouse",
             Place::Trash => "trash",
+            Place::Journal => "journal",
         }
     }
 
@@ -145,6 +150,7 @@ impl Place {
             "archive" => Some(Place::Archive),
             "warehouse" => Some(Place::Warehouse),
             "trash" => Some(Place::Trash),
+            "journal" => Some(Place::Journal),
             _ => None,
         }
     }
@@ -431,8 +437,16 @@ impl Vault {
         Ok(usize::try_from(count).unwrap_or(0))
     }
 
-    /// Every bud in the index, parents before children.
+    /// Every bud in the index, parents before children. The journal's days are not buds.
     pub fn all(&self) -> Result<Vec<Bud>> {
+        self.query(
+            &format!("{SELECT} WHERE place != 'journal' ORDER BY length(path), path"),
+            [],
+        )
+    }
+
+    /// [`Vault::all`] with the journal's days: everything a sync reconciles.
+    pub(crate) fn indexed(&self) -> Result<Vec<Bud>> {
         self.query(&format!("{SELECT} ORDER BY length(path), path"), [])
     }
 
@@ -445,7 +459,7 @@ impl Vault {
 }
 
 /// Read the file behind `item` (a folder has none) and write its row.
-fn index_found(conn: &Connection, item: &scan::Found) -> Result<()> {
+pub(crate) fn index_found(conn: &Connection, item: &scan::Found) -> Result<()> {
     let text = if item.is_folder {
         String::new()
     } else {

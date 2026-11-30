@@ -26,6 +26,17 @@ final class VaultTests: XCTestCase {
         XCTAssertEqual(back.records(), Tree(records: back.records()).records(), "A second trip changes nothing")
     }
 
+    func testTheJournalIsAPlaceOfItsOwn() async throws {
+        XCTAssertEqual(BudPlace(rawValue: "journal"), .journal)
+        let vault = vault()
+        let moment = try XCTUnwrap(Calendar.current.date(from: DateComponents(year: 2026, month: 11, day: 30, hour: 9, minute: 10)))
+        _ = try await vault.addJournalLine("Slept well.", at: moment)
+        let records = try await vault.snapshot()
+        XCTAssertFalse(records.contains { $0.place == .journal })
+        let lines = try await vault.journal(moment)
+        XCTAssertEqual(lines, [JournalLine(time: "09:10", text: "Slept well.")])
+    }
+
     func testRecordsCarryPlaceKindAndParent() async throws {
         let records = try await vault().snapshot()
         let thread = try XCTUnwrap(records.first { $0.title == "Launch the newsletter" })
