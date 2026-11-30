@@ -92,7 +92,12 @@ struct AreaPage: View {
             return .handled
         }
         .quickLookPreview($preview)
+        #if os(macOS)
         .dropDestination(for: PageDrop.self, action: { items, _ in drop(items) }, isTargeted: { dropping = $0 })
+        #else
+        // Only the Mac moves files in from outside; here the page takes buds alone.
+        .budDrop(onTarget: { dropping = $0 }) { store.land($0, on: .into(id)) }
+        #endif
         .task(id: store.tree) {
             contents = await store.contents(of: id)
             away = await missing(contents.listing)
@@ -531,19 +536,17 @@ struct AreaPage: View {
         }
     }
 
-    /// Moves each bud dropped by its id under the open folder, and on the Mac each file or folder
-    /// dropped from outside into it on disk.
+    #if os(macOS)
+    /// Moves each bud dropped by its id under the open folder, and each file or folder dropped
+    /// from outside into it on disk.
     private func drop(_ items: [PageDrop]) -> Bool {
         let split = PageDropItem.split(items.compactMap(\.item))
         var landed = false
         for bud in split.buds { landed = store.land(bud, on: .into(id)) || landed }
-        #if os(macOS)
         if !split.files.isEmpty { landed = drop(split.files) || landed }
-        #endif
         return landed
     }
 
-    #if os(macOS)
     /// Moves each dropped file or folder into the open folder on disk; the vault's watch picks
     /// the change up.
     private func drop(_ urls: [URL]) -> Bool {
@@ -567,18 +570,18 @@ struct AreaPage: View {
     #endif
 }
 
-/// What lands on an area's page through its one drop: a file from outside by its address, or a
-/// bud by its id. A file is read first, so a Finder drag never reads as text.
+#if os(macOS)
+/// What lands on an area's page through its one drop on the Mac: a file from outside by its
+/// address, or a bud by its id. A file is read first, so a Finder drag never reads as text.
 private struct PageDrop: Transferable {
     let item: PageDropItem?
 
     static var transferRepresentation: some TransferRepresentation {
-        ProxyRepresentation(importing: { (url: URL) in
-            PageDrop(item: url.isFileURL ? .file(url) : PageDropItem(url.absoluteString))
-        })
+        ProxyRepresentation(importing: { (url: URL) in PageDrop(item: url.isFileURL ? .file(url) : nil) })
         ProxyRepresentation(importing: { (text: String) in PageDrop(item: PageDropItem(text)) })
     }
 }
+#endif
 
 /// A file's card while the system draws its thumbnail, and after: its icon and kind until the
 /// thumbnail arrives, so only this card draws again when it does.

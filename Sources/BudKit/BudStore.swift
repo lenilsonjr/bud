@@ -2378,49 +2378,61 @@ extension BudStore {
 
 extension BudStore {
     /// What a drop on the day face writes, as `BudDrag` decides it, each with its toast and its
-    /// Undo. Returns whether the bud changed.
+    /// Undo. Closing a to-do with open to-dos inside asks first, through the Close branch
+    /// dialog, as a tick does. Returns whether the bud changed.
     @discardableResult
     public func land(_ id: UUID, on target: BudDropTarget) -> Bool {
         guard let bud = tree.bud(id),
               let action = BudDrag.action(for: id, on: target, in: tree, today: today, calendar: calendar) else { return false }
         switch action {
-        case .planToday, .unschedule:
-            // A block from the calendar comes back to the list without its time.
+        case .planToday:
             let old = bud.when
-            setWhen(id, today)
+            planToday(id)
             toasts.show(Undoable(message: "Planned \(bud.text) for today") { [weak self] in
                 Task { @MainActor in self?.setWhen(id, old) }
             })
-            return true
+        case .unschedule:
+            // A block of today's calendar back on the list: the day stays, the time comes off.
+            put(id, when: today, length: nil)
+            toasts.show(Undoable(message: "Took the time off \(bud.text)") { [weak self] in
+                Task { @MainActor in self?.put(id, when: bud.when, length: bud.length) }
+            })
         case .move(let place):
             return move(id, under: place)
         case .archive:
-            let from = bud.parent
-            if from != rootID { guard put(id, under: rootID) else { return false } }
-            var closed = tree
-            let changed = closed.close(id, cascade: true)
-            if !changed.isEmpty { set(.done, on: changed) }
-            toasts.show(Undoable(message: "Archived \(bud.text)") { [weak self] in
-                Task { @MainActor in
-                    self?.set(.open, on: changed)
-                    if from != rootID { self?.put(id, under: from) }
-                }
-            })
-            return true
-        case .close:
             if tree.openCount(under: id) > 0 {
-                modal = .closeBranch(id: id)
+                modal = .archiveBranch(id: id)
                 return false
             }
-            close(id, cascade: false)
-            return true
+            archive(id, cascade: false)
+        case .close:
+            tick(id)
+            return tree.bud(id)?.isDone == true
         case .reopen:
-            set(.open, on: [id])
+            tick(id)
             toasts.show(Undoable(message: "Reopened \(bud.text)") { [weak self] in
                 Task { @MainActor in self?.set(.done, on: [id]) }
             })
-            return true
         }
+        return true
+    }
+
+    /// Files a to-do in the Archive: it closes, and with `cascade` every open to-do under it,
+    /// and moves to the top level, where a closed thread is a finished chapter. Undo reopens
+    /// exactly the ones that closed and puts it back where it was.
+    public func archive(_ id: UUID, cascade: Bool) {
+        guard let bud = tree.bud(id) else { return }
+        let from = bud.parent
+        if from != rootID { guard put(id, under: rootID) else { return } }
+        var closed = tree
+        let changed = closed.close(id, cascade: cascade)
+        if !changed.isEmpty { set(.done, on: changed) }
+        toasts.show(Undoable(message: "Archived \(bud.text)") { [weak self] in
+            Task { @MainActor in
+                self?.set(.open, on: changed)
+                if from != rootID { self?.put(id, under: from) }
+            }
+        })
     }
 }
 

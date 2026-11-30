@@ -36,39 +36,49 @@ final class DragTests: XCTestCase {
 
     func testTodayPlansAnOpenToDo() throws {
         let tree = tree()
-        let name = try bud("Pick a name", in: tree)
-        XCTAssertEqual(action(name.id, on: .today, in: tree), .planToday)
+        let shortlist = try bud("Shortlist three candidates", in: tree)
+        XCTAssertEqual(action(shortlist.id, on: .today, in: tree), .planToday)
+        XCTAssertTrue(BudDrag.offersToday(shortlist.id, in: tree, today: today, calendar: calendar))
     }
 
     func testTodayPlansAToDoLeftFromAnEarlierDay() throws {
         var tree = tree()
-        let name = try bud("Pick a name", in: tree)
-        tree.setWhen(name.id, calendar.date(byAdding: .day, value: -2, to: today))
-        XCTAssertEqual(action(name.id, on: .today, in: tree), .planToday)
+        let shortlist = try bud("Shortlist three candidates", in: tree)
+        tree.setWhen(shortlist.id, calendar.date(byAdding: .day, value: -2, to: today))
+        XCTAssertEqual(action(shortlist.id, on: .today, in: tree), .planToday)
     }
 
     func testTodayTurnsDownWhatIsOnTheListAlready() throws {
         var tree = tree()
-        let name = try bud("Pick a name", in: tree)
-        tree.setWhen(name.id, today)
-        XCTAssertNil(action(name.id, on: .today, in: tree))
+        let shortlist = try bud("Shortlist three candidates", in: tree)
+        tree.setWhen(shortlist.id, today)
+        XCTAssertNil(action(shortlist.id, on: .today, in: tree))
+        XCTAssertFalse(BudDrag.offersToday(shortlist.id, in: tree, today: today, calendar: calendar))
     }
 
-    func testABlockFromTodaysCalendarComesBackWithoutItsTime() throws {
+    func testABlockFromTodaysCalendarComesBackWithoutItsTimeByADragOnly() throws {
         var tree = tree()
         let walk = try bud("A walk before the first meeting", in: tree)
         tree.setWhen(walk.id, calendar.date(bySettingHour: 9, minute: 0, second: 0, of: today))
         XCTAssertEqual(action(walk.id, on: .today, in: tree), .unschedule)
+        XCTAssertFalse(BudDrag.offersToday(walk.id, in: tree, today: today, calendar: calendar))
     }
 
-    func testTodayTurnsDownNotesDoneToDosAndUnknownIds() throws {
+    func testTodayTurnsDownAreasProjectsNotesDoneToDosAndUnknownIds() throws {
         var tree = tree()
-        let design = try bud("Design notes", in: tree)
+        let roadmap = try bud("Q4 roadmap", in: tree)
         let name = try bud("Pick a name", in: tree)
-        tree.close(name.id, cascade: false)
-        XCTAssertNil(action(design.id, on: .today, in: tree))
-        XCTAssertNil(action(name.id, on: .today, in: tree))
+        let design = try bud("Design notes", in: tree)
+        let shortlist = try bud("Shortlist three candidates", in: tree)
+        tree.close(shortlist.id, cascade: false)
+        XCTAssertNil(action(roadmap.id, on: .today, in: tree), "an area")
+        XCTAssertNil(action(name.id, on: .today, in: tree), "a project")
+        XCTAssertNil(action(design.id, on: .today, in: tree), "a note")
+        XCTAssertNil(action(shortlist.id, on: .today, in: tree), "done")
         XCTAssertNil(action(UUID(), on: .today, in: tree))
+        for id in [roadmap.id, name.id, design.id, shortlist.id] {
+            XCTAssertFalse(BudDrag.offersToday(id, in: tree, today: today, calendar: calendar))
+        }
     }
 
     // MARK: areas and folders

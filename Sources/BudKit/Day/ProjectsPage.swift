@@ -230,7 +230,7 @@ private struct ProjectBoard: View {
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .topLeading)
                 // The light sits between the column and its ground.
-                .budDropTarget(cornerRadius: Radius.card) { onDrop($0, column.title == "Done") }
+                .budDropTarget(cornerRadius: Radius.card) { onDrop($0, column.done) }
                 .background(Theme.sidebar, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
             }
         }

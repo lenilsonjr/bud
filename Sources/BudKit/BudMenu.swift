@@ -141,7 +141,7 @@ struct BudMenuItems: View {
         if reorder { BudShiftItems(id: id, store: store) }
         // What a drag on Today does, for a phone, where a list and Today are never on screen
         // together.
-        if BudDrag.action(for: id, on: .today, in: store.tree, today: store.today, calendar: store.calendar) != nil {
+        if BudDrag.offersToday(id, in: store.tree, today: store.today, calendar: store.calendar) {
             Button("Today", systemImage: "sun.max") { store.land(id, on: .today) }
         }
         Button("Move to…", systemImage: "arrow.turn.down.right", action: onMove)

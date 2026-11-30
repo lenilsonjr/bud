@@ -124,7 +124,10 @@ struct LitBudDrop: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            // The ground under the content, the line above it, so a lit ground of its own (a
+            // selected row) still shows the line.
             .background { DropHighlight(on: targeted, cornerRadius: cornerRadius) }
+            .overlay { DropHighlight(on: targeted, cornerRadius: cornerRadius, filled: false) }
             .budDrop(onTarget: { targeted = $0 }, onDrop)
     }
 }
@@ -133,15 +136,15 @@ struct LitBudDrop: ViewModifier {
 struct DropHighlight: View {
     let on: Bool
     var cornerRadius: CGFloat = Radius.sm
+    /// Draws the soft ground under the line; false draws the line alone.
+    var filled = true
 
     var body: some View {
         if on {
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .fill(Theme.leafSoft)
-                .overlay(
-                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .strokeBorder(Theme.leafLine, style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
-                )
+            let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            shape
+                .fill(filled ? Theme.leafSoft : Color.clear)
+                .overlay(shape.strokeBorder(Theme.leafLine, style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
                 .allowsHitTesting(false)
         }
     }

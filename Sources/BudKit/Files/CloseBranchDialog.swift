@@ -7,6 +7,8 @@ import SwiftUI
 struct CloseBranchDialog: View {
     @ObservedObject var store: BudStore
     let id: UUID
+    /// Files the to-do in the Archive once closed: the dialog of a drop on the Archive.
+    var archives = false
     @State private var cascade = false
 
     private static let title = TextStyle(typeface: .display, size: 24, weight: 500)
@@ -73,7 +75,11 @@ struct CloseBranchDialog: View {
     }
 
     private func close() {
-        store.close(id, cascade: cascade)
+        if archives {
+            store.archive(id, cascade: cascade)
+        } else {
+            store.close(id, cascade: cascade)
+        }
         store.modal = nil
     }
 }
