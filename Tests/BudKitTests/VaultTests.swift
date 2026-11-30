@@ -229,6 +229,36 @@ final class VaultTests: XCTestCase {
         let after = try await vault.plant(parent: nil, title: "Lease draft", kind: .note, from: "mail:M-1", preferredPath: nil)
         XCTAssertTrue(after.new, "a bud in the Trash is planted again")
     }
+
+    func testAListingHoldsTheChildrenAndTheFilesAndRepositoriesKeptThere() async throws {
+        let vault = vault()
+        let records = try await vault.snapshot()
+        let thread = try path(of: "Launch the newsletter", in: records)
+        let name = try path(of: "Pick a name", in: records)
+        let file = FileRecord(
+            path: "Launch the newsletter/Media kit.pdf", name: "Media kit.pdf", fileExtension: "pdf", size: 9,
+            modified: Date(timeIntervalSince1970: 1_700_000_000))
+        let repo = RepositoryRecord(
+            path: "Launch the newsletter/Website", name: "Website", branch: "main",
+            modified: Date(timeIntervalSince1970: 1_700_000_000))
+        await vault.keepListing(files: [file], repositories: [repo], in: thread)
+
+        let listing = try await vault.listing(thread)
+        let children = records.filter { $0.parent == thread }.map(\.path)
+        XCTAssertEqual(Set(listing.buds), Set(children))
+        XCTAssertTrue(listing.folders.contains(name), "A bud with buds inside is a folder too")
+        XCTAssertEqual(listing.files, [file])
+        XCTAssertEqual(listing.repositories, [repo])
+
+        let top = try await vault.listing(nil)
+        XCTAssertTrue(top.buds.contains(thread))
+        XCTAssertTrue(top.files.isEmpty)
+        XCTAssertTrue(top.repositories.isEmpty)
+        do {
+            _ = try await vault.listing(UUID().uuidString)
+            XCTFail("An unknown folder is not listed")
+        } catch VaultError.notFound {}
+    }
 }
 
 private final class Counter: @unchecked Sendable {
