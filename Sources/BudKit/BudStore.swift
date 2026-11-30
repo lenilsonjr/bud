@@ -1008,6 +1008,32 @@ public final class BudStore: ObservableObject {
         }
     }
 
+    /// Plants the new to-do sheet's draft: one to-do in the Inbox, scheduled for the slot, with
+    /// a link inside to each picked to-do, which stays where it lives. Offers to take it back.
+    @discardableResult
+    public func createTodo(_ draft: NewTodoDraft) -> Bud? {
+        var planted: Bud?
+        commit { planted = $0.plant(draft, created: now, calendar: calendar) }
+        guard let planted else { return nil }
+        let id = planted.id
+        let linked = tree.linkedTodos(of: id).map(\.id)
+        write { [self] vault in
+            let path = try await vault.create(
+                parent: vault.inboxPath, title: planted.text, kind: .todo, source: nil, preferredPath: id.uuidString
+            )
+            book.learn(id, at: path)
+            try await edit(id) { try await $0.setWhen($1, planted.when) }
+            try await edit(id) { try await $0.setLength($1, planted.length) }
+            for target in linked {
+                try await edit(id) { try await $0.linkTodo($1, to: self.path(target)) }
+            }
+        }
+        toasts.show(Undoable(message: "Planted \(planted.text) in the Inbox") { [weak self] in
+            Task { @MainActor in self?.remove(id) }
+        })
+        return planted
+    }
+
     // MARK: Tags
 
     /// Adds a tag to a bud's own list, unless the bud carries it already.

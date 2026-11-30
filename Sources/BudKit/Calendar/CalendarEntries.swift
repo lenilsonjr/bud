@@ -84,20 +84,30 @@ public struct CalendarEntry: Hashable, Identifiable, Sendable {
                 thread = CalendarThread(id: bud.id, title: bud.text, tone: .at(index))
             }
             guard let thread else { continue }
-            let routine = bud.from?.hasPrefix("tpl/") ?? false
-            var whenAt = bud.when
-            if routine, whenAt == nil, bud.due == nil, let stamped = bud.from.flatMap(Tree.stampOccurrence) {
-                whenAt = stamped
-            }
-            let when = whenAt.map { calendar.startOfDay(for: $0) }
-            let due = bud.due.map { calendar.startOfDay(for: $0) }
-            guard when != nil || due != nil else { continue }
-            out.append(CalendarEntry(
-                id: bud.id, title: bud.text, thread: thread.id, tone: thread.tone,
-                when: when, due: due, whenAt: whenAt, dueAt: bud.due, isDone: bud.isDone, isRoutine: routine, length: bud.length
-            ))
+            if let entry = entry(bud, thread: thread, calendar: calendar) { out.append(entry) }
+        }
+        // The Inbox's to-dos, an hour planted from the calendar among them, under the Inbox.
+        let inbox = CalendarThread(id: inboxID, title: "Inbox", tone: .leaf)
+        for bud in tree.walk(under: inboxID) where bud.isTodo {
+            if let entry = entry(bud, thread: inbox, calendar: calendar) { out.append(entry) }
         }
         return out
+    }
+
+    /// A bud's entry under its thread; nil when it has no day.
+    private static func entry(_ bud: Bud, thread: CalendarThread, calendar: Calendar) -> CalendarEntry? {
+        let routine = bud.from?.hasPrefix("tpl/") ?? false
+        var whenAt = bud.when
+        if routine, whenAt == nil, bud.due == nil, let stamped = bud.from.flatMap(Tree.stampOccurrence) {
+            whenAt = stamped
+        }
+        let when = whenAt.map { calendar.startOfDay(for: $0) }
+        let due = bud.due.map { calendar.startOfDay(for: $0) }
+        guard when != nil || due != nil else { return nil }
+        return CalendarEntry(
+            id: bud.id, title: bud.text, thread: thread.id, tone: thread.tone,
+            when: when, due: due, whenAt: whenAt, dueAt: bud.due, isDone: bud.isDone, isRoutine: routine, length: bud.length
+        )
     }
 }
 

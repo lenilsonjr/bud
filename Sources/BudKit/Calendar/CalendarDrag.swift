@@ -70,3 +70,70 @@ extension Array where Element == CalendarEntry {
         return map { $0.id == drag.entry ? $0.moved(drag.key, toDay: over, calendar: calendar) : $0 }
     }
 }
+
+/// A place in the hours a to-do is dropped on: the day, the minute it starts, how long it runs.
+/// Starts snap to the quarter hour; a to-do with no length of its own takes an hour.
+public struct HourSlot: Hashable, Sendable {
+    /// Midnight at the start of the day, in the calendar's zone.
+    public var day: Date
+    /// Minutes from midnight.
+    public var start: Int
+    /// Minutes.
+    public var length: Int
+
+    /// What a start snaps to, and the shortest length an edge can pull a block to.
+    public static let step = 15
+    /// What a to-do with no length of its own takes.
+    public static let defaultLength = 60
+
+    public init(day: Date, start: Int, length: Int) {
+        self.day = day
+        self.start = start
+        self.length = length
+    }
+
+    /// The minute the slot starts, as a `when`.
+    public func when(calendar: Calendar) -> Date {
+        calendar.date(byAdding: .minute, value: start, to: calendar.startOfDay(for: day)) ?? day
+    }
+
+    /// Minutes rounded to the nearest quarter hour.
+    public static func snapped(_ minutes: Int) -> Int {
+        Int((Double(minutes) / Double(step)).rounded()) * step
+    }
+
+    /// A to-do dropped at `minutes` into `day`: the start snapped and kept inside the day, its
+    /// own length kept, or an hour when it has none.
+    public static func drop(on day: Date, at minutes: Int, length: Int?, calendar: Calendar) -> HourSlot {
+        let start = min(max(0, snapped(minutes)), 24 * 60 - step)
+        return HourSlot(day: calendar.startOfDay(for: day), start: start, length: length ?? defaultLength)
+    }
+
+    /// A to-do dropped `fraction` of the way down hours that run from `firstHour` to `lastHour`.
+    /// Nil above or below them.
+    public static func drop(
+        on day: Date, atFraction fraction: Double, firstHour: Int, lastHour: Int, length: Int?, calendar: Calendar
+    ) -> HourSlot? {
+        guard fraction >= 0, fraction <= 1 else { return nil }
+        let minutes = firstHour * 60 + Int((fraction * Double((lastHour - firstHour) * 60)).rounded())
+        return drop(on: day, at: minutes, length: length, calendar: calendar)
+    }
+
+    /// The length a block's bottom edge pulled by `minutes` gives: snapped to the quarter hour,
+    /// never under one.
+    public static func stretched(_ length: Int, by minutes: Int) -> Int {
+        max(step, snapped(length + minutes))
+    }
+}
+
+extension CalendarDays {
+    /// The slot under a point in the hours: `x` past the labels' column across `width`, `y` as
+    /// a fraction of the hours drawn. Nil off the columns or outside the hours.
+    public func slot(atX x: CGFloat, width: CGFloat, fraction: Double, length: Int?) -> HourSlot? {
+        guard width > 0, x >= 0, x < width, !days.isEmpty else { return nil }
+        let column = min(days.count - 1, Int(x / (width / CGFloat(days.count))))
+        return HourSlot.drop(
+            on: days[column].date, atFraction: fraction, firstHour: firstHour, lastHour: lastHour, length: length, calendar: calendar
+        )
+    }
+}

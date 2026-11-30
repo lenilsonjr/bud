@@ -1,0 +1,203 @@
+#if canImport(SwiftUI) && !os(tvOS)
+import SwiftUI
+
+/// The new to-do sheet, opened by New to-do on the calendar and on the day's column: the name
+/// with its slot beside it, the slot's day, start and length, a search over every open to-do
+/// that takes `#tag` and plain words, the to-dos it finds to pick, and Create, which plants one
+/// to-do in the Inbox holding a link to each picked one.
+struct NewTodoSheet: View {
+    @ObservedObject var store: BudStore
+    @State var draft: NewTodoDraft
+    let close: () -> Void
+
+    var body: some View {
+        let results = TodoSearch(draft.query).results(in: store.tree)
+        let lookup = TodoLookup(store.tree)
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                TextField("Name the to-do", text: $draft.name)
+                    .textFieldStyle(.plain)
+                    .textStyle(TextStyle(typeface: .display, size: 22, weight: 500))
+                    .foregroundStyle(Theme.text)
+                    .accessibilityIdentifier("new-todo-name")
+                Text(draft.slotLine(now: store.now, calendar: store.calendar))
+                    .textStyle(TextStyle(typeface: .mono, size: 12, weight: 400))
+                    .foregroundStyle(Theme.text2)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Theme.canvas, in: RoundedRectangle(cornerRadius: Radius.chip, style: .continuous))
+            }
+            slot
+            search(count: TodoSearch.countLine(results, in: lookup))
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(results, id: \.id) { bud in row(bud, area: lookup.area(of: bud.id)) }
+                }
+            }
+            .frame(minHeight: 120, maxHeight: 300)
+            HStack(spacing: 10) {
+                Text(draft.summary)
+                    .textRole(.caption)
+                    .foregroundStyle(Theme.text3)
+                Spacer(minLength: 10)
+                Button(action: close) { BudButtonLabel(title: "Cancel") }
+                    .buttonStyle(.budSecondary)
+                    .keyboardShortcut(.cancelAction)
+                Button(action: create) { BudButtonLabel(title: "Create") }
+                    .buttonStyle(.budPrimary)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!draft.canCreate)
+            }
+        }
+        .padding(20)
+        .frame(minWidth: 520)
+        .background(Theme.surface)
+        .textRole(.body)
+        .tint(Theme.leaf)
+        .accessibilityIdentifier("new-todo-sheet")
+    }
+
+    /// The day, the start and the length, as plain controls.
+    private var slot: some View {
+        HStack(spacing: 12) {
+            DatePicker("Day", selection: day, displayedComponents: .date)
+                .labelsHidden()
+            Picker("Start", selection: $draft.slot.start) {
+                ForEach(Array(stride(from: 0, to: 24 * 60, by: HourSlot.step)), id: \.self) { Text(CalendarDays.time($0)).tag($0) }
+            }
+            .labelsHidden()
+            .fixedSize()
+            Picker("Length", selection: $draft.slot.length) {
+                ForEach([15, 30, 45, 60, 90, 120, 180, 240], id: \.self) { Text(NewTodoDraft.length($0)).tag($0) }
+            }
+            .labelsHidden()
+            .fixedSize()
+            Spacer(minLength: 0)
+        }
+    }
+
+    private var day: Binding<Date> {
+        Binding(get: { draft.slot.day }, set: { draft.slot.day = store.calendar.startOfDay(for: $0) })
+    }
+
+    private func search(count: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(Theme.text3)
+                .accessibilityHidden(true)
+            TextField("Find a to-do, or #tag", text: $draft.query)
+                .textFieldStyle(.plain)
+                .foregroundStyle(Theme.text)
+                .accessibilityIdentifier("new-todo-search")
+            Text(count)
+                .textStyle(TextStyle(typeface: .mono, size: 11, weight: 400))
+                .foregroundStyle(Theme.text3)
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 40)
+        .background(Theme.canvas, in: RoundedRectangle(cornerRadius: Radius.field, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radius.field, style: .continuous).stroke(Theme.leafLine, lineWidth: 1))
+    }
+
+    private func row(_ bud: Bud, area: AreaRow?) -> some View {
+        let picked = draft.picked.contains(bud.id)
+        return Button { draft.toggle(bud.id) } label: {
+            HStack(spacing: 10) {
+                Image(systemName: picked ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(picked ? Theme.leaf : Theme.text3)
+                    .accessibilityHidden(true)
+                Text(bud.text)
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                if let area {
+                    Text(area.name)
+                        .textRole(.caption)
+                        .foregroundStyle(Theme.text3)
+                        .lineLimit(1)
+                }
+            }
+            .padding(.vertical, 8)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(bud.text)
+        .accessibilityAddTraits(picked ? .isSelected : [])
+    }
+
+    private func create() {
+        guard draft.canCreate else { return }
+        store.createTodo(draft)
+        close()
+    }
+}
+
+/// The New to-do link at the top right of a calendar, opening the sheet for `day`.
+struct NewTodoButton: View {
+    @ObservedObject var store: BudStore
+    let day: Date
+    @State private var open = false
+
+    var body: some View {
+        Button("New to-do") { open = true }
+            .buttonStyle(.plain)
+            .textStyle(TextStyle(typeface: .text, size: 13, weight: 500))
+            .foregroundStyle(Theme.leaf)
+            .help("A to-do for a slot, with to-dos linked inside")
+            .accessibilityIdentifier("calendar-new-todo")
+            .sheet(isPresented: $open) {
+                NewTodoSheet(store: store, draft: .on(day, now: store.now, calendar: store.calendar)) { open = false }
+            }
+    }
+}
+
+/// Hours that take a dragged to-do: dropped at a point, it gets the slot there. `slot` reads
+/// the slot under a point for a to-do of a length. Left off in a still picture, which cannot
+/// draw a drop destination.
+struct HourDrop: ViewModifier {
+    @Environment(\.stillPicture) private var still
+    let store: BudStore?
+    let slot: (CGPoint, Int?) -> HourSlot?
+
+    func body(content: Content) -> some View {
+        if still || store == nil {
+            content
+        } else {
+            content.dropDestination(for: String.self) { items, location in
+                guard let store, let id = items.first.flatMap(UUID.init(uuidString:)),
+                      let bud = store.tree.bud(id), bud.isTodo,
+                      let slot = slot(location, bud.length) else { return false }
+                return store.schedule(id, in: slot)
+            }
+        }
+    }
+}
+
+/// The bottom edge of a to-do's block: dragging it changes the to-do's length by the quarter
+/// hour. `perMinute` is how many points a minute takes down the hours.
+struct LengthHandle: View {
+    let store: BudStore
+    let block: CalendarDays.Block
+    let perMinute: CGFloat
+
+    var body: some View {
+        Color.clear
+            .frame(height: 6)
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 2).onEnded { value in
+                    guard perMinute > 0 else { return }
+                    let minutes = Int((value.translation.height / perMinute).rounded())
+                    store.resize(block.entry, to: HourSlot.stretched(block.end - block.start, by: minutes))
+                }
+            )
+            .accessibilityHidden(true)
+    }
+}
+
+extension CalendarDays.Block {
+    /// Whether the block's bottom edge can change its to-do's length: a scheduled to-do's block.
+    var stretches: Bool { event == nil && !isDue }
+}
+#endif

@@ -6,6 +6,8 @@ import SwiftUI
 /// day's blocks in its column, the weekend tinted, and the now line across today's column.
 struct WeekView: View {
     let plan: CalendarDays
+    /// The store a to-do dropped on the hours, or a block's edge pulled, writes to; nil to read only.
+    var store: BudStore? = nil
 
     /// The board's measures: the hour labels' column, the day's so the "All day" eyebrow fits
     /// before Monday's bars, and the day heads' height.
@@ -16,7 +18,7 @@ struct WeekView: View {
         VStack(spacing: 0) {
             heads
             allDay
-            HoursView(plan: plan, gutter: Self.gutter, labelInset: 12)
+            HoursView(plan: plan, gutter: Self.gutter, labelInset: 12, store: store)
         }
         .background(Theme.surface)
         .accessibilityIdentifier("calendar-week")

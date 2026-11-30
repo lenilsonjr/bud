@@ -6,6 +6,8 @@ import SwiftUI
 /// line where the clock is.
 struct DayView: View {
     let plan: CalendarDays
+    /// The store a to-do dropped on the hours, or a block's edge pulled, writes to; nil to read only.
+    var store: BudStore? = nil
 
     /// The board's measures: the hour labels' column, and how wide the blocks keep to so a
     /// title reads as one line.
@@ -15,7 +17,7 @@ struct DayView: View {
     var body: some View {
         VStack(spacing: 0) {
             allDay
-            HoursView(plan: plan, gutter: Self.gutter, labelInset: 16, blockWidth: Self.blockWidth)
+            HoursView(plan: plan, gutter: Self.gutter, labelInset: 16, blockWidth: Self.blockWidth, store: store)
         }
         .background(Theme.surface)
         .accessibilityIdentifier("calendar-day")
@@ -112,6 +114,8 @@ struct HoursView: View {
     let labelInset: CGFloat
     /// How wide a column's blocks keep to; nil to fill the column.
     var blockWidth: CGFloat? = nil
+    /// The store a to-do dropped on the hours, or a block's edge pulled, writes to; nil to read only.
+    var store: BudStore? = nil
 
     static let topInset: CGFloat = 10
     static let minHourHeight: CGFloat = 44
@@ -161,6 +165,11 @@ struct HoursView: View {
                 let tall = max(14, y(block.end) - top - 2)
                 HourBlock(block: block, tall: tall)
                     .frame(width: max(10, laneWidth - 2), height: tall)
+                    .overlay(alignment: .bottom) {
+                        if let store, block.stretches {
+                            LengthHandle(store: store, block: block, perMinute: span / CGFloat(max(1, plan.hourCount * 60)))
+                        }
+                    }
                     .offset(x: gutter + CGFloat(block.column) * columnWidth + Self.blockInset + CGFloat(block.lane) * laneWidth, y: top + 1)
             }
             if let now = plan.now {
@@ -175,6 +184,9 @@ struct HoursView: View {
             }
         }
         .frame(width: width, height: height, alignment: .topLeading)
+        .modifier(HourDrop(store: store) { point, length in
+            plan.slot(atX: point.x - gutter, width: width - gutter, fraction: Double((point.y - Self.topInset) / span), length: length)
+        })
     }
 }
 

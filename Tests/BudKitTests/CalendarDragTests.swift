@@ -128,6 +128,46 @@ final class CalendarDragTests: XCTestCase {
         XCTAssertEqual(still.moving(off), still, "Nothing is rebuilt while the pointer is off the grid")
     }
 
+    func testADropOnTheHoursSnapsToTheQuarterAndKeepsTheLength() {
+        let day = date(2026, 11, 3, 17)
+        let slot = HourSlot.drop(on: day, at: 14 * 60 + 7, length: 45, calendar: calendar)
+        XCTAssertEqual(slot, HourSlot(day: date(2026, 11, 3), start: 14 * 60, length: 45), "At midnight, the start snapped, its own length kept")
+        XCTAssertEqual(slot.when(calendar: calendar), date(2026, 11, 3, 14))
+        XCTAssertEqual(HourSlot.drop(on: day, at: 14 * 60 + 8, length: nil, calendar: calendar).start, 14 * 60 + 15)
+        XCTAssertEqual(HourSlot.drop(on: day, at: 9 * 60 + 52, length: nil, calendar: calendar).length, 60, "An hour when it has none")
+        XCTAssertEqual(HourSlot.drop(on: day, at: 24 * 60 + 10, length: nil, calendar: calendar).start, 23 * 60 + 45, "Kept inside the day")
+        XCTAssertEqual(HourSlot.drop(on: day, at: -20, length: nil, calendar: calendar).start, 0)
+    }
+
+    func testAPointInTheWeeksHoursIsADayAndAMinute() throws {
+        let week = CalendarDays.week(containing: now, now: now, entries: [], state: CalendarState(), calendar: calendar)
+        XCTAssertEqual([week.firstHour, week.lastHour], [7, 21])
+        // Tuesday's column, halfway down 07:00 to 21:00.
+        let slot = try XCTUnwrap(week.slot(atX: 150, width: 700, fraction: 0.5, length: 30))
+        XCTAssertEqual(slot, HourSlot(day: date(2026, 11, 3), start: 14 * 60, length: 30))
+        XCTAssertEqual(week.slot(atX: 699, width: 700, fraction: 0, length: nil)?.day, date(2026, 11, 8), "Sunday")
+        XCTAssertEqual(week.slot(atX: 0, width: 700, fraction: 1, length: nil)?.start, 21 * 60)
+        XCTAssertNil(week.slot(atX: -1, width: 700, fraction: 0.5, length: nil), "In the labels")
+        XCTAssertNil(week.slot(atX: 10, width: 700, fraction: 1.1, length: nil), "Below the hours")
+        let day = CalendarDays.day(containing: now, now: now, entries: [], state: CalendarState(), calendar: calendar)
+        XCTAssertEqual(day.slot(atX: 400, width: 500, fraction: 3.0 / 14, length: nil)?.start, 10 * 60)
+    }
+
+    func testAPointInTheDayColumnIsAMinuteOfItsDay() {
+        let column = DayColumn(CalendarDays.day(containing: now, now: now, entries: [], state: CalendarState(), calendar: calendar))
+        XCTAssertEqual(column.day, date(2026, 11, 3))
+        XCTAssertEqual(column.slot(atFraction: 0.5, length: 20), HourSlot(day: date(2026, 11, 3), start: 14 * 60, length: 20))
+        XCTAssertEqual(column.slot(atFraction: 0.27, length: nil)?.start, 11 * 60 + 15, "08:00 plus 194 minutes, to the quarter")
+        XCTAssertNil(column.slot(atFraction: -0.01, length: nil))
+    }
+
+    func testABlocksBottomEdgeStretchesByTheQuarterAndNeverUnderOne() {
+        XCTAssertEqual(HourSlot.stretched(60, by: 32), 90)
+        XCTAssertEqual(HourSlot.stretched(60, by: -38), 15)
+        XCTAssertEqual(HourSlot.stretched(30, by: -80), 15)
+        XCTAssertEqual(HourSlot.stretched(45, by: 0), 45)
+    }
+
     func testAKeyDrawsWithItsSymbol() {
         XCTAssertEqual(DateKey.when.symbol, "arrow.right")
         XCTAssertEqual(DateKey.due.symbol, "flag")

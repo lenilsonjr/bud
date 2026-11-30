@@ -85,6 +85,7 @@ struct CalendarView: View {
             Button("Today") { store.calendarToday() }
                 .buttonStyle(.budSecondary)
                 .help("Back to today")
+            NewTodoButton(store: store, day: store.calendarFocus)
         }
     }
 
@@ -129,9 +130,9 @@ struct CalendarView: View {
             } else if store.calendarState.range == .month {
                 MonthGridView(grid: store.monthGrid, onMove: { store.moveDate($0, of: $1, to: $2) })
             } else if store.calendarState.range == .day {
-                TimelineView(.periodic(from: .now, by: 60)) { _ in DayView(plan: store.dayPlan) }
+                TimelineView(.periodic(from: .now, by: 60)) { _ in DayView(plan: store.dayPlan, store: store) }
             } else if store.calendarState.range == .week {
-                TimelineView(.periodic(from: .now, by: 60)) { _ in WeekView(plan: store.weekPlan) }
+                TimelineView(.periodic(from: .now, by: 60)) { _ in WeekView(plan: store.weekPlan, store: store) }
             } else if store.calendarState.range == .year || store.calendarState.range == .custom {
                 YearView(grid: store.yearGrid)
             } else {

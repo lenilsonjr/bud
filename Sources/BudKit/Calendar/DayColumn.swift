@@ -20,6 +20,9 @@ public struct DayColumn: Equatable, Sendable {
     public let entries: [Entry]
     /// The now line's minutes, when the day is today and the clock is within the hours.
     public let now: Int?
+    /// The day the column shows, midnight in its calendar; nil for a plan with no days.
+    public let day: Date?
+    public let calendar: Calendar
 
     /// The first day of `plan` in the column's hours. All-day bars stay out: the page lists those.
     public init(_ plan: CalendarDays) {
@@ -30,6 +33,14 @@ public struct DayColumn: Equatable, Sendable {
             return Entry(block: block, start: start, end: end)
         }
         now = plan.now.flatMap { $0.column == 0 && $0.minutes >= low && $0.minutes <= high ? $0.minutes : nil }
+        day = plan.days.first?.date
+        calendar = plan.calendar
+    }
+
+    /// The slot a to-do dropped `fraction` of the way down the column lands in. Nil outside the
+    /// hours.
+    public func slot(atFraction fraction: Double, length: Int?) -> HourSlot? {
+        day.flatMap { HourSlot.drop(on: $0, atFraction: fraction, firstHour: Self.firstHour, lastHour: Self.lastHour, length: length, calendar: calendar) }
     }
 
     /// "08" to "20", one per line.
@@ -48,12 +59,30 @@ import SwiftUI
 /// on their thread's soft fill with an accent edge, events neutral, the now line where the clock is.
 struct DayColumnView: View {
     let column: DayColumn
+    /// The store the column's New to-do, a to-do dropped on it, or a block's edge pulled writes
+    /// to; nil to read only, with no head.
+    var store: BudStore? = nil
 
     static let gutter: CGFloat = 32
     static let hourHeight: CGFloat = 52
     static let inset: CGFloat = 4
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let store {
+                HStack {
+                    Text("Calendar")
+                        .textStyle(TextStyle(typeface: .text, size: 13, weight: 600))
+                        .foregroundStyle(Theme.text)
+                    Spacer(minLength: 8)
+                    if let day = column.day { NewTodoButton(store: store, day: day) }
+                }
+            }
+            hours
+        }
+    }
+
+    @ViewBuilder private var hours: some View {
         let span = Self.hourHeight * CGFloat(DayColumn.lastHour - DayColumn.firstHour)
         GeometryReader { geo in
             let width = geo.size.width - Self.gutter
@@ -70,6 +99,11 @@ struct DayColumnView: View {
                     let top = Self.y(entry.start, span: span)
                     ColumnBlock(entry: entry)
                         .frame(width: max(10, width / CGFloat(entry.block.lanes) - 2), height: max(16, Self.y(entry.end, span: span) - top - 2))
+                        .overlay(alignment: .bottom) {
+                            if let store, entry.block.stretches, entry.end == entry.block.end {
+                                LengthHandle(store: store, block: entry.block, perMinute: span / CGFloat((DayColumn.lastHour - DayColumn.firstHour) * 60))
+                            }
+                        }
                         .offset(x: Self.gutter + CGFloat(entry.block.lane) * width / CGFloat(entry.block.lanes), y: top + 1)
                 }
                 if let now = column.now {
@@ -82,6 +116,10 @@ struct DayColumnView: View {
                     .accessibilityLabel("Now, \(CalendarDays.time(now))")
                 }
             }
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+            .modifier(HourDrop(store: store) { point, length in
+                column.slot(atFraction: Double((point.y - Self.inset) / span), length: length)
+            })
         }
         .frame(height: span + 2 * Self.inset)
         .accessibilityElement(children: .contain)
