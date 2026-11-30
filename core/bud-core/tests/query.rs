@@ -712,7 +712,7 @@ fn projects_count_linked_to_dos_once_and_list_repeating_ones_last() {
         ("Letters.md", "---\ncreated: 2026-10-01T09:00:00Z\n---\n"),
         (
             "Letters/Send the issue.md",
-            "---\nstate: open\ncreated: 2026-10-02T09:00:00Z\n---\nThe plan.\n\n- [[Proofread]]\n  * [[Book the printer]]\nSee [[Pick the cover]] too.\n- [[Twice]]\n- [[Check links]]\n",
+            "---\nstate: open\ncreated: 2026-10-02T09:00:00Z\n---\nThe plan.\n\n- [[Proofread]]\n  * [[Book the printer]]\nSee [[Pick the cover]] too.\n- [[Twice]]\n- [[Check links]]\n- [[Template step]]\n",
         ),
         (
             "Letters/Send the issue/Check links.md",
@@ -729,6 +729,10 @@ fn projects_count_linked_to_dos_once_and_list_repeating_ones_last() {
         (
             "Letters/Pick the cover.md",
             "---\nstate: open\ncreated: 2026-10-06T09:00:00Z\n---\n",
+        ),
+        (
+            "Warehouse/Template step.md",
+            "---\nstate: open\ncreated: 2026-10-07T09:00:00Z\n---\n",
         ),
         ("Letters/Twice.md", "---\nstate: open\ncreated: 2026-10-07T09:00:00Z\n---\n"),
         ("Garden/Twice.md", "---\nstate: open\ncreated: 2026-10-08T09:00:00Z\n---\n"),
@@ -780,16 +784,22 @@ fn projects_count_linked_to_dos_once_and_list_repeating_ones_last() {
             ),
         ],
         "a link on a list line counts, nested or not, and a child linked too counts once; a link \
-         in prose, to a title two buds share, or to a note does not; one linked to-do is next in \
-         two projects; a repeating one comes last"
+         in prose, to a title two buds share, to a note or to a template in the Warehouse does \
+         not; one linked to-do is next in two projects; a repeating one comes last"
     );
     assert_eq!(projects[1].area.as_deref(), Some("Letters.md"));
-    let progress = vault.progress("Letters/Send the issue.md").unwrap();
-    assert_eq!(
-        (progress.done, progress.total),
-        (2, 3),
-        "as the to-do's own progress"
-    );
+    // The Warehouse template is the one way the two part: the to-do's own progress counts it.
+    for project in projects
+        .iter()
+        .filter(|p| p.row.bud.path != "Letters/Send the issue.md")
+    {
+        let own = vault.progress(&project.row.bud.path).unwrap();
+        assert_eq!(
+            (own.done, own.total),
+            (project.done, project.total),
+            "as the to-do's own progress"
+        );
+    }
 
     vault
         .create(

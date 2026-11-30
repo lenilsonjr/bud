@@ -60,13 +60,15 @@ CREATE INDEX IF NOT EXISTS attachments_name ON attachments(name COLLATE NOCASE);
 -- Every [[link]] and every embed (`![[photo.png]]`, `![](photo.png)`) written in a body, under
 -- the rowid of the bud it is written in: an upsert keeps the rowid, and so does a rename or a
 -- move, so the links follow their bud. `kind` is `link` or `embed`. The target is the text as
--- written, resolved when it is read (links module).
+-- written, resolved when it is read (links module). `list_item` is whether the link sits on a list
+-- line, where a to-do holds the to-do it links to.
 CREATE TABLE IF NOT EXISTS links (
     source   INTEGER NOT NULL,
     target   TEXT NOT NULL,
     label    TEXT,
     position INTEGER NOT NULL,
-    kind     TEXT NOT NULL DEFAULT 'link'
+    kind     TEXT NOT NULL DEFAULT 'link',
+    list_item INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS links_source ON links(source);
 CREATE INDEX IF NOT EXISTS links_target ON links(target COLLATE NOCASE);
