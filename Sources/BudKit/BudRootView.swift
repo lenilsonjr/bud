@@ -2,7 +2,8 @@
 import Combine
 import SwiftUI
 
-/// The whole app: the bar across the top, the view it switches to below it.
+/// The whole app. On the Mac, the sidebar and the page its row opens; with `Flags.classic`, and
+/// on the iPhone and the iPad, the bar across the top and the view it switches to below it.
 public struct BudRootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var store: BudStore
@@ -35,8 +36,12 @@ public struct BudRootView: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            TopBar(store: store, onAdd: { store.perform(.capture) }, onSearch: { store.perform(.goAnywhere) })
-            surface
+            if dayFace {
+                DayFace(store: store)
+            } else {
+                TopBar(store: store, onAdd: { store.perform(.capture) }, onSearch: { store.perform(.goAnywhere) })
+                surface
+            }
         }
         .overlay { if store.searching && !compact { palette } }
         .sheet(isPresented: Binding(get: { store.searching && compact }, set: { store.searching = $0 })) { paletteSheet }
@@ -94,6 +99,16 @@ public struct BudRootView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { store.refreshLens() }
         }
+    }
+
+    /// Whether the window is the sidebar's: on the Mac, at a full width, unless the classic views
+    /// are asked for.
+    private var dayFace: Bool {
+        #if os(macOS)
+        return !flags.classic && !compact
+        #else
+        return false
+        #endif
     }
 
     /// A window key's shortcut, or none while the shortcuts sheet records a key.

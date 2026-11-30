@@ -139,7 +139,7 @@ final class CatalogTests: XCTestCase {
     // MARK: Rendering
 
     private func render(store: BudStore, in window: Catalog.Window, scheme: ColorScheme) throws -> NSImage {
-        let view = BudRootView(store: store)
+        let view = BudRootView(store: store, flags: classicFlags())
             .frame(width: window.size.width, height: window.size.height)
             .environment(\.compact, window.compact)
         return try stillImage(view, scheme: scheme, scale: 1)

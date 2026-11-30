@@ -57,6 +57,8 @@ public final class BudStore: ObservableObject {
         set { place = newValue ? .inbox : nil }
     }
     @Published public var surface: Surface = .canvas
+    /// The row the Mac's sidebar has open.
+    @Published public var opened: SidebarItem = .today
     /// Whether Go anywhere is open over the window.
     @Published public var searching = false
     /// The lens Files shows instead of the center's page; a change of center clears it.
@@ -1050,6 +1052,17 @@ public final class BudStore: ObservableObject {
         place = nil
         savedLens = nil
         surface = .files
+    }
+
+    /// Opens a row of the Mac's sidebar. An area becomes the center, so its page is the one shown.
+    public func show(_ item: SidebarItem) {
+        opened = item
+        if case .area(let id) = item {
+            center = id
+            lens = nil
+            place = nil
+            savedLens = nil
+        }
     }
 
     /// The Files view on a lens.

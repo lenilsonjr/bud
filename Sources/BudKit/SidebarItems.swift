@@ -1,0 +1,59 @@
+import Foundation
+
+/// The rows of the Mac's sidebar, top to bottom: Today, Calendar and Projects, then the areas,
+/// then the Archive. An area is a bud right under the root and still open; nothing below the
+/// root has a row, and no row carries a count.
+public enum SidebarItem: Hashable, Sendable {
+    case today
+    case calendar
+    case projects
+    case area(UUID)
+    case archive
+
+    /// Every row in the order the sidebar draws them.
+    public static func items(in tree: Tree) -> [SidebarItem] {
+        [.today, .calendar, .projects] + areas(in: tree).map { .area($0.id) } + [.archive]
+    }
+
+    /// The areas: the open buds right under the root, in their order. A closed one is in the
+    /// Archive.
+    public static func areas(in tree: Tree) -> [AreaRow] {
+        tree.children(of: rootID).filter { !$0.isDone }.map(AreaRow.init)
+    }
+
+    /// The area a bud lives in: itself when it sits right under the root, else the ancestor that
+    /// does. Nil for the root, and for a bud in the Inbox or the Warehouse.
+    public static func area(containing id: UUID, in tree: Tree) -> UUID? {
+        guard tree.bud(id) != nil else { return nil }
+        let chain = [id] + tree.ancestors(of: id)
+        guard chain.count >= 2, chain.last == rootID else { return nil }
+        return chain[chain.count - 2]
+    }
+}
+
+/// An area's row: its emoji and its name, and nothing else.
+public struct AreaRow: Hashable, Sendable {
+    public let id: UUID
+    /// The emoji the name starts with, when it starts with one.
+    public let emoji: String?
+    public let name: String
+
+    public init(_ bud: Bud) {
+        id = bud.id
+        (emoji, name) = Self.split(bud.text)
+    }
+
+    /// A leading emoji and the rest of the text, trimmed; the whole text when it starts with none.
+    static func split(_ text: String) -> (String?, String) {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        guard let first = trimmed.first, isEmoji(first) else { return (nil, trimmed) }
+        let rest = trimmed.dropFirst().trimmingCharacters(in: .whitespaces)
+        return rest.isEmpty ? (nil, trimmed) : (String(first), rest)
+    }
+
+    private static func isEmoji(_ character: Character) -> Bool {
+        guard let scalar = character.unicodeScalars.first else { return false }
+        return scalar.properties.isEmojiPresentation
+            || (scalar.properties.isEmoji && character.unicodeScalars.contains { $0.value == 0xFE0F })
+    }
+}

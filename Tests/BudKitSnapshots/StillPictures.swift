@@ -35,6 +35,25 @@ extension XCTestCase {
         flags.appearance = scheme == .dark ? .dark : .light
         return flags
     }
+
+    /// The person's appearance and the views from before the sidebar, which the pictures of the
+    /// canvas, Files, Board and the calendar under the bar are taken in.
+    @MainActor
+    func classicFlags() -> Flags {
+        let flags = Flags(defaults: StillFlags.defaults)
+        flags.appearance = .system
+        flags.classic = true
+        return flags
+    }
+
+    /// The person's appearance and the Mac's sidebar.
+    @MainActor
+    func sidebarFlags() -> Flags {
+        let flags = Flags(defaults: StillFlags.defaults)
+        flags.appearance = .system
+        flags.classic = false
+        return flags
+    }
 }
 
 /// The still layout, on a defaults suite named for this process alone, so two stores in one test
