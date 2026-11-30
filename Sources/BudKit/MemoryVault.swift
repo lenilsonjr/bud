@@ -125,16 +125,27 @@ public actor MemoryVault: Vault {
 
     /// The journal by day, `2026-11-30`, each day in the order its lines were written.
     private var days: [String: [JournalLine]] = [:]
+    /// Whether the journal refuses every read and write, as a vault on a full or locked disk would.
+    private var journalRefused = false
+
+    /// Makes the journal refuse, or take, reads and writes from now on.
+    public func refuseJournal(_ refused: Bool) { journalRefused = refused }
+
+    private func journalOpen() throws {
+        if journalRefused { throw VaultError.refused("The journal can't be written") }
+    }
 
     public func journal(_ date: Date) async throws -> [JournalLine] {
+        try journalOpen()
         // A stable sort, so lines of the same minute keep the order they were written in.
-        (days[JournalLine.day(date)] ?? []).enumerated()
+        return (days[JournalLine.day(date)] ?? []).enumerated()
             .sorted { ($0.element.time, $0.offset) < ($1.element.time, $1.offset) }
             .map(\.element)
     }
 
     public func addJournalLine(_ text: String, at moment: Date) async throws -> JournalLine {
         guard let text = JournalLine.clean(text) else { throw JournalLine.empty }
+        try journalOpen()
         let line = JournalLine(time: JournalLine.time(moment), text: text)
         days[JournalLine.day(moment), default: []].append(line)
         return line
@@ -142,6 +153,7 @@ public actor MemoryVault: Vault {
 
     @discardableResult
     public func removeJournalLine(_ line: JournalLine, on date: Date) async throws -> Bool {
+        try journalOpen()
         let day = JournalLine.day(date)
         guard let i = days[day]?.firstIndex(of: line) else { return false }
         days[day]?.remove(at: i)

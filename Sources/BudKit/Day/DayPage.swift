@@ -35,7 +35,11 @@ struct DayPage: View {
                 .frame(maxHeight: .infinity, alignment: .top)
                 .overlay(alignment: .leading) { Theme.line.frame(width: 1) }
         }
-        .task { await store.reloadJournal() }
+        // Read again on another day, and at midnight with the page open.
+        .task(id: JournalLine.day(store.now)) { await store.reloadJournal() }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+            Task { @MainActor in await store.reloadJournal() }
+        }
         .sheet(item: $filing) { bud in MoveToPicker(store: store, filing: bud) }
     }
 
@@ -48,12 +52,18 @@ struct DayPage: View {
                 .textRole(.cardTitle)
                 .foregroundStyle(Theme.text2)
             MaybeScroll {
-                DayColumnView(column: DayColumn(store.todayColumn))
+                DayColumnView(column: store.todayDayColumn)
             }
         }
         .padding(.horizontal, 20)
         .padding(.top, 40)
         .background(Theme.canvas)
+    }
+
+    /// Each journal line with a key that stays with it: its place in the day as written, its
+    /// time and its text.
+    static func keyed(_ lines: [JournalLine]) -> [(key: String, line: JournalLine)] {
+        lines.enumerated().map { ("\($0.offset) \($0.element.time) \($0.element.text)", $0.element) }
     }
 
     /// The date in small capitals, the weekday large, and Pull from on the right.
@@ -132,7 +142,7 @@ struct DayPage: View {
             Text("Journal")
                 .textRole(.cardTitle)
                 .foregroundStyle(Theme.text2)
-            ForEach(Array(store.journal.enumerated()), id: \.offset) { _, line in
+            ForEach(Self.keyed(store.journal), id: \.key) { _, line in
                 HStack(alignment: .firstTextBaseline, spacing: 14) {
                     Text(line.time).textRole(.mono).foregroundStyle(Theme.text3)
                     Text(line.text).textRole(.body).foregroundStyle(Theme.text)
@@ -144,7 +154,7 @@ struct DayPage: View {
                 }
             }
             HStack(alignment: .firstTextBaseline, spacing: 14) {
-                Text(JournalLine.time(store.now, in: store.calendar.timeZone))
+                Text(JournalLine.time(store.now))
                     .textRole(.mono)
                     .foregroundStyle(Theme.leaf)
                 TextField("Write a line", text: $newLine)

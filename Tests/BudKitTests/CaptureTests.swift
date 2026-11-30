@@ -13,6 +13,7 @@ final class CaptureTests: XCTestCase {
         XCTAssertEqual(toggled.text, "Call the printer")
         XCTAssertTrue(toggled.todo)
         XCTAssertFalse(CaptureRelay.Line(text: "[]Call the printer").today.todo, "the box needs its space")
+        XCTAssertEqual(CaptureRelay.Line(text: " [] ").today.text, "", "a box alone captures nothing")
     }
 }
 
@@ -34,11 +35,30 @@ final class CaptureStoreVaultTests: XCTestCase {
         let (store, vault) = try await loaded()
         let before = store.tree.inbox().count
         XCTAssertNil(store.capture(CaptureRelay.Line(text: "Slept well.", from: "Safari")))
+        XCTAssertEqual(store.toasts.current?.action.message, "Added to today's journal")
         await store.settle()
         XCTAssertEqual(store.tree.inbox().count, before)
         let lines = try await vault.journal(store.now)
-        XCTAssertEqual(lines, [JournalLine(time: JournalLine.time(store.now), text: "Slept well.")])
+        XCTAssertEqual(lines, [JournalLine(time: JournalLine.time(store.now), text: "Slept well. (from Safari)")])
         XCTAssertEqual(store.journal, lines)
+
+        store.toasts.undo()
+        try await Task.sleep(for: .milliseconds(100))
+        await store.settle()
+        XCTAssertEqual(store.journal, [])
+        let after = try await vault.journal(store.now)
+        XCTAssertEqual(after, [])
+    }
+
+    func testABoxAloneCapturesNothing() async throws {
+        let (store, vault) = try await loaded()
+        let before = store.tree
+        XCTAssertNil(store.capture(CaptureRelay.Line(text: "[]")))
+        await store.settle()
+        XCTAssertEqual(store.tree, before)
+        let lines = try await vault.journal(store.now)
+        XCTAssertEqual(lines, [])
+        XCTAssertNil(store.toasts.current)
     }
 
     func testABoxOrTheToggleMakesAToDoForToday() async throws {
@@ -52,6 +72,7 @@ final class CaptureStoreVaultTests: XCTestCase {
             XCTAssertTrue(store.todayPage.list.contains { $0.id == bud.id })
         }
         XCTAssertEqual(typed.text, "Call the printer")
+        XCTAssertEqual(store.toasts.current?.action.message, "Captured to today's page")
         XCTAssertEqual(toggled.body, "from Mail")
         await store.settle()
         let saved = try await vault.snapshot()

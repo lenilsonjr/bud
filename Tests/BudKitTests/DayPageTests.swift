@@ -169,6 +169,40 @@ final class DayPageStoreVaultTests: XCTestCase {
         XCTAssertEqual(saved.state, .open)
     }
 
+    func testAJournalLineTheVaultRefusesGoesAgainWithAToast() async throws {
+        let (store, vault) = try await loaded()
+        await vault.refuseJournal(true)
+        store.addJournalLine("Ask the printer about recycled paper")
+        XCTAssertEqual(store.journal.map(\.text), ["Ask the printer about recycled paper"], "it shows at once")
+        await store.settle()
+        XCTAssertEqual(store.journal, [])
+        XCTAssertEqual(store.toasts.current?.action.message, "Couldn't write to the journal")
+    }
+
+    func testALineThatCannotLeaveTheJournalStaysAndItsToDoGoes() async throws {
+        let (store, vault) = try await loaded()
+        await store.reloadJournal()
+        store.addJournalLine("Ask the printer about recycled paper")
+        await store.settle()
+        let line = try XCTUnwrap(store.journal.first)
+        await vault.refuseJournal(true)
+        let bud = try XCTUnwrap(store.makeTodo(from: line))
+        await store.settle()
+        XCTAssertNil(store.tree.bud(bud.id))
+        XCTAssertEqual(store.journal, [line])
+        XCTAssertEqual(store.toasts.current?.action.message, "Couldn't make the line a to-do")
+        await vault.refuseJournal(false)
+        let kept = try await vault.journal(store.now)
+        XCTAssertEqual(kept, [line])
+        let saved = try await vault.snapshot()
+        XCTAssertFalse(saved.contains { $0.title == line.text && $0.place != .trash })
+    }
+
+    func testJournalKeysStayWithTheirLines() {
+        let lines = [JournalLine(time: "09:10", text: "Slept well."), JournalLine(time: "09:10", text: "Slept well.")]
+        XCTAssertEqual(Set(DayPage.keyed(lines).map(\.key)).count, 2)
+    }
+
     func testPullFromIsRemembered() async throws {
         let defaults = try freshDefaults()
         let tree = Tree.seed()
