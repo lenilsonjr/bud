@@ -17,6 +17,16 @@ struct DayFace: View {
     }
 
     @ViewBuilder private var page: some View {
+        if let id = store.project, store.tree.bud(id) != nil {
+            // A project opened from a list, over the row it was opened from.
+            ProjectPage(id: id, store: store)
+                .id(id)
+        } else {
+            rowPage
+        }
+    }
+
+    @ViewBuilder private var rowPage: some View {
         switch store.opened {
         case nil:
             // A page with no row: the Inbox, the Trash, the Warehouse, a lens or Everything.

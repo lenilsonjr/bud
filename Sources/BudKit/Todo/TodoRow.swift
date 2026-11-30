@@ -270,7 +270,8 @@ struct TodoCardIcons: View {
 }
 
 /// A list of to-dos wired to the store: a click on the box checks it (a linked to-do one level
-/// down is its target, so the target is checked), a click on the title opens it in place, and a
+/// down is its target, so the target is checked), a click on the title opens it in place, or as
+/// its page when it has to-dos inside, and a
 /// click on the count unfolds the to-dos inside one level down.
 struct TodoList: View {
     @ObservedObject var store: BudStore
@@ -292,7 +293,8 @@ struct TodoList: View {
                         depth: line.depth,
                         unfolded: line.unfolded,
                         onCheck: { store.toggle(line.bud.id) },
-                        onOpen: { focus.toggleOpen(line) },
+                        // A to-do with to-dos inside opens as its project's page.
+                        onOpen: { store.isProject(line.bud.id) ? store.openProject(line.bud.id) : focus.toggleOpen(line) },
                         onCount: { line.depth == 0 ? focus.toggleFold(line.id) : focus.toggleOpen(line) }
                     )
                 }

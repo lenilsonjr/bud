@@ -1,0 +1,78 @@
+import XCTest
+@testable import BudKit
+
+final class ProjectPageTests: XCTestCase {
+    private var utc: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        calendar.locale = Locale(identifier: "en_US_POSIX")
+        return calendar
+    }
+
+    private var now: Date { utc.date(from: DateComponents(year: 2026, month: 11, day: 30, hour: 9))! }
+
+    private let newsletter = Bud(text: "🚀 Launch the newsletter", order: 0)
+    private let garden = Bud(text: "Garden club", order: 1)
+    private lazy var issue = Bud(
+        text: "Ship the first issue", state: .open, parent: newsletter.id, order: 0,
+        body: "One story, one tip, one date.\n- [[Book the printer]]\n", due: utc.date(byAdding: .day, value: 5, to: now), emoji: "📮"
+    )
+    private lazy var pick = Bud(text: "Pick a name", state: .done, parent: issue.id, order: 0)
+    private lazy var sender = Bud(text: "Set up the sender", state: .open, parent: issue.id, order: 1)
+    private lazy var verify = Bud(text: "Verify the address", state: .open, parent: sender.id, order: 0)
+    private lazy var printer = Bud(text: "Book the printer", state: .done, parent: garden.id, order: 0)
+
+    private func lookup() -> TodoLookup {
+        TodoLookup(Tree(buds: [newsletter, garden, issue, pick, sender, verify, printer]))
+    }
+
+    func testThePageShowsWhereItLivesItsProgressTheTodosInsideAndItsNote() throws {
+        let page = try XCTUnwrap(ProjectPageParts(issue.id, in: lookup(), now: now, calendar: utc))
+        XCTAssertEqual(page.emoji, "📮")
+        XCTAssertEqual(page.title, "Ship the first issue")
+        XCTAssertEqual(page.path, ["🚀 Launch the newsletter", "Ship the first issue.md"])
+        XCTAssertEqual(page.progress, "2 of 3 done", "a linked to-do counts inside")
+        XCTAssertEqual(page.fraction, 2.0 / 3.0, accuracy: 0.001)
+        XCTAssertEqual(page.due?.hasPrefix("due "), true)
+        XCTAssertEqual(page.inside, [pick.id, sender.id, printer.id], "children, then the linked to-dos")
+        XCTAssertEqual(page.note, "One story, one tip, one date.", "the link lines are rows, not note")
+        XCTAssertNil(ProjectPageParts(UUID(), in: lookup(), now: now))
+    }
+
+    func testTheListUnfoldsOneLevel() {
+        let lookup = lookup()
+        let lines = TodoLine.lines([pick.id, sender.id, printer.id], under: issue.id, in: lookup,
+                                   unfolded: [TodoLine.id(sender.id, under: issue.id)])
+        XCTAssertEqual(lines.map(\.bud.id), [pick.id, sender.id, verify.id, printer.id])
+    }
+
+    func testTheBoardIsOpenThenDone() {
+        let columns = ProjectPageParts.columns(issue.id, in: lookup())
+        XCTAssertEqual(columns.map(\.title), ["Open", "Done"])
+        XCTAssertEqual(columns.map { $0.todos.map(\.id) }, [[sender.id], [pick.id, printer.id]])
+        XCTAssertEqual(ProjectView.allCases.map(\.rawValue), ["Page", "Board"])
+    }
+}
+
+#if canImport(SwiftUI)
+@MainActor
+final class ProjectPageStoreTests: XCTestCase {
+    func testOpeningAProjectShowsItsPageUntilAnotherRowOpens() throws {
+        let store = BudStore(fileURL: nil)
+        store.dayFace = true
+        store.show(.projects)
+        let project = try XCTUnwrap(store.tree.projects(on: store.now).first { $0.project.parent != rootID }?.project)
+        XCTAssertTrue(store.isProject(project.id))
+        store.openProject(project.id)
+        XCTAssertEqual(store.project, project.id)
+        XCTAssertEqual(store.opened, .projects, "the row it was opened from stays lit")
+        store.show(.today)
+        XCTAssertNil(store.project)
+
+        let note = try XCTUnwrap(store.tree.walk(under: rootID).first { $0.state == nil })
+        store.openProject(note.id)
+        XCTAssertNil(store.project, "a note is no project")
+        XCTAssertFalse(store.isProject(note.id))
+    }
+}
+#endif

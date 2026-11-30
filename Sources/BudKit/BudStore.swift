@@ -62,6 +62,9 @@ public final class BudStore: ObservableObject {
     /// The row the Mac's sidebar has open; nil while it shows a page with no row of its own: the
     /// Inbox, the Trash, the Warehouse, the triggers, a lens or Everything.
     @Published public var opened: SidebarItem? = .today
+    /// The to-do with to-dos inside whose page shows over the sidebar's row, opened from a list;
+    /// nil for none. Another row or page closes it.
+    @Published public private(set) var project: UUID?
     /// Whether the window is the Mac's sidebar rather than the classic views, as `Flags.classic`
     /// says. Its pages and the calendar are all it shows, so the store routes every pick to one.
     @Published public var dayFace = false {
@@ -1115,6 +1118,7 @@ public final class BudStore: ObservableObject {
 
     /// The lens, the saved lens and the place Files shows over the center's page.
     private func clearPages() {
+        project = nil
         lens = nil
         place = nil
         savedLens = nil
@@ -1124,6 +1128,7 @@ public final class BudStore: ObservableObject {
     /// shown and the document's commands act on it; the Archive is its page.
     public func show(_ item: SidebarItem) {
         opened = item
+        project = nil
         switch item {
         case .area(let id):
             center = id
@@ -1139,6 +1144,18 @@ public final class BudStore: ObservableObject {
             clearPages()
             surface = .files
         }
+    }
+
+    /// Opens the page of the to-do `id` with to-dos inside, over the row open now. Every list
+    /// that opens such a to-do comes here.
+    public func openProject(_ id: UUID) {
+        guard tree.bud(id)?.isTodo == true else { return }
+        project = id
+    }
+
+    /// Whether `id` is a to-do with to-dos inside, children or linked, whose page is a project's.
+    public func isProject(_ id: UUID) -> Bool {
+        tree.bud(id)?.isTodo == true && !tree.todosInside(id).isEmpty
     }
 
     /// Lights the row a bud lives under on the sidebar: its area, or the Archive for a closed
