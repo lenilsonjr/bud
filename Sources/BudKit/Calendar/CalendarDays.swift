@@ -10,7 +10,12 @@ import Foundation
 /// scheduled and due moments fall on the same day is one block from the first to the second;
 /// one with a moment only, or a due moment with no time, takes half an hour. A bud whose two
 /// moments fall on different days is a bar in the all-day row whatever their times: a span
-/// is read by the day, and its hours are not drawn.
+/// is read by the day, and its hours are not drawn. A bud with a scheduled time and a length
+/// ends its block that many minutes on.
+///
+/// Calendar events from the connected calendars sit beside the buds, read only: a timed one is
+/// a block in the hours of each day it touches, an all-day one a bar in the all-day row. Only a
+/// passed due moment is late; a passed scheduled one is not.
 public struct CalendarDays: Equatable, Sendable {
     public struct Day: Hashable, Sendable {
         /// Midnight at the start of the day, in the calendar's zone.
@@ -41,8 +46,12 @@ public struct CalendarDays: Equatable, Sendable {
         /// True where the due day is in the run: the bar draws a flag.
         public let ends: Bool
         public let isDone: Bool
+        /// True when the due day has passed with the bud open.
+        public var isLate = false
+        /// The calendar event it stands for, which `entry` does not name; nil for a bud.
+        public var event: String? = nil
 
-        public var id: UUID { entry }
+        public var id: String { event.map { "event-\($0)" } ?? entry.uuidString }
         public var columns: Int { to - from + 1 }
     }
 
@@ -64,8 +73,12 @@ public struct CalendarDays: Equatable, Sendable {
         public let isDone: Bool
         /// True when the moment placed is the due one, false for the scheduled one.
         public let isDue: Bool
+        /// True when the due moment placed has passed with the bud open.
+        public var isLate = false
+        /// The calendar event it stands for, which `entry` does not name; nil for a bud.
+        public var event: String? = nil
 
-        public var id: String { "\(entry)-\(isDue ? "due" : "when")" }
+        public var id: String { event.map { "event-\($0)-\(column)" } ?? "\(entry)-\(isDue ? "due" : "when")" }
     }
 
     /// Where the clock is: today's column and the minutes from midnight.
@@ -93,19 +106,37 @@ public struct CalendarDays: Equatable, Sendable {
     public let now: NowMark?
     public let calendar: Calendar
 
+    /// What an event block's entry holds: no bud has it.
+    public static let noBud = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+
     /// The day holding `date`.
-    public static func day(containing date: Date, now: Date, entries: [CalendarEntry], state: CalendarState, calendar: Calendar = .current) -> CalendarDays {
-        CalendarDays(from: calendar.startOfDay(for: date), days: 1, now: now, entries: entries, state: state, calendar: calendar)
+    public static func day(
+        containing date: Date, now: Date, entries: [CalendarEntry], state: CalendarState, events: [CalendarEvent] = [], calendar: Calendar = .current
+    ) -> CalendarDays {
+        CalendarDays(from: calendar.startOfDay(for: date), days: 1, now: now, entries: entries, state: state, events: events, calendar: calendar)
     }
 
     /// The week holding `date`, from the calendar's first weekday.
-    public static func week(containing date: Date, now: Date, entries: [CalendarEntry], state: CalendarState, calendar: Calendar = .current) -> CalendarDays {
+    public static func week(
+        containing date: Date, now: Date, entries: [CalendarEntry], state: CalendarState, events: [CalendarEvent] = [], calendar: Calendar = .current
+    ) -> CalendarDays {
         let start = calendar.dateInterval(of: .weekOfYear, for: date)?.start ?? calendar.startOfDay(for: date)
-        return CalendarDays(from: calendar.startOfDay(for: start), days: 7, now: now, entries: entries, state: state, calendar: calendar)
+        return CalendarDays(from: calendar.startOfDay(for: start), days: 7, now: now, entries: entries, state: state, events: events, calendar: calendar)
     }
 
-    /// `count` days from the one holding `start`, with the entries the state shows placed.
-    public init(from start: Date, days count: Int, now: Date, entries: [CalendarEntry], state: CalendarState, calendar: Calendar = .current) {
+    /// The span of time `count` days from the one holding `start` cover: what to ask the
+    /// events for.
+    public static func range(from start: Date, days count: Int, calendar: Calendar = .current) -> Range<Date> {
+        let first = calendar.startOfDay(for: start)
+        return first..<(calendar.date(byAdding: .day, value: max(1, count), to: first) ?? first)
+    }
+
+    /// `count` days from the one holding `start`, with the entries the state shows placed and
+    /// the events beside them.
+    public init(
+        from start: Date, days count: Int, now: Date, entries: [CalendarEntry], state: CalendarState, events: [CalendarEvent] = [],
+        calendar: Calendar = .current
+    ) {
         self.calendar = calendar
         let count = max(1, count)
         let first = calendar.startOfDay(for: start)
@@ -152,15 +183,32 @@ public struct CalendarDays: Equatable, Sendable {
             }
             guard let column = column(of: day) else { continue }
             let startMinutes = Self.minutes(of: startAt, calendar: calendar)
-            let ending = timedWhen != nil ? timedDue.map { Self.minutes(of: $0, calendar: calendar) } : nil
-            let endMinutes = ending.flatMap { $0 > startMinutes ? $0 : nil }
+            let byDue = timedWhen != nil ? timedDue.map { Self.minutes(of: $0, calendar: calendar) } : nil
+            let byLength = timedWhen != nil ? entry.length.map { min(24 * 60, startMinutes + $0) } : nil
+            let endMinutes = (byDue ?? byLength).flatMap { $0 > startMinutes ? $0 : nil }
             let isDue = state.shows(.due) && entry.due == day && timedWhen == nil
             timed.append(Block(
                 entry: entry.id, title: entry.title, tone: entry.tone, column: column,
                 start: startMinutes, end: endMinutes ?? min(24 * 60, startMinutes + Self.blockLength),
                 time: endMinutes.map { "\(Self.time(startMinutes))–\(Self.time($0))" } ?? Self.time(startMinutes),
-                lane: 0, lanes: 1, isDone: entry.isDone, isDue: isDue
+                lane: 0, lanes: 1, isDone: entry.isDone, isDue: isDue, isLate: isDue && entry.isLate(now: now, calendar: calendar)
             ))
+        }
+        // The events: a timed one in the hours of each day it touches, cut at the day's ends.
+        var allDayEvents: [CalendarEvent] = []
+        for event in events {
+            if event.isAllDay { allDayEvents.append(event); continue }
+            let label = "\(Self.time(Self.minutes(of: event.start, calendar: calendar)))–\(Self.time(Self.minutes(of: event.end, calendar: calendar)))"
+            for (column, day) in days.enumerated() {
+                let next = calendar.date(byAdding: .day, value: 1, to: day.date) ?? day.date
+                guard event.start < next, event.end > day.date else { continue }
+                let from = event.start > day.date ? Self.minutes(of: event.start, calendar: calendar) : 0
+                let to = event.end < next ? Self.minutes(of: event.end, calendar: calendar) : 24 * 60
+                timed.append(Block(
+                    entry: Self.noBud, title: event.title, tone: .leaf, column: column, start: from, end: max(to, from + 15),
+                    time: label, lane: 0, lanes: 1, isDone: false, isDue: false, event: event.id
+                ))
+            }
         }
         lying += oneDay.sorted { ($0.start, $0.entry.title) < ($1.start, $1.entry.title) }
         var bars: [Bar] = []
@@ -189,7 +237,18 @@ public struct CalendarDays: Equatable, Sendable {
             }
             bars.append(Bar(
                 entry: entry.id, title: entry.title, label: label, tone: entry.tone, from: from, to: to, lane: lane,
-                starts: starts, ends: ends, isDone: entry.isDone
+                starts: starts, ends: ends, isDone: entry.isDone, isLate: ends && entry.isLate(now: now, calendar: calendar)
+            ))
+        }
+        for event in allDayEvents {
+            let covered = event.days(calendar: calendar)
+            let head = max(covered.lowerBound, first)
+            let tail = min(covered.upperBound, last)
+            guard head <= tail, let from = column(of: head), let to = column(of: tail) else { continue }
+            let lane = CalendarLanes.take(from...to, in: &taken)
+            bars.append(Bar(
+                entry: Self.noBud, title: event.title, label: event.title, tone: .leaf, from: from, to: to, lane: lane,
+                starts: false, ends: false, isDone: false, event: event.id
             ))
         }
         self.bars = bars
@@ -207,7 +266,8 @@ public struct CalendarDays: Equatable, Sendable {
                 for (block, lane) in cluster {
                     blocks.append(Block(
                         entry: block.entry, title: block.title, tone: block.tone, column: block.column, start: block.start, end: block.end,
-                        time: block.time, lane: lane, lanes: laneEnds.count, isDone: block.isDone, isDue: block.isDue
+                        time: block.time, lane: lane, lanes: laneEnds.count, isDone: block.isDone, isDue: block.isDue,
+                        isLate: block.isLate, event: block.event
                     ))
                 }
                 cluster = []
@@ -268,14 +328,37 @@ public struct CalendarDays: Equatable, Sendable {
 
 #if canImport(SwiftUI)
 extension BudStore {
-    /// The day on show with its buds placed, after the threads and switches.
+    /// The day on show with its buds placed, after the threads and switches, and the events
+    /// the soil last read beside them.
     public var dayPlan: CalendarDays {
-        CalendarDays.day(containing: calendarFocus, now: now, entries: CalendarEntry.all(in: tree, calendar: calendar), state: calendarState, calendar: calendar)
+        let day = calendar.startOfDay(for: calendarFocus)
+        return CalendarDays.day(
+            containing: day, now: now, entries: CalendarEntry.all(in: tree, calendar: calendar), state: calendarState,
+            events: calendarEvents(in: CalendarDays.range(from: day, days: 1, calendar: calendar)), calendar: calendar
+        )
     }
 
     /// The week on show with its buds placed.
     public var weekPlan: CalendarDays {
-        CalendarDays.week(containing: calendarFocus, now: now, entries: CalendarEntry.all(in: tree, calendar: calendar), state: calendarState, calendar: calendar)
+        let start = calendar.dateInterval(of: .weekOfYear, for: calendarFocus)?.start ?? calendarFocus
+        return CalendarDays.week(
+            containing: calendarFocus, now: now, entries: CalendarEntry.all(in: tree, calendar: calendar), state: calendarState,
+            events: calendarEvents(in: CalendarDays.range(from: start, days: 7, calendar: calendar)), calendar: calendar
+        )
+    }
+
+    /// Today in the day page's column: every timed bud and event, whatever the calendar's switches.
+    public var todayColumn: CalendarDays {
+        CalendarDays.day(
+            containing: now, now: now, entries: CalendarEntry.all(in: tree, calendar: calendar), state: CalendarState(),
+            events: calendarEvents(in: CalendarDays.range(from: now, days: 1, calendar: calendar)), calendar: calendar
+        )
+    }
+
+    /// The events the connected calendars last read that touch `range`. None when no calendar
+    /// is connected or none could be read: the views show the buds alone.
+    public func calendarEvents(in range: Range<Date>) -> [CalendarEvent] {
+        CalendarEvent.list(in: sources, overlapping: range, calendar: calendar)
     }
 }
 #endif

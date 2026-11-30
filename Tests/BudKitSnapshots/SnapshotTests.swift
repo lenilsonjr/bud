@@ -1167,6 +1167,35 @@ final class SnapshotTests: XCTestCase {
         }
     }
 
+    func testRendersTheDayColumn() throws {
+        let folder = try pictureFolder()
+        let store = stillStore()
+        let calendar = store.calendar
+        let today = calendar.startOfDay(for: store.now)
+        func at(_ hour: Int, _ minute: Int = 0) -> Date { calendar.date(byAdding: .minute, value: hour * 60 + minute, to: today)! }
+        let name = try XCTUnwrap(store.tree.walk(under: rootID).first { $0.text == "Pick a name" })
+        store.setWhen(name.id, at(9))
+        store.setLength(name.id, 90)
+        let address = try XCTUnwrap(store.tree.walk(under: rootID).first { $0.text == "Verify the address" })
+        store.setWhen(address.id, at(14))
+        store.setLength(address.id, 60)
+        store.sources = [SourceAccount(id: "cal", kind: .calendar, name: "Home calendar", items: [
+            SourceItem(id: "standup", title: "Writers standup", date: at(10), end: at(10, 30)),
+            SourceItem(id: "printer", title: "Printer call", date: at(11), end: at(12)),
+            SourceItem(id: "sync", title: "Sponsor sync", date: at(16), end: at(17)),
+        ], calendars: 1)]
+        for scheme in [ColorScheme.light, .dark] {
+            let view = DayColumnView(column: DayColumn(store.todayColumn))
+                .padding(16)
+                .frame(width: 400)
+                .background(Theme.surface)
+            let data = try render(view, scheme: scheme)
+            let file = folder.appendingPathComponent("calendar-day-column-\(scheme == .dark ? "dark" : "light").png")
+            try data.write(to: file)
+            XCTAssertGreaterThan(data.count, 10_000, "\(file.lastPathComponent) looks empty")
+        }
+    }
+
     private func render(store: BudStore, scheme: ColorScheme) throws -> Data {
         try render(BudRootView(store: store, flags: classicFlags()).frame(width: size.width, height: size.height), scheme: scheme)
     }
