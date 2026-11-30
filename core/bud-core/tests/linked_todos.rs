@@ -353,3 +353,21 @@ fn unlinking_keeps_the_rest_of_a_line_and_its_endings() {
         vec!["Learn a language/Ten minutes a day.md"]
     );
 }
+
+#[test]
+fn a_journal_day_is_never_a_linked_todo() {
+    let (mut vault, _dir, _index) = vault_with(&[
+        (
+            "Friday focus.md",
+            "---\nstate: open\n---\n- [[2026-11-30]]\n- [[Journal/2026-11-30.md]]\n",
+        ),
+        (
+            "Journal/2026-11-30.md",
+            "---\nstate: open\n---\n- 09:10 Slept well.\n",
+        ),
+    ]);
+    assert!(paths(&vault, "Friday focus.md").is_empty());
+    assert!(vault
+        .link_todo("Friday focus.md", "Journal/2026-11-30.md")
+        .is_err());
+}
