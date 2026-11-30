@@ -119,6 +119,33 @@ final class TodoCardTests: XCTestCase {
         XCTAssertEqual(TodoCardPart.parts(for: review, row: row, now: now, calendar: utc, repeats: .init(every: .day)).last?.kind, .repeats)
     }
 
+    func testTheRepeatIndexReadsTheTodoAndItsCopiesButNotAPausedOneOrALibraryCopy() {
+        var running = Trigger(name: "Review", template: "Review", into: nil, intoName: "Everything", rule: .init(every: .day))
+        running.todo = friday.id.uuidString
+        var paused = Trigger(name: "Friday", template: "Friday", into: nil, intoName: "Everything", rule: .init(every: .week), enabled: false)
+        paused.todo = review.id.uuidString
+        let library = Trigger(name: "Weekly", template: "Review", into: nil, intoName: "Everything", rule: .init(every: .month))
+        let index = RepeatIndex([running, paused, library])
+        XCTAssertEqual(index.rule(of: friday), .init(every: .day))
+        XCTAssertNil(index.rule(of: review), "a paused repeat shows none")
+        var copy = Bud(text: "Review", state: .open, order: 3)
+        copy.from = running.stampKey(at: now)
+        XCTAssertEqual(index.rule(of: copy), .init(every: .day))
+        XCTAssertTrue(running.repeats(copy))
+        copy.from = Tree.stampKey("Review", at: now)
+        XCTAssertNil(index.rule(of: copy), "a Library copy of the same name is not the repeat's")
+        XCTAssertFalse(running.repeats(copy))
+        XCTAssertEqual(index.todos, [friday.id])
+
+        let projects = tree().projects(on: now, calendar: utc, repeating: index.todos)
+        XCTAssertEqual(projects.map(\.project.id).last, friday.id, "the to-do a repeat was set on lists with the repeating ones")
+        XCTAssertEqual(projects.last?.repeats, true)
+        var dated = tree()
+        dated.setWhen(friday.id, now.addingTimeInterval(86_400))
+        let entry = CalendarEntry.all(in: dated, calendar: utc, repeating: index.todos).first { $0.id == friday.id }
+        XCTAssertEqual(entry?.isRoutine, true)
+    }
+
     func testTheRepeatPickerStartsFromTheTodosDayAndStepsAQuarter() {
         let afternoon = utc.date(from: DateComponents(year: 2026, month: 12, day: 15, hour: 14, minute: 30))!
         let draft = TodoRepeat.draft(when: afternoon, now: now, calendar: utc)

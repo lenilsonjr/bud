@@ -44,3 +44,29 @@ public enum TodoRepeat {
         return next
     }
 }
+
+/// The rule of every running repeat, by the to-do it was set on and by the repeat that lands
+/// copies, worked out once per change of the triggers so a list of to-dos reads it cheaply. A
+/// paused repeat shows none.
+public struct RepeatIndex: Sendable {
+    private var byTodo: [String: Trigger.Rule] = [:]
+    private var byTrigger: [String: Trigger.Rule] = [:]
+
+    public init(_ triggers: [Trigger] = []) {
+        for trigger in triggers where trigger.enabled {
+            guard let todo = trigger.todo else { continue }
+            byTodo[todo] = trigger.rule
+            byTrigger[trigger.id] = trigger.rule
+        }
+    }
+
+    /// The rule `bud` repeats on: set on it, or on the repeat that landed it.
+    public func rule(of bud: Bud) -> Trigger.Rule? {
+        if let rule = byTodo[bud.id.uuidString] { return rule }
+        guard let from = bud.from, from.hasPrefix("tpl/") else { return nil }
+        return byTrigger[String(from.dropFirst(4).prefix { $0 != "/" })]
+    }
+
+    /// The to-dos the running repeats were set on.
+    public var todos: Set<UUID> { Set(byTodo.keys.compactMap(UUID.init(uuidString:))) }
+}

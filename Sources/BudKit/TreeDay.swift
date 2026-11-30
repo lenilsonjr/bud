@@ -12,6 +12,8 @@ extension Tree {
         public let done: Int
         public let total: Int
         public let next: Bud?
+        /// A copy a repeat landed, or a to-do a repeat was set on.
+        public var repeats = false
     }
 
     /// Every bud a to-do list may show, with the root area it sits in: one walk of Everything,
@@ -86,8 +88,8 @@ extension Tree {
 
     /// Every open to-do with to-dos inside, children or linked: its area, how many of them are
     /// done, and the one to do next among them. Those whose `when` falls on the day come first
-    /// and the repeating ones last, then by urgency.
-    public func projects(on day: Date, calendar: Calendar = .current) -> [ProjectLine] {
+    /// and the repeating ones last, then by urgency. `repeating` are the to-dos a repeat was set on.
+    public func projects(on day: Date, calendar: Calendar = .current, repeating: Set<UUID> = []) -> [ProjectLine] {
         let index = childIndex(), titles = TitleIndex(self)
         let lines: [ProjectLine] = listed(index).compactMap { bud, area in
             guard bud.state == .open else { return nil }
@@ -96,13 +98,14 @@ extension Tree {
             guard !inside.isEmpty else { return nil }
             return ProjectLine(
                 project: bud, area: area, done: inside.filter(\.isDone).count, total: inside.count,
-                next: inside.filter { $0.state == .open }.min(by: Self.byUrgency)
+                next: inside.filter { $0.state == .open }.min(by: Self.byUrgency),
+                repeats: bud.repeats || repeating.contains(bud.id)
             )
         }
         return lines.sorted { a, b in
             let (onA, onB) = (Self.isOn(a.project.when, day, calendar), Self.isOn(b.project.when, day, calendar))
             if onA != onB { return onA }
-            let (repeatsA, repeatsB) = (a.project.repeats, b.project.repeats)
+            let (repeatsA, repeatsB) = (a.repeats, b.repeats)
             return repeatsA != repeatsB ? repeatsB : Self.byUrgency(a.project, b.project)
         }
     }

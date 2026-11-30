@@ -249,7 +249,14 @@ public final class BudStore: ObservableObject {
 
     private var liveFeed: AnyCancellable?
     /// The Library's triggers, as the vault has them.
-    @Published public internal(set) var triggers: [Trigger] = []
+    @Published public internal(set) var triggers: [Trigger] = [] {
+        didSet {
+            repeatIndex = RepeatIndex(triggers)
+            projectCache = nil
+        }
+    }
+    /// The rule of every running repeat, read again whenever the triggers change.
+    public private(set) var repeatIndex = RepeatIndex()
     var firing: Task<Void, Never>?
     private weak var soil: SourceStore?
     private var keepingLive = false
@@ -1346,7 +1353,7 @@ public final class BudStore: ObservableObject {
     public var projectLines: [Tree.ProjectLine] {
         let day = calendar.startOfDay(for: now)
         if let cache = projectCache, cache.day == day { return cache.lines }
-        let lines = tree.projects(on: now, calendar: calendar)
+        let lines = tree.projects(on: now, calendar: calendar, repeating: repeatIndex.todos)
         projectCache = (day, lines)
         return lines
     }
@@ -1464,13 +1471,25 @@ public final class BudStore: ObservableObject {
         let now = when ?? self.now
         let from = key ?? Tree.stampKey(top.text, at: now)
         if let copy = tree.planted(from: from) { return copy }
-        let inside = tree.walk(under: template)
-        var copies: [UUID: UUID] = [template: UUID()]
+        guard let made = copyBranch(template, under: parent, key: from, at: now) else { return nil }
+        lastPlanted = Planted(id: made.id, at: now)
+        toasts.show(Undoable(message: "Stamped \(top.text) into \(tree.title(of: parent))") { [weak self] in
+            Task { @MainActor in self?.remove(made.id) }
+        })
+        return made
+    }
+
+    /// Copies a bud and what is inside it as the last child of `parent`, planted under `key`. The
+    /// to-dos in the copy start open.
+    private func copyBranch(_ source: UUID, under parent: UUID, key: String, at now: Date) -> Bud? {
+        guard let top = tree.bud(source) else { return nil }
+        let inside = tree.walk(under: source)
+        var copies: [UUID: UUID] = [source: UUID()]
         for bud in inside { copies[bud.id] = UUID() }
         var made: Bud?
         commit { tree in
-            made = tree.plant(top.text, todo: top.isTodo, under: parent, from: from, id: copies[template]!, created: now)
-            if !top.body.isEmpty { tree.setBody(copies[template]!, top.body) }
+            made = tree.plant(top.text, todo: top.isTodo, under: parent, from: key, id: copies[source]!, created: now)
+            if !top.body.isEmpty { tree.setBody(copies[source]!, top.body) }
             for bud in inside {
                 guard let id = copies[bud.id], let up = copies[bud.parent] else { continue }
                 _ = tree.add(bud.text, todo: bud.isTodo, under: up, id: id, created: now)
@@ -1480,7 +1499,7 @@ public final class BudStore: ObservableObject {
         guard let made else { return nil }
         write { [self] vault in
             let planting = try await vault.plant(
-                parent: parentPath(parent), title: top.text, kind: top.isTodo ? .todo : .note, from: from,
+                parent: parentPath(parent), title: top.text, kind: top.isTodo ? .todo : .note, from: key,
                 preferredPath: made.id.uuidString
             )
             book.learn(made.id, at: planting.path)
@@ -1495,10 +1514,6 @@ public final class BudStore: ObservableObject {
                 if !bud.body.isEmpty { try await vault.setBody(file, bud.body) }
             }
         }
-        lastPlanted = Planted(id: made.id, at: now)
-        toasts.show(Undoable(message: "Stamped \(top.text) into \(tree.title(of: parent))") { [weak self] in
-            Task { @MainActor in self?.remove(made.id) }
-        })
         return made
     }
 
@@ -1780,7 +1795,14 @@ extension BudStore {
         write { vault in try await vault.setShared(.triggers, trigger.id + Self.firedSuffix, text) }
     }
 
+    /// Deletes a trigger; a repeat's Warehouse copy goes with it, and the copies it landed stay.
     public func deleteTrigger(_ id: String) {
+        let kept = triggers.first { $0.id == id && $0.isRepeat }.flatMap { tree.planted(from: $0.templateKey) }
+        dropTrigger(id)
+        if let kept { remove(kept.id) }
+    }
+
+    private func dropTrigger(_ id: String) {
         triggers.removeAll { $0.id == id }
         write { vault in
             try await vault.setShared(.triggers, id, nil)
@@ -1829,11 +1851,11 @@ extension BudStore {
         for trigger in triggers {
             guard let occurrence = trigger.due(at: now, device: device, calendar: calendar) else { continue }
             var skipped: String?
-            if let template = tree.templates().first(where: { $0.text == trigger.template }) {
+            if trigger.isRepeat {
+                skipped = land(trigger, at: occurrence)
+            } else if let template = tree.templates().first(where: { $0.text == trigger.template }) {
                 if let place = place(of: trigger) {
-                    let copy = stamp(template.id, into: place, key: Tree.stampKey(template.text, at: occurrence), at: occurrence)
-                    // A repeat's copy lands on the day and at the time it came round for.
-                    if trigger.todo != nil, let copy, copy.when == nil { put(copy.id, when: occurrence, length: nil) }
+                    stamp(template.id, into: place, key: Tree.stampKey(template.text, at: occurrence), at: occurrence)
                 } else {
                     skipped = "\(trigger.intoName) is gone"
                 }
@@ -1860,72 +1882,73 @@ extension BudStore {
 // MARK: a to-do's repeat
 
 extension BudStore {
-    /// The repeat a to-do belongs to: the one set on it, or the one that landed it as a copy.
+    /// The repeat a to-do belongs to, running or paused: the one set on it, or the one that
+    /// landed it as a copy.
     public func repeatTrigger(of id: UUID) -> Trigger? {
         guard let bud = tree.bud(id) else { return nil }
-        let at = path(id)
-        return triggers.first { $0.repeats(bud, at: at) }
+        return triggers.first { $0.repeats(bud) }
     }
 
-    public func repeatRule(of id: UUID) -> Trigger.Rule? { repeatTrigger(of: id)?.rule }
+    /// The rule a to-do repeats on, nil when it does not or its repeat is paused.
+    public func repeatRule(of id: UUID) -> Trigger.Rule? { tree.bud(id).flatMap(repeatIndex.rule) }
 
     /// Makes a to-do repeat on `rule`, or stop repeating with nil. The to-do stays as it is, the
     /// first of its copies; a copy of it as it is now, with the to-dos inside, goes to the
-    /// Warehouse, and a trigger lands a fresh copy of that where the to-do lives each time the
-    /// rule comes round. Setting it again takes a new copy and starts the schedule afresh.
-    /// Stopping drops the trigger and the Warehouse copy and keeps every copy already landed.
+    /// Warehouse, and a trigger held by this device lands a fresh copy of that where the to-do
+    /// lives each time the rule comes round. Changing the rule changes only the schedule.
     public func setRepeat(_ id: UUID, _ rule: Trigger.Rule?) {
         guard let bud = tree.bud(id) else { return }
         let old = repeatTrigger(of: id)
-        if let old {
-            deleteTrigger(old.id)
-            if let kept = tree.templates().first(where: { $0.text == old.template }) { remove(kept.id) }
+        guard let rule else {
+            if let old { stopRepeat(old) }
+            return
         }
-        guard let rule, let template = keepCopy(of: id) else { return }
+        if var changed = old {
+            changed.rule = rule
+            changed.enabled = true
+            save(changed)
+            return
+        }
         let parent = tree.parent(of: id) ?? rootID
         var trigger = Trigger(
-            name: bud.text, template: template.text, into: triggerPath(of: parent), intoName: tree.title(of: parent), rule: rule,
+            name: bud.text, template: bud.text, into: triggerPath(of: parent), intoName: tree.title(of: parent), rule: rule,
             created: now
         )
-        trigger.todo = old?.todo ?? path(id)
+        trigger.todo = id.uuidString
+        trigger.holder = Self.deviceID
+        trigger.holderName = Self.deviceName
+        guard copyBranch(id, under: warehouseID, key: trigger.templateKey, at: now) != nil else { return }
         save(trigger)
     }
 
-    /// Copies a bud and what is inside it into the Warehouse; the to-dos in the copy start open.
-    private func keepCopy(of id: UUID) -> Bud? {
-        guard let top = tree.bud(id) else { return nil }
-        let now = self.now
-        let inside = tree.walk(under: id)
-        var copies: [UUID: UUID] = [id: UUID()]
-        for bud in inside { copies[bud.id] = UUID() }
-        var made: Bud?
-        commit { tree in
-            made = tree.add(top.text, todo: top.isTodo, under: warehouseID, id: copies[id]!, created: now)
-            if !top.body.isEmpty { tree.setBody(copies[id]!, top.body) }
-            for bud in inside {
-                guard let copy = copies[bud.id], let up = copies[bud.parent] else { continue }
-                _ = tree.add(bud.text, todo: bud.isTodo, under: up, id: copy, created: now)
-                if !bud.body.isEmpty { tree.setBody(copy, bud.body) }
+    /// Drops a repeat and sends its Warehouse copy to the Trash, offering to put both back. The
+    /// copies it landed stay.
+    private func stopRepeat(_ trigger: Trigger) {
+        let kept = tree.planted(from: trigger.templateKey)?.id
+        dropTrigger(trigger.id)
+        if let kept { sendToTrash(kept) }
+        toasts.show(Undoable(message: "Stopped repeating \(trigger.name)", systemImage: "repeat") { [weak self] in
+            Task { @MainActor in
+                if let kept { self?.putBack(kept) }
+                self?.save(trigger)
             }
+        })
+    }
+
+    /// Lands a repeat's copy for `occurrence` where its to-do lives now, on that day and at that
+    /// time; why it could not, else nil.
+    func land(_ trigger: Trigger, at occurrence: Date) -> String? {
+        guard let template = tree.planted(from: trigger.templateKey), tree.ancestors(of: template.id).contains(warehouseID) else {
+            return "no copy of \(trigger.name) in the Warehouse"
         }
-        guard let made else { return nil }
-        write { [self] vault in
-            let file = try await vault.create(
-                parent: parentPath(warehouseID), title: top.text, kind: top.isTodo ? .todo : .note, source: nil,
-                preferredPath: made.id.uuidString
-            )
-            book.learn(made.id, at: file)
-            if !top.body.isEmpty { try await vault.setBody(file, top.body) }
-            for bud in inside {
-                guard let copy = copies[bud.id], let up = copies[bud.parent] else { continue }
-                let file = try await vault.create(
-                    parent: path(up), title: bud.text, kind: bud.isTodo ? .todo : .note, source: nil, preferredPath: copy.uuidString
-                )
-                book.learn(copy, at: file)
-                if !bud.body.isEmpty { try await vault.setBody(file, bud.body) }
-            }
+        let todo = trigger.todo.flatMap(UUID.init(uuidString:)).flatMap { tree.bud($0) == nil ? nil : tree.parent(of: $0) }
+        guard let into = todo ?? place(of: trigger) else { return "\(trigger.intoName) is gone" }
+        let key = trigger.stampKey(at: occurrence)
+        let fresh = tree.planted(from: key) == nil
+        if let copy = stamp(template.id, into: into, key: key, at: occurrence), fresh {
+            put(copy.id, when: occurrence, length: nil)
         }
-        return made
+        return nil
     }
 }
 

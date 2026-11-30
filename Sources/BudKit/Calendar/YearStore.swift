@@ -19,7 +19,7 @@ extension BudStore {
     /// The year on show, or the custom range's months, as small months with their buds. Built
     /// from one walk of the tree; a view reads it once a render.
     public var yearGrid: YearGrid {
-        let entries = CalendarEntry.all(in: tree, calendar: calendar)
+        let entries = CalendarEntry.all(in: tree, calendar: calendar, repeating: repeatIndex.todos)
         if calendarState.range == .custom {
             return YearGrid(range: customRange, entries: entries, state: calendarState, now: now, calendar: calendar)
         }

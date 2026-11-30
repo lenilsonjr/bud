@@ -83,7 +83,7 @@ public struct CalendarEntry: Hashable, Identifiable, Sendable {
     /// Every bud under Everything with a day to show, in reading order, from one walk of the
     /// tree: a bud reads after its thread, so the thread in hand is the one it sits under. A
     /// routine without a date shows on the day its trigger stamped it for, read from its key.
-    public static func all(in tree: Tree, calendar: Calendar = .current) -> [CalendarEntry] {
+    public static func all(in tree: Tree, calendar: Calendar = .current, repeating: Set<UUID> = []) -> [CalendarEntry] {
         var out: [CalendarEntry] = []
         var thread: CalendarThread?
         var index = -1
@@ -94,19 +94,19 @@ public struct CalendarEntry: Hashable, Identifiable, Sendable {
                 thread = CalendarThread(id: bud.id, title: bud.text, tone: .at(index))
             }
             guard let thread else { continue }
-            if let entry = entry(bud, thread: thread, calendar: calendar) { out.append(entry) }
+            if let entry = entry(bud, thread: thread, calendar: calendar, repeating: repeating) { out.append(entry) }
         }
         // The Inbox's to-dos, an hour planted from the calendar among them, under the Inbox.
         let inbox = CalendarThread.inbox(after: (children[rootID] ?? []).count)
         for bud in tree.walk(under: inboxID, index: children) where bud.isTodo {
-            if let entry = entry(bud, thread: inbox, calendar: calendar) { out.append(entry) }
+            if let entry = entry(bud, thread: inbox, calendar: calendar, repeating: repeating) { out.append(entry) }
         }
         return out
     }
 
     /// A bud's entry under its thread; nil when it has no day.
-    private static func entry(_ bud: Bud, thread: CalendarThread, calendar: Calendar) -> CalendarEntry? {
-        let routine = bud.from?.hasPrefix("tpl/") ?? false
+    private static func entry(_ bud: Bud, thread: CalendarThread, calendar: Calendar, repeating: Set<UUID>) -> CalendarEntry? {
+        let routine = bud.from?.hasPrefix("tpl/") ?? false || repeating.contains(bud.id)
         var whenAt = bud.when
         if routine, whenAt == nil, bud.due == nil, let stamped = bud.from.flatMap(Tree.stampOccurrence) {
             whenAt = stamped

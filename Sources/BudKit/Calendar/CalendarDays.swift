@@ -323,7 +323,7 @@ extension BudStore {
     /// the soil last read beside them.
     public var dayPlan: CalendarDays {
         CalendarDays.day(
-            containing: calendarFocus, now: now, entries: CalendarEntry.all(in: tree, calendar: calendar), state: calendarState,
+            containing: calendarFocus, now: now, entries: CalendarEntry.all(in: tree, calendar: calendar, repeating: repeatIndex.todos), state: calendarState,
             events: calendarEvents, calendar: calendar
         )
     }
@@ -331,7 +331,7 @@ extension BudStore {
     /// The week on show with its buds placed.
     public var weekPlan: CalendarDays {
         CalendarDays.week(
-            containing: calendarFocus, now: now, entries: CalendarEntry.all(in: tree, calendar: calendar), state: calendarState,
+            containing: calendarFocus, now: now, entries: CalendarEntry.all(in: tree, calendar: calendar, repeating: repeatIndex.todos), state: calendarState,
             events: calendarEvents, calendar: calendar
         )
     }
@@ -339,7 +339,7 @@ extension BudStore {
     /// Today in the day page's column: every timed bud and event, whatever the calendar's switches.
     public var todayColumn: CalendarDays {
         CalendarDays.day(
-            containing: now, now: now, entries: CalendarEntry.all(in: tree, calendar: calendar), state: CalendarState(),
+            containing: now, now: now, entries: CalendarEntry.all(in: tree, calendar: calendar, repeating: repeatIndex.todos), state: CalendarState(),
             events: calendarEvents, calendar: calendar
         )
     }

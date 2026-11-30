@@ -32,7 +32,7 @@ public struct ProjectSection: Hashable, Sendable, Identifiable {
         for line in lines {
             if Tree.isOn(line.project.when, day, calendar) {
                 today.append(line)
-            } else if line.project.repeats {
+            } else if line.repeats {
                 repeating.append(line)
             } else if let area = line.area {
                 byArea[area.id, default: []].append(line)
@@ -53,7 +53,7 @@ public struct ProjectSection: Hashable, Sendable, Identifiable {
 
     /// "8 open, 2 repeating", or "8 open" with none repeating.
     public static func summary(_ lines: [Tree.ProjectLine]) -> String {
-        let repeating = lines.filter(\.project.repeats).count
+        let repeating = lines.filter(\.repeats).count
         let open = "\(lines.count - repeating) open"
         return repeating == 0 ? open : "\(open), \(repeating) repeating"
     }
@@ -82,7 +82,7 @@ public struct ProjectRowParts: Hashable, Sendable {
         title = named.name
         progress = "\(line.done) of \(line.total)"
         fraction = line.total == 0 ? 0 : Double(line.done) / Double(line.total)
-        repeats = bud.repeats
+        repeats = line.repeats
         if repeats {
             next = "\(line.total) \(line.total == 1 ? "to-do" : "to-dos") inside. A fresh copy lands on the day."
         } else {
