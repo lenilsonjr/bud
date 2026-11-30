@@ -109,8 +109,7 @@ struct MonthGridView: View {
         let quiet = !day.inMonth || day.isWeekend
         let target = moving?.over.map { grid.month.calendar.startOfDay(for: $0) } == day.date
         let room = min(grid.lanes[row], fits)
-        let more = grid.overflow(row: row, column: column, fitting: fits)
-        let items = grid.items(row: row, column: column)
+        let (items, events, more) = grid.contents(row: row, column: column, fitting: fits)
         // The bud in hand as an item here, when this cell is a new place for it.
         let landing = (preview?.items(row: row, column: column) ?? []).filter { item in
             item.entry == moving?.entry && !items.contains { $0.entry == item.entry }
@@ -131,6 +130,9 @@ struct MonthGridView: View {
                     .textRole(.caption)
                     .foregroundStyle(Theme.text3)
                     .padding(.horizontal, 2)
+            }
+            ForEach(events) { event in
+                eventRow(event)
             }
             ForEach(items) { item in
                 itemRow(item, lifted: false)
@@ -157,11 +159,11 @@ struct MonthGridView: View {
     private func itemRow(_ item: MonthGrid.Item, lifted: Bool) -> some View {
         HStack(spacing: 5) {
             Circle()
-                .fill(Color(item.tone.tone))
+                .fill(item.isLate ? Theme.rose : Color(item.tone.tone))
                 .frame(width: 6, height: 6)
             Text(item.title)
                 .textRole(.caption)
-                .foregroundStyle(item.isDone ? Theme.text3 : Theme.text)
+                .foregroundStyle(item.isDone ? Theme.text3 : item.isLate ? Theme.rose : Theme.text)
                 .strikethrough(item.isDone, color: Theme.text3)
                 .lineLimit(1)
         }
@@ -169,7 +171,29 @@ struct MonthGridView: View {
         .background(lifted ? Theme.leafFill : .clear, in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(item.title), \(item.isDue ? "due" : "scheduled")")
+        .accessibilityLabel("\(item.title), \(item.isLate ? "late" : item.isDue ? "due" : "scheduled")")
+    }
+
+    /// A calendar event in a cell, read only: its time where it starts, its title, on the
+    /// neutral fill.
+    private func eventRow(_ event: MonthGrid.EventItem) -> some View {
+        HStack(spacing: 4) {
+            if let time = event.time {
+                Text(time)
+                    .textStyle(TextStyle(typeface: .text, size: 10, weight: 400))
+                    .foregroundStyle(Theme.text2)
+                    .fixedSize()
+            }
+            Text(event.title)
+                .textRole(.caption)
+                .foregroundStyle(Theme.text)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.line, in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(event.title), event\(event.time.map { ", \($0)" } ?? "")")
     }
 
     /// One piece of a bar in its lane, with a handle at each end that holds a day: the handle
@@ -244,7 +268,7 @@ struct BarPiece: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Radius.chip, style: .continuous)
-        let tone = Color(bar.tone.tone)
+        let tone = bar.isLate ? Theme.rose : Color(bar.tone.tone)
         HStack(spacing: 5) {
             if let symbol = leading {
                 Image(systemName: symbol)
@@ -271,7 +295,7 @@ struct BarPiece: View {
         .overlay(shape.stroke(lifted ? Theme.leaf : tone, lineWidth: lifted ? 1.5 : 1))
         .clipShape(shape)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(label)
+        .accessibilityLabel(bar.isLate ? "\(label), late" : label)
     }
 
     /// The arrow where the bud is scheduled; else the flag where it is due; else nothing.

@@ -1,0 +1,123 @@
+import Foundation
+
+/// The day page's calendar column: one day's hours from 08 to 20, its events and timed to-dos
+/// placed by the minute, cut at the column's ends. Pure, so a test reads it on any platform.
+public struct DayColumn: Equatable, Sendable {
+    /// A block as the column draws it, its ends kept inside the hours shown.
+    public struct Entry: Hashable, Identifiable, Sendable {
+        public let block: CalendarDays.Block
+        public let start: Int
+        public let end: Int
+
+        public var id: String { block.id }
+        public var isEvent: Bool { block.event != nil }
+    }
+
+    /// The hours the column always shows, whatever falls outside them.
+    public static let firstHour = 8
+    public static let lastHour = 20
+
+    public let entries: [Entry]
+    /// The now line's minutes, when the day is today and the clock is within the hours.
+    public let now: Int?
+
+    /// The first day of `plan` in the column's hours. All-day bars stay out: the page lists those.
+    public init(_ plan: CalendarDays) {
+        let (low, high) = (Self.firstHour * 60, Self.lastHour * 60)
+        entries = plan.blocks(in: 0).compactMap { block in
+            let start = max(low, block.start), end = min(high, block.end)
+            guard start < end else { return nil }
+            return Entry(block: block, start: start, end: end)
+        }
+        now = plan.now.flatMap { $0.column == 0 && $0.minutes >= low && $0.minutes <= high ? $0.minutes : nil }
+    }
+
+    /// "08" to "20", one per line.
+    public static var hours: [String] { (firstHour...lastHour).map { String(format: "%02d", $0) } }
+
+    /// Where a minute of the day sits down the column: 0 at 08:00, 1 at 20:00.
+    public static func position(ofMinutes minutes: Int) -> Double {
+        Double(minutes - firstHour * 60) / Double((lastHour - firstHour) * 60)
+    }
+}
+
+#if canImport(SwiftUI) && !os(tvOS)
+import SwiftUI
+
+/// The day column the day page embeds: the hour labels down the left, a line each, timed to-dos
+/// on their thread's soft fill with an accent edge, events neutral, the now line where the clock is.
+struct DayColumnView: View {
+    let column: DayColumn
+
+    static let gutter: CGFloat = 32
+    static let hourHeight: CGFloat = 52
+    static let inset: CGFloat = 4
+
+    var body: some View {
+        let span = Self.hourHeight * CGFloat(DayColumn.lastHour - DayColumn.firstHour)
+        GeometryReader { geo in
+            let width = geo.size.width - Self.gutter
+            ZStack(alignment: .topLeading) {
+                ForEach(Array(DayColumn.hours.enumerated()), id: \.offset) { index, label in
+                    let top = Self.inset + CGFloat(index) * Self.hourHeight
+                    Theme.line.frame(width: geo.size.width, height: 1).offset(y: top)
+                    Text(label)
+                        .textStyle(TextStyle(typeface: .text, size: 10, weight: 400))
+                        .foregroundStyle(Theme.text3)
+                        .offset(y: top + 6)
+                }
+                ForEach(column.entries) { entry in
+                    let top = Self.y(entry.start, span: span)
+                    ColumnBlock(entry: entry)
+                        .frame(width: max(10, width / CGFloat(entry.block.lanes) - 2), height: max(16, Self.y(entry.end, span: span) - top - 2))
+                        .offset(x: Self.gutter + CGFloat(entry.block.lane) * width / CGFloat(entry.block.lanes), y: top + 1)
+                }
+                if let now = column.now {
+                    HStack(spacing: 0) {
+                        Circle().fill(Theme.leaf).frame(width: 6, height: 6)
+                        Theme.leaf.frame(height: 1.5)
+                    }
+                    .frame(width: width + 6, height: 6)
+                    .offset(x: Self.gutter - 6, y: Self.y(now, span: span) - 3)
+                    .accessibilityLabel("Now, \(CalendarDays.time(now))")
+                }
+            }
+        }
+        .frame(height: span + 2 * Self.inset)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Calendar")
+        .accessibilityIdentifier("calendar-day-column")
+    }
+
+    /// Where a minute of the day sits down a column of `span` points.
+    private static func y(_ minutes: Int, span: CGFloat) -> CGFloat {
+        inset + CGFloat(DayColumn.position(ofMinutes: minutes)) * span
+    }
+}
+
+/// One block of the column: a to-do in its thread's tone with a bar down its leading edge, an
+/// event in the neutral fill, read only.
+private struct ColumnBlock: View {
+    let entry: DayColumn.Entry
+
+    var body: some View {
+        let block = entry.block
+        let tone = entry.isEvent ? Theme.lineStrong : block.isLate ? Theme.rose : Color(block.tone.tone)
+        let shape = RoundedRectangle(cornerRadius: Radius.chip, style: .continuous)
+        Text(block.title)
+            .textStyle(TextStyle(typeface: .text, size: 12, weight: 500))
+            .foregroundStyle(entry.isEvent ? Theme.text : block.isDone ? Theme.text3 : tone)
+            .strikethrough(block.isDone, color: Theme.text3)
+            .lineLimit(1)
+            .padding(.leading, 10)
+            .padding(.trailing, 6)
+            .padding(.top, 5)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(entry.isEvent ? Theme.line : Color(block.tone.soft), in: shape)
+            .overlay(alignment: .leading) { tone.frame(width: 2) }
+            .clipShape(shape)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(block.accessibilityText)
+    }
+}
+#endif
