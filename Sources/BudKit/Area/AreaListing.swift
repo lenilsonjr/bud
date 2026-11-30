@@ -64,14 +64,18 @@ public enum ListingNew: CaseIterable, Hashable, Sendable {
     }
 }
 
-/// What the vault read of one folder: its listing, and the modified date of each bud's file.
+/// What the vault read of one folder: its listing, the modified date of each bud's file, and
+/// how much each folder in it holds.
 public struct FolderContents: Hashable, Sendable {
     public var listing: ListingRecord
     public var modified: [UUID: Date]
+    /// The buds, files and repositories in each folder of the listing, as the vault read them.
+    public var items: [UUID: Int]
 
-    public init(listing: ListingRecord = ListingRecord(), modified: [UUID: Date] = [:]) {
+    public init(listing: ListingRecord = ListingRecord(), modified: [UUID: Date] = [:], items: [UUID: Int] = [:]) {
         self.listing = listing
         self.modified = modified
+        self.items = items
     }
 }
 

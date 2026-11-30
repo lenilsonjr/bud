@@ -35,7 +35,7 @@ final class GallerySnapshotTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
         let views = ListingViews(defaults: defaults)
-        views.set(.gallery, at: store.listingPath(area.id))
+        views.set(.gallery, of: area.id)
         for scheme in [ColorScheme.light, .dark] {
             let view = AreaPage(id: area.id, store: store, contents: FolderContents(listing: listing), views: views)
                 .frame(width: 1100, height: 900)
