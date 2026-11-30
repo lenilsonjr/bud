@@ -84,13 +84,14 @@ extension Tree {
         return best.values.sorted { Self.tie($0.area, $1.area) }
     }
 
-    /// Every open to-do with to-dos as children: its area, how many of them are done, and the
-    /// one to do next among them. Those whose `when` falls on the day come first, then by urgency.
+    /// Every open to-do with to-dos inside, children or linked: its area, how many of them are
+    /// done, and the one to do next among them. Those whose `when` falls on the day come first
+    /// and the repeating ones last, then by urgency.
     public func projects(on day: Date, calendar: Calendar = .current) -> [ProjectLine] {
-        let index = childIndex()
+        let index = childIndex(), titles = TitleIndex(self)
         let lines: [ProjectLine] = listed(index).compactMap { bud, area in
             guard bud.state == .open else { return nil }
-            let inside = (index[bud.id] ?? []).filter(\.isTodo)
+            let inside = todosInside(bud.id, index: titles)
             guard !inside.isEmpty else { return nil }
             return ProjectLine(
                 project: bud, area: area, done: inside.filter(\.isDone).count, total: inside.count,
@@ -99,7 +100,9 @@ extension Tree {
         }
         return lines.sorted { a, b in
             let (onA, onB) = (Self.isOn(a.project.when, day, calendar), Self.isOn(b.project.when, day, calendar))
-            return onA != onB ? onA : Self.byUrgency(a.project, b.project)
+            if onA != onB { return onA }
+            let (repeatsA, repeatsB) = (a.project.repeats, b.project.repeats)
+            return repeatsA != repeatsB ? repeatsB : Self.byUrgency(a.project, b.project)
         }
     }
 }
