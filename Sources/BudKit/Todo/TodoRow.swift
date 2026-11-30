@@ -153,6 +153,8 @@ struct TodoCard: View {
     let now: Date
     @ObservedObject var focus: TodoFocus
     var onCheck: (UUID) -> Void = { _ in }
+    /// The store the row of icons writes to; without one the row only shows.
+    var store: BudStore?
 
     var body: some View {
         let row = TodoRowParts(bud, in: lookup, mixesAreas: false, now: now)
@@ -185,7 +187,7 @@ struct TodoCard: View {
                         }
                     }
                 }
-                TodoCardIcons(parts: TodoCardPart.parts(for: bud, row: row, now: now))
+                TodoCardIcons(parts: TodoCardPart.parts(for: bud, row: row, now: now), bud: bud, area: row.area?.id, store: store)
             }
             .padding(.leading, 28)
         }
@@ -197,24 +199,51 @@ struct TodoCard: View {
 }
 
 /// The one row of icons on an open to-do. A set part shows its value beside its icon, an unset
-/// one only the icon.
+/// one only the icon; a click on either opens its picker. Repeat only shows.
 struct TodoCardIcons: View {
     let parts: [TodoCardPart]
+    var bud: Bud?
+    var area: UUID?
+    var store: BudStore?
+    /// The part whose picker is open; a picture sets it to light the part as it would be.
+    @State var picking: TodoCardPart.Kind? = nil
+    @Environment(\.stillPicture) private var still
 
     var body: some View {
-        HStack(spacing: 16) {
+        HStack(spacing: 12) {
             ForEach(parts) { part in
-                HStack(spacing: 5) {
-                    Image(systemName: Self.icon(part.kind)).imageScale(.small)
-                    if let value = part.value {
-                        Text(value).textRole(.label).lineLimit(1)
-                    }
+                if let bud, let store, part.kind != .repeats {
+                    Button { picking = part.kind } label: { label(part) }
+                        .buttonStyle(.plain)
+                        .popover(isPresented: still ? .constant(false) : opened(part.kind), arrowEdge: .bottom) {
+                            TodoCardPicker(kind: part.kind, bud: bud, area: area, store: store) { picking = nil }
+                                .presentationCompactAdaptation(.popover)
+                        }
+                } else {
+                    label(part)
                 }
-                .foregroundStyle(part.value == nil ? Theme.text3 : Theme.text)
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel(Self.name(part.kind) + (part.value.map { ": \($0)" } ?? ""))
             }
         }
+    }
+
+    private func opened(_ kind: TodoCardPart.Kind) -> Binding<Bool> {
+        Binding(get: { picking == kind }, set: { if !$0, picking == kind { picking = nil } })
+    }
+
+    private func label(_ part: TodoCardPart) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: Self.icon(part.kind)).imageScale(.small)
+            if let value = part.value {
+                Text(value).textRole(.label).lineLimit(1)
+            }
+        }
+        .foregroundStyle(part.value == nil ? Theme.text3 : Theme.text)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 3)
+        .background(picking == part.kind ? Theme.leafSoft : .clear, in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(Self.name(part.kind) + (part.value.map { ": \($0)" } ?? ""))
     }
 
     static func icon(_ kind: TodoCardPart.Kind) -> String {
@@ -254,7 +283,7 @@ struct TodoList: View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(TodoLine.lines(ids, in: lookup, unfolded: focus.unfolded, open: focus.open)) { line in
                 if focus.open == line.id, let shown = lookup.tree.bud(focus.card ?? line.bud.id) {
-                    TodoCard(bud: shown, lookup: lookup, now: now, focus: focus, onCheck: { store.toggle($0) })
+                    TodoCard(bud: shown, lookup: lookup, now: now, focus: focus, onCheck: { store.toggle($0) }, store: store)
                         .padding(.leading, CGFloat(line.depth) * 36)
                         .padding(.vertical, 6)
                 } else {

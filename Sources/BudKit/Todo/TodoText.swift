@@ -78,15 +78,22 @@ public enum TodoText {
     /// The first web address in the text: an `http` or `https` run up to a space or a closing
     /// bracket.
     public static func firstURL(in text: String) -> URL? {
-        var rest = Substring(text)
-        while let start = rest.range(of: "http", options: .caseInsensitive) {
-            let run = rest[start.lowerBound...].prefix { !$0.isWhitespace && !")]>\"'".contains($0) }
-            let trimmed = String(run).trimmingCharacters(in: CharacterSet(charactersIn: ".,;:!?"))
-            if let url = URL(string: trimmed), let scheme = url.scheme?.lowercased(),
+        firstURLRange(in: text).flatMap { URL(string: String(text[$0])) }
+    }
+
+    /// Where the first web address sits in the text, without the punctuation that ends a
+    /// sentence after it.
+    public static func firstURLRange(in text: String) -> Range<String.Index>? {
+        var from = text.startIndex
+        while let start = text.range(of: "http", options: .caseInsensitive, range: from..<text.endIndex) {
+            let run = text[start.lowerBound...].prefix { !$0.isWhitespace && !")]>\"'".contains($0) }
+            var end = run.endIndex
+            while end > run.startIndex, ".,;:!?".contains(text[text.index(before: end)]) { end = text.index(before: end) }
+            if let url = URL(string: String(text[start.lowerBound..<end])), let scheme = url.scheme?.lowercased(),
                scheme == "http" || scheme == "https", url.host?.isEmpty == false {
-                return url
+                return start.lowerBound..<end
             }
-            rest = rest[start.upperBound...]
+            from = start.upperBound
         }
         return nil
     }
