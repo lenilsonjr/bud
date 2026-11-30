@@ -212,6 +212,11 @@ public actor MemoryVault: Vault {
     public func rename(_ path: String, to title: String) async throws -> String {
         let id = try known(path)
         guard let i = tree.buds.firstIndex(where: { $0.id == id }) else { throw VaultError.notFound(path) }
+        // A folder can hold one bud by a name, as the core's can.
+        let parent = tree.buds[i].parent
+        if tree.buds.contains(where: { $0.parent == parent && $0.id != id && $0.text.lowercased() == title.lowercased() }) {
+            throw VaultError.refused("Already there: \(title)")
+        }
         tree.buds[i].text = title
         save()
         return path

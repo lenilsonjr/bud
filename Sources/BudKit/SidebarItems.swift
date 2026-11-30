@@ -53,6 +53,17 @@ public struct AreaRow: Hashable, Sendable {
         }
     }
 
+    /// The text a bud takes when its page renames it to `name`: an emoji the old text starts
+    /// with, when the bud has none of its own, stays in front. Nil for an empty name or the name
+    /// it already shows.
+    public static func text(of bud: Bud, named name: String) -> String? {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let row = AreaRow(bud)
+        guard !name.isEmpty, name != row.name else { return nil }
+        if bud.emoji == nil, let lead = row.emoji { return "\(lead) \(name)" }
+        return name
+    }
+
     /// A leading emoji and the rest of the text, trimmed; the whole text when it starts with none.
     static func split(_ text: String) -> (String?, String) {
         let trimmed = text.trimmingCharacters(in: .whitespaces)

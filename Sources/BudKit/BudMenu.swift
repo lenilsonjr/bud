@@ -2,9 +2,10 @@
 import SwiftUI
 
 /// The one menu for a bud, the system's own: a long press on touch and TV, a right click or
-/// control click on the Mac. Add inside…, Open, Open as file, Close or Reopen (Make a to-do for
-/// a note), Move earlier and Move later where the surface shows every sibling (the canvas and the
-/// TV row), Move to…, Tag… (not on TV), then Trash. The hub (Everything) has no menu.
+/// control click on the Mac. Add inside…, Open, Open as file, Rename… where the surface names a
+/// bud in place (the sidebar's areas), Close or Reopen (Make a to-do for a note), Move earlier
+/// and Move later where the surface shows every sibling (the canvas and the TV row), Move to…,
+/// Tag… (not on TV), then Trash. The hub (Everything) has no menu.
 ///
 /// Add inside… and Open take closures where the surface has its own way (the TV plants through
 /// its own sheet, the canvas opens the card in place); without them Add inside… raises the quick
@@ -16,6 +17,8 @@ struct BudMenu: ViewModifier {
     var onOpen: (() -> Void)? = nil
     /// Offers Move earlier and Move later: only where every sibling is on screen.
     var reorder = false
+    /// Offers Rename…, where the surface has a name field for it.
+    var onRename: (() -> Void)? = nil
 
     #if !os(tvOS)
     @State private var moving: Bud? = nil
@@ -49,7 +52,7 @@ struct BudMenu: ViewModifier {
         content
             .contextMenu {
                 BudMenuItems(
-                    id: id, store: store, onAdd: onAdd, onOpen: onOpen, reorder: reorder,
+                    id: id, store: store, onAdd: onAdd, onOpen: onOpen, reorder: reorder, onRename: onRename,
                     onMove: { moving = store.tree.bud(id) }, onTag: { tagging = store.tree.bud(id) }
                 )
             }
@@ -119,6 +122,7 @@ struct BudMenuItems: View {
     var onAdd: (() -> Void)? = nil
     var onOpen: (() -> Void)? = nil
     var reorder = false
+    var onRename: (() -> Void)? = nil
     let onMove: () -> Void
     var onTag: (() -> Void)? = nil
 
@@ -132,6 +136,7 @@ struct BudMenuItems: View {
         if store.surface != .files {
             Button("Open as file", systemImage: "doc.text") { store.openAsFile(id) }
         }
+        if let onRename { Button("Rename…", systemImage: "pencil", action: onRename) }
         BudStateItem(id: id, store: store)
         if reorder { BudShiftItems(id: id, store: store) }
         Button("Move to…", systemImage: "arrow.turn.down.right", action: onMove)
@@ -147,8 +152,11 @@ struct BudMenuItems: View {
 
 extension View {
     /// Attaches the bud menu for `id`. See `BudMenu`.
-    func budMenu(_ id: UUID, store: BudStore, onAdd: (() -> Void)? = nil, onOpen: (() -> Void)? = nil, reorder: Bool = false) -> some View {
-        modifier(BudMenu(id: id, store: store, onAdd: onAdd, onOpen: onOpen, reorder: reorder))
+    func budMenu(
+        _ id: UUID, store: BudStore, onAdd: (() -> Void)? = nil, onOpen: (() -> Void)? = nil, reorder: Bool = false,
+        onRename: (() -> Void)? = nil
+    ) -> some View {
+        modifier(BudMenu(id: id, store: store, onAdd: onAdd, onOpen: onOpen, reorder: reorder, onRename: onRename))
     }
 }
 #endif

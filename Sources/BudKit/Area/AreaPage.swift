@@ -7,6 +7,8 @@ import QuickLookThumbnailing
 #endif
 #if os(macOS)
 import AppKit
+#elseif os(iOS)
+import UIKit
 #endif
 
 /// An area or a folder open: its emoji and name with its path under them, the to-dos that sit
@@ -39,6 +41,10 @@ struct AreaPage: View {
     /// The page's width, once laid out; nil until then, which draws every column.
     @State private var width: CGFloat?
     @FocusState private var focused: Bool
+    /// The name as it is typed over, while the title is a field; nil while it is not.
+    @State private var draft: String?
+    @FocusState private var naming: Bool
+    @State private var pickingEmoji = false
 
     var body: some View {
         let model = store.areaListing(id, contents: contents, describe: Self.describe)
@@ -91,6 +97,8 @@ struct AreaPage: View {
             away = await missing(contents.listing)
         }
         .onChange(of: id) { _, _ in picked = nil }
+        .onAppear { takeNaming() }
+        .onChange(of: store.naming) { _, _ in takeNaming() }
         .onAppear { [views, tree = store.tree] in views.forget { tree.bud($0) != nil } }
     }
 
@@ -118,16 +126,31 @@ struct AreaPage: View {
                 }
             }
             HStack(alignment: .center, spacing: 18) {
-                Group {
-                    if let emoji = row?.emoji {
-                        Text(emoji).font(Theme.font(TextStyle(typeface: .display, size: 44, weight: 400)))
-                    } else {
-                        Image(systemName: "folder").font(Theme.font(TextStyle(typeface: .display, size: 36, weight: 400))).foregroundStyle(Theme.text2)
+                Button { pickingEmoji = true } label: {
+                    Group {
+                        if let emoji = row?.emoji {
+                            Text(emoji).font(Theme.font(TextStyle(typeface: .display, size: 44, weight: 400)))
+                        } else {
+                            Image(systemName: "folder").font(Theme.font(TextStyle(typeface: .display, size: 36, weight: 400))).foregroundStyle(Theme.text2)
+                        }
                     }
+                    .frame(width: 56)
+                    .contentShape(Rectangle())
                 }
-                .frame(width: 56)
+                .buttonStyle(.plain)
+                .help("Choose an emoji")
+                .accessibilityLabel("Emoji")
+                .popover(isPresented: $pickingEmoji) {
+                    AreaEmojiPicker(current: row?.emoji) { emoji in
+                        store.pickEmoji(id, emoji)
+                        pickingEmoji = false
+                    }
+                    #if os(iOS)
+                    .presentationCompactAdaptation(.popover)
+                    #endif
+                }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(row?.name ?? "").textRole(.display).foregroundStyle(Theme.text).lineLimit(1)
+                    title(row?.name ?? "")
                     Text(shownPath).textRole(.mono).foregroundStyle(Theme.text3).lineLimit(1).truncationMode(.middle)
                 }
                 if !compact {
@@ -142,6 +165,65 @@ struct AreaPage: View {
                 }
             }
         }
+    }
+
+    /// The name, or the field it becomes on a click or a tap: Return or leaving it renames,
+    /// Escape leaves the name as it was.
+    @ViewBuilder private func title(_ name: String) -> some View {
+        if draft != nil {
+            TextField("Name", text: Binding(get: { draft ?? "" }, set: { draft = $0 }))
+                .textFieldStyle(.plain)
+                .textRole(.display)
+                .foregroundStyle(Theme.text)
+                .focused($naming)
+                .onSubmit { commitName() }
+                #if os(macOS)
+                .onExitCommand { draft = nil }
+                #else
+                .onKeyPress(.escape) {
+                    draft = nil
+                    return .handled
+                }
+                #endif
+                .onChange(of: naming) { _, now in if !now { commitName() } }
+                .task {
+                    naming = true
+                    try? await Task.sleep(for: .milliseconds(50))
+                    selectAllText()
+                }
+        } else {
+            Text(name)
+                .textRole(.display)
+                .foregroundStyle(Theme.text)
+                .lineLimit(1)
+                .contentShape(Rectangle())
+                .onTapGesture { draft = name }
+                .accessibilityAddTraits(.isButton)
+                .accessibilityHint("Renames it")
+                .accessibilityAction { draft = name }
+        }
+    }
+
+    private func commitName() {
+        guard let text = draft else { return }
+        draft = nil
+        store.rename(id, to: text)
+    }
+
+    /// Opens the name field when the store asks for it: a new area, or Rename… in its menu.
+    private func takeNaming() {
+        guard store.naming == id else { return }
+        store.naming = nil
+        draft = store.tree.bud(id).map { AreaRow($0).name } ?? ""
+    }
+
+    /// Selects the whole name in the field that just took focus, so typing replaces it.
+    private func selectAllText() {
+        #if os(macOS)
+        NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil)
+        #elseif os(iOS)
+        UIApplication.shared.sendAction(#selector(UIResponder.selectAll(_:)), to: nil, from: nil, for: nil)
+        #endif
     }
 
     /// List or Gallery, and New.

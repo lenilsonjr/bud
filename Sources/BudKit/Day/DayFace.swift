@@ -183,15 +183,13 @@ struct DaySidebar: View {
             .rowFrame(selected: selected)
         }
         .buttonStyle(.plain)
-        .budMenu(area.id, store: store)
+        .budMenu(area.id, store: store, onRename: { store.rename(area: area.id) })
         .budDrop { store.move($0, under: area.id) }
     }
 
-    /// Adds an area under the root and opens its page, to name it there.
+    /// Adds an area under the root and opens its page with its name field focused.
     private var newArea: some View {
-        Button {
-            if let area = store.add("New area", todo: false, under: rootID) { store.show(.area(area.id)) }
-        } label: {
+        Button { store.addArea() } label: {
             HStack(spacing: 10) {
                 Image(systemName: "plus").frame(width: 18)
                 Text("New area").textRole(.body)
