@@ -41,6 +41,46 @@ extension BudStore {
         })
     }
 
+    /// Moves both of a bud's days by whole `days`, each keeping its time of day, and offers to
+    /// move them back: a bar's body dragged on the month. A routine shown on its stamped day
+    /// gets a `when` of its own, as `moveDate` gives it.
+    public func moveDates(of id: UUID, byDays days: Int) {
+        guard days != 0, let bud = tree.bud(id) else { return }
+        let stamped = bud.when == nil ? bud.from.flatMap(Tree.stampOccurrence) : nil
+        let (oldWhen, oldDue) = (bud.when, bud.due)
+        func shift(_ date: Date?) -> Date? { date.flatMap { calendar.date(byAdding: .day, value: days, to: $0) } }
+        let (newWhen, newDue) = (shift(oldWhen ?? stamped), shift(oldDue))
+        guard let shown = newWhen ?? newDue else { return }
+        if newWhen != oldWhen { setWhen(id, newWhen) }
+        if newDue != oldDue { setDue(id, newDue) }
+        toasts.show(Undoable(message: "Moved \(bud.text) to \(DayText.short(shown, calendar: calendar))", systemImage: "calendar") { [weak self] in
+            Task { @MainActor in
+                if newWhen != oldWhen { self?.setWhen(id, oldWhen) }
+                if newDue != oldDue { self?.setDue(id, oldDue) }
+            }
+        })
+    }
+
+    /// Takes a to-do off the hours: its `when` keeps its day and loses its time, its length
+    /// goes, and Undo puts both back. A block dropped on today's list or on Pull from. A bud
+    /// with no time and no length changes nothing; false then.
+    @discardableResult
+    public func unschedule(_ id: UUID) -> Bool {
+        guard let bud = tree.bud(id), let when = bud.when else { return false }
+        let day = calendar.startOfDay(for: when)
+        let oldLength = bud.length
+        guard day != when || oldLength != nil else { return false }
+        if day != when { setWhen(id, day) }
+        if oldLength != nil { setLength(id, nil) }
+        toasts.show(Undoable(message: "Took the time off \(bud.text)", systemImage: "clock") { [weak self] in
+            Task { @MainActor in
+                if day != when { self?.setWhen(id, when) }
+                if oldLength != nil { self?.setLength(id, oldLength) }
+            }
+        })
+        return true
+    }
+
     /// Puts a to-do dropped on the hours into its slot: its `when` at the slot's start and its
     /// length the slot's, and offers to put both back. A note, or a drop where it already is,
     /// changes nothing. False when nothing was dropped.

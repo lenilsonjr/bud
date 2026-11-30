@@ -22,17 +22,29 @@ public enum DateKey: String, CaseIterable, Sendable {
 
 /// A bar's end or an item in hand: which bud, which of its days, where the pointer is in the
 /// grid, and the day under it, nil off the grid. A still picture sets one to show the move.
+/// A bar's body in hand also has the day it was picked up on, and carries both days.
 public struct CalendarDrag: Equatable, Sendable {
     public var entry: UUID
     public var key: DateKey
     public var point: CGPoint
     public var over: Date?
+    /// The day a bar's body was picked up on: both days move by the days from it to `over`.
+    /// Nil for an end or an item, which move one day.
+    public var from: Date?
 
-    public init(entry: UUID, key: DateKey, point: CGPoint, over: Date? = nil) {
+    public init(entry: UUID, key: DateKey, point: CGPoint, over: Date? = nil, from: Date? = nil) {
         self.entry = entry
         self.key = key
         self.point = point
         self.over = over
+        self.from = from
+    }
+
+    /// Whole days from the day a body was picked up on to the day under the pointer. Nil for an
+    /// end or an item, or off the grid.
+    public func days(calendar: Calendar) -> Int? {
+        guard let from, let over else { return nil }
+        return calendar.dateComponents([.day], from: calendar.startOfDay(for: from), to: calendar.startOfDay(for: over)).day
     }
 }
 
@@ -46,6 +58,16 @@ extension CalendarEntry {
             when: key == .when ? midnight : when, due: key == .due ? midnight : due,
             whenAt: key == .when ? midnight : whenAt, dueAt: key == .due ? midnight : dueAt,
             isDone: isDone, isRoutine: isRoutine
+        )
+    }
+
+    /// The entry with both its days moved by whole `days`, each keeping its time of day: what
+    /// the grid draws while a bar's body is in hand.
+    public func shifted(byDays days: Int, calendar: Calendar) -> CalendarEntry {
+        func shift(_ date: Date?) -> Date? { date.flatMap { calendar.date(byAdding: .day, value: days, to: $0) } }
+        return CalendarEntry(
+            id: id, title: title, thread: thread, tone: tone, when: shift(when), due: shift(due),
+            whenAt: shift(whenAt), dueAt: shift(dueAt), isDone: isDone, isRoutine: isRoutine, length: length
         )
     }
 }
@@ -67,6 +89,10 @@ extension Array where Element == CalendarEntry {
     /// under the pointer, or nothing moves while the pointer is off the grid.
     public func moving(_ drag: CalendarDrag?, calendar: Calendar) -> [CalendarEntry] {
         guard let drag, let over = drag.over else { return self }
+        if drag.from != nil {
+            let days = drag.days(calendar: calendar) ?? 0
+            return map { $0.id == drag.entry ? $0.shifted(byDays: days, calendar: calendar) : $0 }
+        }
         return map { $0.id == drag.entry ? $0.moved(drag.key, toDay: over, calendar: calendar) : $0 }
     }
 }
@@ -119,6 +145,12 @@ public struct HourSlot: Hashable, Sendable {
         return drop(on: day, at: minutes, length: length, calendar: calendar)
     }
 
+    /// A block's body dragged `minutes` down the hours and onto `day`: the start moved and
+    /// snapped to the quarter, kept inside the day, the length it draws with kept.
+    public static func moving(_ block: CalendarDays.Block, onto day: Date, by minutes: Int, calendar: Calendar) -> HourSlot {
+        drop(on: day, at: block.start + minutes, length: block.end - block.start, calendar: calendar)
+    }
+
     /// The due a to-do keeps when it is dropped into the slot: a due with a time on the slot's
     /// day would end the block there whatever its length, so it keeps its day and loses its
     /// time; any other due is kept as it is.
@@ -144,7 +176,27 @@ extension Bud {
     }
 }
 
+extension Bud {
+    /// Whether its block's body drags to another hour: a to-do with a time on its own `when`.
+    /// A routine shown on its stamp has no `when` of its own and stays.
+    public func movesByHour(calendar: Calendar) -> Bool {
+        guard isTodo, let when else { return false }
+        return CalendarDays.isTimed(when, calendar: calendar)
+    }
+}
+
 extension CalendarDays {
+    /// The slot a block's body lands in, dragged by `translation` over columns `columnWidth`
+    /// wide with `perMinute` points a minute down: whole columns across, kept inside the days
+    /// shown, the start by the quarter hour, the length kept.
+    public func slot(moving block: Block, by translation: CGSize, columnWidth: CGFloat, perMinute: CGFloat) -> HourSlot? {
+        guard columnWidth > 0, perMinute > 0, !days.isEmpty else { return nil }
+        let across = Int((translation.width / columnWidth).rounded())
+        let column = min(days.count - 1, max(0, block.column + across))
+        let minutes = Int((translation.height / perMinute).rounded())
+        return HourSlot.moving(block, onto: days[column].date, by: minutes, calendar: calendar)
+    }
+
     /// The slot under a point in the hours: `x` past the labels' column across `width`, `y` as
     /// a fraction of the hours drawn. Nil off the columns or outside the hours.
     public func slot(atX x: CGFloat, width: CGFloat, fraction: Double, length: Int?) -> HourSlot? {

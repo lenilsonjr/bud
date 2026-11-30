@@ -206,6 +206,70 @@ final class CalendarDragTests: XCTestCase {
         XCTAssertFalse(tree.bud(note.id)!.stretches(calendar: calendar))
     }
 
+    /// A to-do in the week's hours on Tuesday 3 November, 14:00 for 45 minutes, and the week.
+    private func timedWeek() throws -> (CalendarDays, CalendarDays.Block, Tree, UUID) {
+        var tree = Tree()
+        let area = tree.add("Launch", todo: false, under: rootID)
+        let todo = tree.add("Proof the issue", todo: true, under: area.id)
+        tree.setWhen(todo.id, date(2026, 11, 3, 14))
+        tree.setLength(todo.id, 45)
+        let week = CalendarDays.week(containing: now, now: now, entries: CalendarEntry.all(in: tree, calendar: calendar), state: CalendarState(), calendar: calendar)
+        return (week, try XCTUnwrap(week.blocks.first { $0.entry == todo.id }), tree, todo.id)
+    }
+
+    func testABlocksBodyMovesByTheQuarterAndTheColumnKeepingItsLength() throws {
+        let (week, block, _, _) = try timedWeek()
+        XCTAssertEqual([block.column, block.start, block.end], [1, 14 * 60, 14 * 60 + 45])
+        // Columns 100 points wide, a point a minute.
+        func slot(_ x: CGFloat, _ y: CGFloat) -> HourSlot? { week.slot(moving: block, by: CGSize(width: x, height: y), columnWidth: 100, perMinute: 1) }
+        XCTAssertEqual(slot(0, 0), HourSlot(day: date(2026, 11, 3), start: 14 * 60, length: 45), "Where it is")
+        XCTAssertEqual(slot(20, 68), HourSlot(day: date(2026, 11, 3), start: 15 * 60 + 15, length: 45), "68 minutes down, to the quarter")
+        XCTAssertEqual(slot(160, -58), HourSlot(day: date(2026, 11, 5), start: 13 * 60, length: 45), "Two columns on")
+        XCTAssertEqual(slot(-900, 0)?.day, date(2026, 11, 2), "Kept to the first day shown")
+        XCTAssertEqual(slot(900, 0)?.day, date(2026, 11, 8), "And the last")
+        XCTAssertEqual(slot(0, 900)?.start, 23 * 60 + 45, "Kept inside the day")
+        XCTAssertNil(week.slot(moving: block, by: .zero, columnWidth: 0, perMinute: 1))
+    }
+
+    func testABlocksBodyMovesDownTheDayColumn() throws {
+        let (_, _, tree, id) = try timedWeek()
+        let column = DayColumn(CalendarDays.day(containing: now, now: now, entries: CalendarEntry.all(in: tree, calendar: calendar), state: CalendarState(), calendar: calendar))
+        let entry = try XCTUnwrap(column.entries.first { $0.block.entry == id })
+        XCTAssertEqual(column.slot(moving: entry, by: -128), HourSlot(day: date(2026, 11, 3), start: 11 * 60 + 45, length: 45))
+        XCTAssertEqual(column.slot(moving: entry, by: 7), HourSlot(day: date(2026, 11, 3), start: 14 * 60, length: 45))
+    }
+
+    func testOnlyAToDoWithItsOwnTimeMovesByTheHour() {
+        var tree = Tree()
+        let area = tree.add("Launch", todo: false, under: rootID)
+        let todo = tree.add("Proof the issue", todo: true, under: area.id)
+        func moves() -> Bool { tree.bud(todo.id)!.movesByHour(calendar: calendar) }
+        XCTAssertFalse(moves(), "No when, as a routine shown on its stamp")
+        tree.setWhen(todo.id, date(2026, 11, 3))
+        XCTAssertFalse(moves(), "A day with no time")
+        tree.setWhen(todo.id, date(2026, 11, 3, 14))
+        XCTAssertTrue(moves())
+        tree.setDue(todo.id, date(2026, 11, 3, 16))
+        XCTAssertTrue(moves(), "A due that ends the block does not hold it")
+        let note = tree.add("Notes", todo: false, under: area.id)
+        tree.setWhen(note.id, date(2026, 11, 3, 14))
+        XCTAssertFalse(tree.bud(note.id)!.movesByHour(calendar: calendar))
+    }
+
+    func testABarsBodyCarriesBothDaysByWholeDays() throws {
+        let issue = try issue(in: entries)
+        let drag = CalendarDrag(entry: issue.id, key: .when, point: .zero, over: date(2026, 11, 12, 8), from: date(2026, 11, 9, 20))
+        XCTAssertEqual(drag.days(calendar: calendar), 3)
+        let moved = try self.issue(in: entries.moving(drag, calendar: calendar))
+        func day(_ date: Date?) -> Date? { calendar.date(byAdding: .day, value: 3, to: date ?? .distantPast) }
+        XCTAssertEqual(moved.when, day(issue.when))
+        XCTAssertEqual(moved.due, day(issue.due))
+        XCTAssertEqual(moved.whenAt, day(issue.whenAt))
+        XCTAssertEqual(moved.dueAt, day(issue.dueAt))
+        XCTAssertNil(CalendarDrag(entry: issue.id, key: .when, point: .zero, over: nil, from: date(2026, 11, 9)).days(calendar: calendar))
+        XCTAssertNil(CalendarDrag(entry: issue.id, key: .when, point: .zero, over: date(2026, 11, 9)).days(calendar: calendar), "An end moves one day")
+    }
+
     func testAKeyDrawsWithItsSymbol() {
         XCTAssertEqual(DateKey.when.symbol, "arrow.right")
         XCTAssertEqual(DateKey.due.symbol, "flag")
@@ -346,6 +410,67 @@ final class CalendarDragStoreTests: XCTestCase {
         XCTAssertEqual(unchanged, before)
         XCTAssertEqual(store.tree.bud(issue.id)?.due, date(2026, 11, 23, 17))
         XCTAssertNil(store.toasts.current)
+    }
+
+    func testDraggingABlocksBodyKeepsItsLengthAndUndoPutsItBack() async throws {
+        let (store, _) = await loaded()
+        let thread = try XCTUnwrap(store.tree.children(of: rootID).first)
+        let todo = try XCTUnwrap(store.add("Proof the issue", todo: true, under: thread.id))
+        store.setWhen(todo.id, date(2026, 11, 3, 14))
+        store.setLength(todo.id, 45)
+        await store.settle()
+        store.schedule(todo.id, in: HourSlot(day: date(2026, 11, 4), start: 9 * 60 + 30, length: 45))
+        await store.settle()
+        XCTAssertEqual(store.tree.bud(todo.id)?.when, date(2026, 11, 4, 9, 30))
+        XCTAssertEqual(store.tree.bud(todo.id)?.length, 45)
+        store.toasts.undo()
+        await settled(store) { store.tree.bud(todo.id)?.when == self.date(2026, 11, 3, 14) }
+        XCTAssertEqual(store.tree.bud(todo.id)?.length, 45)
+    }
+
+    func testUnschedulingKeepsTheDayAndTakesTheTimeAndLength() async throws {
+        let (store, vault) = await loaded()
+        let thread = try XCTUnwrap(store.tree.children(of: rootID).first)
+        let todo = try XCTUnwrap(store.add("Proof the issue", todo: true, under: thread.id))
+        store.setWhen(todo.id, date(2026, 11, 3, 14))
+        store.setLength(todo.id, 45)
+        await store.settle()
+        let before = try await vault.text(todo.id.uuidString)
+
+        XCTAssertTrue(store.unschedule(todo.id))
+        await store.settle()
+        XCTAssertEqual(store.tree.bud(todo.id)?.when, date(2026, 11, 3))
+        XCTAssertNil(store.tree.bud(todo.id)?.length)
+        XCTAssertEqual(store.toasts.current?.action.message, "Took the time off Proof the issue")
+        XCTAssertFalse(store.unschedule(todo.id), "Nothing left to take")
+
+        store.toasts.undo()
+        await settled(store) { store.tree.bud(todo.id)?.length == 45 }
+        XCTAssertEqual(store.tree.bud(todo.id)?.when, date(2026, 11, 3, 14))
+        let restored = try await vault.text(todo.id.uuidString)
+        XCTAssertEqual(restored, before)
+    }
+
+    func testDraggingABarsBodyMovesBothDaysAndUndoPutsThemBack() async throws {
+        let (store, vault) = await loaded()
+        let thread = try XCTUnwrap(store.tree.children(of: rootID).first)
+        let issue = try XCTUnwrap(store.add("Send the first issue", todo: true, under: thread.id))
+        store.setWhen(issue.id, date(2026, 11, 6, 9, 30))
+        store.setDue(issue.id, date(2026, 11, 23, 17))
+        await store.settle()
+        let before = try await vault.text(issue.id.uuidString)
+
+        store.moveDates(of: issue.id, byDays: 4)
+        await store.settle()
+        XCTAssertEqual(store.tree.bud(issue.id)?.when, date(2026, 11, 10, 9, 30))
+        XCTAssertEqual(store.tree.bud(issue.id)?.due, date(2026, 11, 27, 17))
+        XCTAssertEqual(store.toasts.current?.action.message, "Moved Send the first issue to 10 Nov")
+
+        store.toasts.undo()
+        await settled(store) { store.tree.bud(issue.id)?.due == self.date(2026, 11, 23, 17) }
+        XCTAssertEqual(store.tree.bud(issue.id)?.when, date(2026, 11, 6, 9, 30))
+        let restored = try await vault.text(issue.id.uuidString)
+        XCTAssertEqual(restored, before)
     }
 
     func testTheMonthDrawsTheBudWhereADragWouldDropItAndWritesNothing() throws {
