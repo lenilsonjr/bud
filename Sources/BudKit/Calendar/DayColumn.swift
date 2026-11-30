@@ -43,6 +43,12 @@ public struct DayColumn: Equatable, Sendable {
         day.flatMap { HourSlot.drop(on: $0, atFraction: fraction, firstHour: Self.firstHour, lastHour: Self.lastHour, length: length, calendar: calendar) }
     }
 
+    /// The slot a block's body lands in, dragged `minutes` down the column: its own day, the
+    /// start by the quarter hour, the length kept. Nil for a plan with no days.
+    public func slot(moving entry: Entry, by minutes: Int) -> HourSlot? {
+        day.map { HourSlot.moving(entry.block, onto: $0, by: minutes, calendar: calendar) }
+    }
+
     /// "08" to "20", one per line.
     public static var hours: [String] { (firstHour...lastHour).map { String(format: "%02d", $0) } }
 
@@ -64,6 +70,9 @@ struct DayColumnView: View {
     var store: BudStore? = nil
     /// Whether the column draws its own head with New to-do; off where the page draws one.
     var showsHead = true
+    /// The block whose body is in hand and the slot it would land in; no slot while it is off
+    /// the hours.
+    @State private var carrying: (id: String, slot: HourSlot?)? = nil
 
     static let gutter: CGFloat = 32
     static let hourHeight: CGFloat = 52
@@ -101,6 +110,8 @@ struct DayColumnView: View {
                     let top = Self.y(entry.start, span: span)
                     ColumnBlock(entry: entry)
                         .frame(width: max(10, width / CGFloat(entry.block.lanes) - 2), height: max(16, Self.y(entry.end, span: span) - top - 2))
+                        .opacity(carrying?.id == entry.id ? Self.liftedOpacity : 1)
+                        .gesture(carry(entry, span: span), including: movable(entry) ? .all : .subviews)
                         .overlay(alignment: .bottom) {
                             if let store, entry.block.event == nil, entry.end == entry.block.end,
                                store.tree.bud(entry.block.entry)?.stretches(calendar: store.calendar) == true {
@@ -108,6 +119,14 @@ struct DayColumnView: View {
                             }
                         }
                         .offset(x: Self.gutter + CGFloat(entry.block.lane) * width / CGFloat(entry.block.lanes), y: top + 1)
+                }
+                if let carrying, let slot = carrying.slot, let entry = column.entries.first(where: { $0.id == carrying.id }) {
+                    let top = Self.y(slot.start, span: span)
+                    ColumnBlock(entry: entry)
+                        .overlay(RoundedRectangle(cornerRadius: Radius.chip, style: .continuous).stroke(Theme.leaf, lineWidth: 1.5))
+                        .frame(width: max(10, width - 2), height: max(16, Self.y(slot.start + slot.length, span: span) - top - 2))
+                        .offset(x: Self.gutter, y: top + 1)
+                        .allowsHitTesting(false)
                 }
                 if let now = column.now {
                     HStack(spacing: 0) {
@@ -120,6 +139,7 @@ struct DayColumnView: View {
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+            .coordinateSpace(name: Self.space)
             .modifier(HourDrop(store: store) { point, length in
                 column.slot(atFraction: Double((point.y - Self.inset) / span), length: length)
             })
@@ -128,6 +148,38 @@ struct DayColumnView: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Calendar")
         .accessibilityIdentifier("calendar-day-column")
+    }
+
+    static let space = "calendar-day-column-hours"
+    /// How faded a block in hand is where it was.
+    static let liftedOpacity = 0.35
+
+    /// Whether a block's body drags: a to-do placed by its own timed `when`, with a store.
+    private func movable(_ entry: DayColumn.Entry) -> Bool {
+        guard let store, entry.block.event == nil, !entry.block.isDue else { return false }
+        return store.tree.bud(entry.block.entry)?.movesByHour(calendar: store.calendar) == true
+    }
+
+    /// The drag on a block's body: the ghost at the slot it would land in while it moves, the
+    /// move when it lets go in the hours, and the time taken off when it lets go off the
+    /// column's leading edge, on the list or Pull from beside it.
+    private func carry(_ entry: DayColumn.Entry, span: CGFloat) -> some Gesture {
+        let perMinute = span / CGFloat((DayColumn.lastHour - DayColumn.firstHour) * 60)
+        func slot(_ value: DragGesture.Value) -> HourSlot? {
+            guard value.location.x >= 0 else { return nil }
+            return column.slot(moving: entry, by: Int((value.translation.height / perMinute).rounded()))
+        }
+        return DragGesture(minimumDistance: 4, coordinateSpace: .named(Self.space))
+            .onChanged { value in carrying = (entry.id, slot(value)) }
+            .onEnded { value in
+                carrying = nil
+                guard let store else { return }
+                if let slot = slot(value) {
+                    store.schedule(entry.block.entry, in: slot)
+                } else {
+                    store.unschedule(entry.block.entry)
+                }
+            }
     }
 
     /// Where a minute of the day sits down a column of `span` points.

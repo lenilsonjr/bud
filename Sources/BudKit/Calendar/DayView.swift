@@ -116,6 +116,8 @@ struct HoursView: View {
     var blockWidth: CGFloat? = nil
     /// The store a to-do dropped on the hours, or a block's edge pulled, writes to; nil to read only.
     var store: BudStore? = nil
+    /// The block whose body is in hand and the slot it would land in.
+    @State private var carrying: (id: String, slot: HourSlot?)? = nil
 
     static let topInset: CGFloat = 10
     static let minHourHeight: CGFloat = 44
@@ -165,12 +167,25 @@ struct HoursView: View {
                 let tall = max(14, y(block.end) - top - 2)
                 HourBlock(block: block, tall: tall)
                     .frame(width: max(10, laneWidth - 2), height: tall)
+                    .opacity(carrying?.id == block.id ? DayColumnView.liftedOpacity : 1)
+                    .gesture(carry(block, columnWidth: columnWidth, span: span), including: movable(block) ? .all : .subviews)
                     .overlay(alignment: .bottom) {
                         if let store, block.event == nil, store.tree.bud(block.entry)?.stretches(calendar: store.calendar) == true {
                             LengthHandle(store: store, block: block, perMinute: span / CGFloat(max(1, plan.hourCount * 60)))
                         }
                     }
                     .offset(x: gutter + CGFloat(block.column) * columnWidth + Self.blockInset + CGFloat(block.lane) * laneWidth, y: top + 1)
+            }
+            if let carrying, let slot = carrying.slot, let block = plan.blocks.first(where: { $0.id == carrying.id }),
+               let column = plan.days.firstIndex(where: { plan.calendar.isDate($0.date, inSameDayAs: slot.day) }) {
+                let room = min(columnWidth, blockWidth ?? columnWidth) - 2 * Self.blockInset
+                let top = y(slot.start)
+                let tall = max(14, y(slot.start + slot.length) - top - 2)
+                HourBlock(block: block, tall: tall)
+                    .overlay(RoundedRectangle(cornerRadius: Radius.chip, style: .continuous).stroke(Theme.leaf, lineWidth: 1.5))
+                    .frame(width: max(10, room - 2), height: tall)
+                    .offset(x: gutter + CGFloat(column) * columnWidth + Self.blockInset, y: top + 1)
+                    .allowsHitTesting(false)
             }
             if let now = plan.now {
                 let across = plan.days.count == 1 ? width - gutter : columnWidth
@@ -187,6 +202,27 @@ struct HoursView: View {
         .modifier(HourDrop(store: store) { point, length in
             plan.slot(atX: point.x - gutter, width: width - gutter, fraction: Double((point.y - Self.topInset) / span), length: length)
         })
+    }
+
+    /// Whether a block's body drags: a to-do placed by its own timed `when`, with a store.
+    private func movable(_ block: CalendarDays.Block) -> Bool {
+        guard let store, block.event == nil, !block.isDue else { return false }
+        return store.tree.bud(block.entry)?.movesByHour(calendar: store.calendar) == true
+    }
+
+    /// The drag on a block's body: the ghost at the slot it would land in, another hour or
+    /// another day's column, while it moves; the move when it lets go.
+    private func carry(_ block: CalendarDays.Block, columnWidth: CGFloat, span: CGFloat) -> some Gesture {
+        let perMinute = span / CGFloat(max(1, plan.hourCount * 60))
+        return DragGesture(minimumDistance: 4)
+            .onChanged { value in
+                carrying = (block.id, plan.slot(moving: block, by: value.translation, columnWidth: columnWidth, perMinute: perMinute))
+            }
+            .onEnded { value in
+                carrying = nil
+                guard let store, let slot = plan.slot(moving: block, by: value.translation, columnWidth: columnWidth, perMinute: perMinute) else { return }
+                store.schedule(block.entry, in: slot)
+            }
     }
 }
 

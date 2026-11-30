@@ -13,6 +13,8 @@ struct MonthGridView: View {
     let grid: MonthGrid
     /// A day let go on a day: the key, the bud and the day.
     let onMove: (DateKey, UUID, Date) -> Void
+    /// A bar's body let go some whole days on: the bud and the days.
+    var onShift: (UUID, Int) -> Void = { _, _ in }
     @Environment(\.stillCalendarDrag) private var stillDrag
     /// The end or item in hand and where the pointer is, in the rows' space.
     @State private var inHand: CalendarDrag? = nil
@@ -200,6 +202,7 @@ struct MonthGridView: View {
     /// drags that day, whichever of the two it is.
     private func piece(_ bar: MonthGrid.Bar, width: CGFloat, size: CGSize) -> some View {
         BarPiece(bar: bar, lifted: false)
+            .gesture(carry(bar.entry, size: size))
             .overlay(alignment: .leading) { handle(bar, at: .leading, size: size) }
             .overlay(alignment: .trailing) { handle(bar, at: .trailing, size: size) }
             .frame(width: Self.width(of: bar, column: width), height: Self.barHeight)
@@ -233,6 +236,27 @@ struct MonthGridView: View {
             }
             .onEnded { value in
                 if let day = grid.month.day(under: value.location, in: size) { onMove(key, entry, day) }
+                inHand = nil
+            }
+    }
+
+    /// The drag on a bar's body: both days move together, by the whole days from the one it
+    /// was picked up on to the one under the pointer; nothing when it lets go off the grid.
+    private func carry(_ entry: UUID, size: CGSize) -> some Gesture {
+        DragGesture(minimumDistance: 4, coordinateSpace: .named(Self.space))
+            .updating($holding) { _, state, _ in state = true }
+            .onChanged { value in
+                inHand = CalendarDrag(
+                    entry: entry, key: .when, point: value.location, over: grid.month.day(under: value.location, in: size),
+                    from: grid.month.day(under: value.startLocation, in: size)
+                )
+            }
+            .onEnded { value in
+                let drag = CalendarDrag(
+                    entry: entry, key: .when, point: value.location, over: grid.month.day(under: value.location, in: size),
+                    from: grid.month.day(under: value.startLocation, in: size)
+                )
+                if let days = drag.days(calendar: grid.month.calendar), days != 0 { onShift(entry, days) }
                 inHand = nil
             }
     }
