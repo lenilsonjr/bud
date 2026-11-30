@@ -119,19 +119,23 @@ final class TodoCardTests: XCTestCase {
 
     func testTheTimeDraftStepsAQuarterAndPicksADay() {
         var fresh = TodoTimeDraft(when: nil, length: nil, now: now, calendar: utc)
-        XCTAssertEqual(fresh.text, "10:00, 1h", "the next whole hour, for an hour")
+        XCTAssertEqual(fresh.text, "10:00", "the next whole hour, with no length")
         fresh.moveStart(by: 2)
-        fresh.moveLength(by: -4)
-        XCTAssertEqual(fresh.text, "10:30")
-        fresh.moveLength(by: -1)
+        fresh.moveLength(by: 4)
+        XCTAssertEqual(fresh.text, "10:30, 1h")
+        fresh.moveLength(by: -5)
         XCTAssertEqual(fresh.length, 0, "a length stops at none")
         let timed = utc.date(from: DateComponents(year: 2026, month: 11, day: 30, hour: 14))!
+        XCTAssertEqual(TodoTimeDraft(when: timed, length: nil, now: now, calendar: utc).text, "14:00", "no length made up for a timed to-do")
         var own = TodoTimeDraft(when: timed, length: 45, now: now, calendar: utc)
         XCTAssertEqual(own.text, "14:00, 45m")
         own.moveLength(by: 1)
         let friday = utc.date(from: DateComponents(year: 2026, month: 12, day: 4, hour: 8))!
         XCTAssertEqual(own.choice(on: friday, calendar: utc), .time(utc.date(from: DateComponents(year: 2026, month: 12, day: 4, hour: 14))!, minutes: 60))
         XCTAssertEqual(TodoTimeDraft(start: 24 * 60, length: 0).text, "23:45")
+        var early = TodoTimeDraft(start: 30, length: 0)
+        early.moveStart(by: -4)
+        XCTAssertEqual(early.text, "00:15", "midnight would read back as a day alone")
     }
 
     func testTheTagPickerTicksFiltersAndCreates() {
@@ -145,6 +149,11 @@ final class TodoCardTests: XCTestCase {
         XCTAssertEqual(TodoTagLine.lines(for: "#Admin", in: counts, carried: []), [.tag(TagCount(tag: "admin", buds: 14), carried: false)], "no create for a tag in use")
         XCTAssertEqual(TodoTagLine.lines(for: "r", in: counts, carried: []).count, 4, "r: deep-work, writing, errand, and a new r")
         XCTAssertEqual(TodoTagLine.lines(for: "two words", in: counts, carried: []), [], "not a tag")
+        XCTAssertNil(TodoTagLine.submitted("  ", in: counts), "Return with nothing typed takes nothing")
+        XCTAssertEqual(TodoTagLine.submitted("ad", in: counts), "ad", "the typed tag, not the first line")
+        XCTAssertEqual(TodoTagLine.submitted("#ADMIN", in: counts), "admin")
+        XCTAssertEqual(BudTags.removing(body: "Call the bank #admin today.\n#admin first\n#admin/later", tag: "Admin"), "Call the bank today.\nfirst\n#admin/later")
+        XCTAssertNil(BudTags.removing(body: "No tags.", tag: "admin"))
     }
 
     func testTheLinkIsTheBodysFirstAddress() {
@@ -152,12 +161,16 @@ final class TodoCardTests: XCTestCase {
         XCTAssertEqual(TodoLink.url(from: "http://example.org"), URL(string: "http://example.org"))
         XCTAssertNil(TodoLink.url(from: "not a link"))
         XCTAssertNil(TodoLink.url(from: ""))
+        XCTAssertNil(TodoLink.url(from: "ftp://example.org"))
+        XCTAssertEqual(TodoLink.url(from: "https://en.wikipedia.org/wiki/Mercury_(planet)."), URL(string: "https://en.wikipedia.org/wiki/Mercury_(planet)"))
+        XCTAssertEqual(TodoText.firstURL(in: "(see https://en.wikipedia.org/wiki/Mercury_(planet))"), URL(string: "https://en.wikipedia.org/wiki/Mercury_(planet)"))
+        XCTAssertEqual(TodoText.firstURL(in: "(see https://example.org/plan)"), URL(string: "https://example.org/plan"))
         let url = URL(string: "https://example.net/issue/7")!
         XCTAssertEqual(TodoLink.body("", setting: url), "https://example.net/issue/7")
         XCTAssertEqual(TodoLink.body("Check the drafts.", setting: url), "Check the drafts.\nhttps://example.net/issue/7")
         XCTAssertEqual(TodoLink.body("See https://example.org/plan, then write.", setting: url), "See https://example.net/issue/7, then write.")
-        XCTAssertEqual(TodoLink.body("See https://example.org/plan, then write.", setting: nil), "See , then write.")
-        XCTAssertEqual(TodoLink.body("Check the drafts.\nhttps://example.org/plan", setting: nil), "Check the drafts.")
+        XCTAssertEqual(TodoLink.body("See https://example.org/plan, then write.", setting: nil), "See then write.")
+        XCTAssertEqual(TodoLink.body("Check the drafts.\nhttps://example.org/plan.", setting: nil), "Check the drafts.", "no stray full stop")
         XCTAssertEqual(TodoLink.body("https://example.org/plan\nCheck the drafts.", setting: nil), "Check the drafts.")
         XCTAssertEqual(TodoLink.body("No link here.", setting: nil), "No link here.")
         var tree = tree()
@@ -209,6 +222,8 @@ final class TodoCardStoreTests: XCTestCase {
         XCTAssertEqual(TodoText.firstURL(in: record.body), URL(string: "https://example.org/names"))
         XCTAssertEqual(record.parent, roadmap.id.uuidString)
 
+        store.setWhen(todo.id, choosing: .time(at, minutes: 100_000))
+        XCTAssertEqual(store.tree.bud(todo.id)?.when, at, "a length out of range writes neither")
         store.setWhen(todo.id, choosing: .none)
         store.setLink(todo.id, nil)
         await store.settle()
@@ -216,6 +231,25 @@ final class TodoCardStoreTests: XCTestCase {
         XCTAssertNil(cleared.when)
         XCTAssertNil(cleared.length)
         XCTAssertNil(TodoText.firstURL(in: cleared.body))
+        store.toasts.undo()
+        try await Task.sleep(for: .milliseconds(100))
+        await store.settle()
+        let back = try XCTUnwrap(try await vault.snapshot().first { $0.path == todo.id.uuidString })
+        XCTAssertEqual(back.when, at, "one undo puts the time back")
+        XCTAssertEqual(back.length, 60, "and the length with it")
+    }
+
+    func testUntickingABodyTagTakesItOutOfTheText() async throws {
+        let vault = MemoryVault(tree: Tree.seed())
+        let store = BudStore(vault: vault)
+        await store.reload()
+        let todo = try XCTUnwrap(store.tree.walk(under: rootID).first { $0.text == "Pick a name" })
+        store.setBody(todo.id, "Ask the readers #poll first.")
+        store.toggleTag(todo.id, "poll")
+        await store.settle()
+        let record = try XCTUnwrap(try await vault.snapshot().first { $0.path == todo.id.uuidString })
+        XCTAssertEqual(record.body, "Ask the readers first.")
+        XCTAssertFalse(store.tree.bud(todo.id)!.carries("poll"))
     }
 }
 #endif
