@@ -64,6 +64,17 @@ public enum ListingNew: CaseIterable, Hashable, Sendable {
     }
 }
 
+/// What the vault read of one folder: its listing, and the modified date of each bud's file.
+public struct FolderContents: Hashable, Sendable {
+    public var listing: ListingRecord
+    public var modified: [UUID: Date]
+
+    public init(listing: ListingRecord = ListingRecord(), modified: [UUID: Date] = [:]) {
+        self.listing = listing
+        self.modified = modified
+    }
+}
+
 /// What an area or a folder shows: the to-dos that sit directly in it, then its listing. The
 /// buds come from the tree, the files and repositories from the folder on disk.
 public struct AreaListing: Hashable, Sendable {
@@ -72,15 +83,26 @@ public struct AreaListing: Hashable, Sendable {
     /// Folders, projects, documents, then repositories and files.
     public var rows: [ListingRow]
 
-    /// `path` is a bud's path in the vault; `onDisk` says whether the vault is a folder of files,
-    /// where a bud with no `.md` is a folder. `modified` reads a bud's file; nil falls back to
-    /// when it was made. `describe` names a file's kind from its extension, as the system does.
+    /// `isFolder` says which notes are folders. `modified` is a bud's file's date; nil falls
+    /// back to when it was made. `describe` names a file's kind from its extension, as the
+    /// system does.
     public init(
-        folder: UUID, tree: Tree, listing: ListingRecord, onDisk: Bool = false,
-        path: (UUID) -> String = { $0.uuidString }, modified: (UUID) -> Date? = { _ in nil },
-        describe: (String) -> String? = { _ in nil }
+        folder: UUID, tree: Tree, listing: ListingRecord, isFolder: (Bud) -> Bool = { $0.parent == rootID },
+        modified: (UUID) -> Date? = { _ in nil }, describe: (String) -> String? = { _ in nil }
     ) {
         let lookup = TodoLookup(tree)
+        // The buds under each one, built once, so counting a folder's to-dos walks only it.
+        let under = Dictionary(grouping: tree.buds, by: \.parent)
+        func openTodos(_ id: UUID) -> Int {
+            var count = 0, stack = [id], seen: Set<UUID> = [id]
+            while let next = stack.popLast() {
+                for bud in under[next] ?? [] where seen.insert(bud.id).inserted {
+                    if bud.state == .open { count += 1 }
+                    stack.append(bud.id)
+                }
+            }
+            return count
+        }
         var todos: [UUID] = [], folders: [ListingRow] = [], projects: [ListingRow] = [], documents: [ListingRow] = []
         for bud in tree.children(of: folder) where !bud.isDone {
             let date = modified(bud.id) ?? bud.created
@@ -94,8 +116,8 @@ public struct AreaListing: Hashable, Sendable {
                         target: .bud(bud.id), kind: .project, name: row.name, emoji: row.emoji, kindText: "Project",
                         count: "\(progress.done) of \(progress.total) done", modified: date))
                 }
-            } else if Self.isFolder(bud, in: tree, path: path(bud.id), onDisk: onDisk) {
-                let open = tree.walk(under: bud.id).filter { $0.state == .open }.count
+            } else if isFolder(bud) {
+                let open = openTodos(bud.id)
                 folders.append(ListingRow(
                     target: .bud(bud.id), kind: .folder, name: row.name, emoji: row.emoji, kindText: "Folder",
                     count: open == 0 ? nil : "\(open) \(open == 1 ? "to-do" : "to-dos")", modified: date))
@@ -120,13 +142,13 @@ public struct AreaListing: Hashable, Sendable {
         rows = folders + projects + documents + repositories + files
     }
 
-    /// Whether a note is a folder: no text of its own, and buds inside it or, on disk, no file
-    /// beside its folder. An area is always one.
-    public static func isFolder(_ bud: Bud, in tree: Tree, path: String, onDisk: Bool) -> Bool {
-        if bud.parent == rootID { return true }
-        guard !bud.isTodo, bud.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
-        if onDisk, !path.hasSuffix(".md") { return true }
-        return !tree.children(of: bud.id).isEmpty
+    /// Whether a bud is a folder: an area, one made as a folder, or, on disk, a note with no
+    /// text and no `.md` of its own. A note with a file is a document, whatever it holds, so
+    /// its text stays editable. `path` is nil while it is not known, or off disk.
+    public static func isFolder(_ bud: Bud, made: Bool, path: String?) -> Bool {
+        if bud.parent == rootID || made { return true }
+        guard !bud.isTodo, bud.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let path else { return false }
+        return !path.hasSuffix(".md")
     }
 
     /// What opening `row` does.
@@ -169,13 +191,14 @@ public struct AreaListing: Hashable, Sendable {
         return DayText.formatter(format: "d MMM", calendar: calendar).string(from: date)
     }
 
-    /// The folder as the header writes it under the name: "~/Bud/" and its path in the vault,
-    /// without the `.md`; for a vault with no folder, the names from the area down.
-    public static func shownPath(_ folder: UUID, in tree: Tree, diskPath: String?) -> String {
-        if let diskPath {
-            return "~/Bud/" + (diskPath.hasSuffix(".md") ? String(diskPath.dropLast(3)) : diskPath)
-        }
-        return "~/Bud/" + crumbs(folder, in: tree).compactMap { tree.bud($0)?.text }.joined(separator: "/")
+    /// The folder as the header writes it under the name: its folder on disk, with the home
+    /// folder as "~"; for a vault with no folder, the names from the area down.
+    public static func shownPath(_ folder: UUID, in tree: Tree, disk: URL?, home: String = NSHomeDirectory()) -> String {
+        guard let disk else { return crumbs(folder, in: tree).compactMap { tree.bud($0)?.text }.joined(separator: "/") }
+        let path = disk.standardizedFileURL.path
+        let home = URL(fileURLWithPath: home).standardizedFileURL.path
+        if path == home { return "~" }
+        return path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
     }
 
     /// The folders from the area down to `folder`, both included: the breadcrumb.
@@ -190,16 +213,23 @@ public struct AreaListing: Hashable, Sendable {
     }
 
     /// Where a file or folder dropped from outside lands in `folder`: under its own name, or
-    /// "Name 2.pdf" when the name is taken. Nil when it is already there, or is the folder or
-    /// one that holds it.
+    /// "Name 2.pdf" when the name is taken. A folder `X` beside `X.md`, or `X.md` beside a
+    /// folder `X`, would join a bud's children, so it counts as taken too. Nil when it is
+    /// already there, or is the folder or one that holds it.
     public static func destination(for source: URL, into folder: URL, exists: (URL) -> Bool) -> URL? {
         let from = source.standardizedFileURL.path, into = folder.standardizedFileURL.path
         if source.standardizedFileURL.deletingLastPathComponent().path == into { return nil }
         if into == from || into.hasPrefix(from + "/") { return nil }
         let ext = source.pathExtension, stem = source.deletingPathExtension().lastPathComponent
+        func taken(_ name: String) -> Bool {
+            let url = folder.appendingPathComponent(name), stem = (name as NSString).deletingPathExtension
+            if exists(url) { return true }
+            if (name as NSString).pathExtension.isEmpty { return exists(folder.appendingPathComponent(name + ".md")) }
+            return (name as NSString).pathExtension.lowercased() == "md" && exists(folder.appendingPathComponent(stem))
+        }
         var name = source.lastPathComponent
         var n = 1
-        while exists(folder.appendingPathComponent(name)) {
+        while taken(name) {
             n += 1
             name = ext.isEmpty ? "\(stem) \(n)" : "\(stem) \(n).\(ext)"
         }
