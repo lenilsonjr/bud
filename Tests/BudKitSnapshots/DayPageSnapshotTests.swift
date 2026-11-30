@@ -14,6 +14,9 @@ final class DayPageSnapshotTests: XCTestCase {
     func testRendersABlankMorningAndAPageInUse() throws {
         let folder = try pictureFolder()
         let store = stillStore()
+        // The store keeps the choice in the standard defaults: start closed, leave it closed.
+        store.pullFromShown = false
+        defer { store.pullFromShown = false }
         let calendar = store.calendar
         let today = store.today
         for bud in store.tree.buds where bud.when != nil { store.setWhen(bud.id, nil) }

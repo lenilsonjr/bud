@@ -29,24 +29,60 @@ public struct PullFrom {
     /// carries each `#tag` in it (or a tag nested under it), in reading order. An empty query
     /// finds nothing.
     public static func find(_ query: String, in tree: Tree) -> [Bud] {
-        let parts = query.split(whereSeparator: \.isWhitespace).map(String.init)
-        let tags = parts.filter { $0.hasPrefix("#") }.compactMap(BudTags.clean).map(BudTags.key)
-        let words = parts.filter { !$0.hasPrefix("#") }.map { $0.lowercased() }
-        guard !tags.isEmpty || !words.isEmpty else { return [] }
+        // A `#` alone is a tag still being typed and filters nothing yet.
+        let parts = query.split(whereSeparator: \.isWhitespace).map(String.init).filter { !$0.allSatisfy { $0 == "#" } }
+        let marked = parts.filter { $0.hasPrefix("#") }
+        let tags = marked.compactMap(BudTags.clean).map(BudTags.key)
+        let words = parts.filter { !$0.hasPrefix("#") }
+        // A `#` part that is not a tag, as `#1`, matches nothing.
+        guard tags.count == marked.count, !parts.isEmpty else { return [] }
         return (tree.walk(under: rootID) + tree.walk(under: inboxID)).filter { bud in
             guard bud.state == .open else { return false }
-            let title = bud.text.lowercased()
             let carried = bud.allTags.map(BudTags.key)
-            return words.allSatisfy(title.contains)
+            return words.allSatisfy(bud.text.localizedStandardContains)
                 && tags.allSatisfy { tag in carried.contains { $0 == tag || $0.hasPrefix(tag + "/") } }
         }
     }
 }
 
+/// Pull from as one tree on one day has it: the groups, the lookup its rows read, and Find's
+/// answers by query.
+final class PullFromCache {
+    let day: Date
+    let pull: PullFrom
+    let lookup: TodoLookup
+    var found: [String: [Bud]] = [:]
+
+    init(_ tree: Tree, now: Date, calendar: Calendar) {
+        day = calendar.startOfDay(for: now)
+        pull = PullFrom(tree, now: now, calendar: calendar)
+        lookup = TodoLookup(tree)
+    }
+}
+
 #if canImport(SwiftUI)
 extension BudStore {
-    /// Pull from as the tree has it now. Pulling a to-do is `planToday`: its `when` becomes
-    /// today and its file stays where it is.
-    public var pullFrom: PullFrom { PullFrom(tree, now: now, calendar: calendar) }
+    /// Pull from as the tree has it now, made again when the tree or the day changes. Pulling a
+    /// to-do is `planToday`: its `when` becomes today and its file stays where it is.
+    public var pullFrom: PullFrom { pullCached().pull }
+
+    /// The lookup Pull from's rows read, made with it.
+    var pullFromLookup: TodoLookup { pullCached().lookup }
+
+    /// Find over every open to-do, each query answered once per tree.
+    public func pullFromFind(_ query: String) -> [Bud] {
+        let cache = pullCached()
+        if let hit = cache.found[query] { return hit }
+        let found = PullFrom.find(query, in: tree)
+        cache.found[query] = found
+        return found
+    }
+
+    private func pullCached() -> PullFromCache {
+        if let cache = pullCache, cache.day == calendar.startOfDay(for: now) { return cache }
+        let made = PullFromCache(tree, now: now, calendar: calendar)
+        pullCache = made
+        return made
+    }
 }
 #endif

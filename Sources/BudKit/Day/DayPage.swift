@@ -10,6 +10,7 @@ struct DayPage: View {
     @State private var newTodo = ""
     @State private var newLine = ""
     @State private var filing: Bud?
+    @State private var width: CGFloat = .infinity
 
     var body: some View {
         let plan = store.todayPage
@@ -37,10 +38,20 @@ struct DayPage: View {
                     .frame(maxHeight: .infinity, alignment: .top)
                     .overlay(alignment: .leading) { Theme.line.frame(width: 1) }
             }
-            calendarColumn
-                .frame(width: Self.calendarWidth)
-                .frame(maxHeight: .infinity, alignment: .top)
-                .overlay(alignment: .leading) { Theme.line.frame(width: 1) }
+            // On a narrow page Pull from takes the calendar's place, so the list keeps its width.
+            if !store.pullFromShown || width >= Self.listMinWidth + PullFromColumn.width + Self.calendarWidth {
+                calendarColumn
+                    .frame(width: Self.calendarWidth)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .overlay(alignment: .leading) { Theme.line.frame(width: 1) }
+            }
+        }
+        .background {
+            GeometryReader { proxy in
+                Color.clear
+                    .onAppear { width = proxy.size.width }
+                    .onChange(of: proxy.size.width) { _, now in width = now }
+            }
         }
         // Read again on another day, and at midnight with the page open.
         .task(id: JournalLine.day(store.now)) { await store.reloadJournal() }
@@ -51,6 +62,7 @@ struct DayPage: View {
     }
 
     static let calendarWidth: CGFloat = 320
+    static let listMinWidth: CGFloat = 520
 
     /// The day's calendar: today's timed to-dos and events by the hour.
     private var calendarColumn: some View {

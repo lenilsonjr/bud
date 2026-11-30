@@ -34,6 +34,7 @@ public final class BudStore: ObservableObject {
             calendarState.keep(threads: Set(tree.children(of: rootID).map(\.id) + [inboxID]))
             regroup()
             dayCache = nil
+            pullCache = nil
         }
     }
     /// Which buds link to which, read again whenever the tree changes.
@@ -225,6 +226,8 @@ public final class BudStore: ObservableObject {
     private var journalEdits = 0
     /// Today's page and day column, kept until the tree, the events or the minute changes.
     var dayCache: (minute: Int, page: DayPlan, column: DayColumn)?
+    /// Pull from, its rows' lookup and Find's answers, kept until the tree or the day changes.
+    var pullCache: PullFromCache?
     /// Whether the day page shows Pull from beside its list. Kept on this device only.
     @Published public var pullFromShown = false {
         didSet { if pullFromShown != oldValue { defaults.set(pullFromShown, forKey: Self.pullFromShownKey) } }
