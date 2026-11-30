@@ -189,8 +189,11 @@ public actor MemoryVault: Vault {
         save()
     }
 
+    /// Refuses a length outside one minute to a week, as the vault on disk does.
     public func setLength(_ path: String, _ minutes: Int?) async throws {
-        tree.setLength(try known(path), minutes)
+        let id = try known(path)
+        if let minutes, !BudLength.isValid(minutes) { throw VaultError.refused("Not a length in minutes: \(minutes)") }
+        tree.setLength(id, minutes)
         save()
     }
 

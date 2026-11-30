@@ -39,6 +39,7 @@ pub use emoji::is_emoji;
 pub use frontmatter::{
     layout as frontmatter_layout, parse as parse_frontmatter, split as split_frontmatter,
     write as write_frontmatter, write_layout as write_frontmatter_layout, Layout, Properties,
+    MAX_LENGTH,
 };
 
 use rusqlite::{params, Connection, OptionalExtension, Row as SqlRow};
@@ -334,13 +335,17 @@ impl Vault {
     /// else in the file changes. The file is written to `<name>.md.tmp` beside it and renamed into
     /// place, and the index row follows. A bud that is only a folder gets `Name.md` beside the
     /// folder first, and its children now belong to that file.
-    /// An emoji that is not one emoji, or a length of zero, is refused and writes nothing.
+    /// An emoji that is not one emoji, or a length outside one minute to a week, is refused and
+    /// writes nothing.
     pub fn set_properties(&mut self, path: &str, props: &Properties) -> Result<()> {
         if let Some(emoji) = props.emoji.as_deref().filter(|e| !emoji::is_emoji(e)) {
             return Err(Error::Invalid(format!("not one emoji: {emoji}")));
         }
-        if props.length == Some(0) {
-            return Err(Error::Invalid("a length of no minutes".into()));
+        if let Some(n) = props
+            .length
+            .filter(|n| !(1..=frontmatter::MAX_LENGTH).contains(n))
+        {
+            return Err(Error::Invalid(format!("not a length in minutes: {n}")));
         }
         self.write_properties(path, props, None)
     }

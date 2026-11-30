@@ -155,6 +155,28 @@ fn a_property_set_on_one_replica_reaches_the_file_of_the_other() {
 }
 
 #[test]
+fn an_emoji_and_a_length_reach_the_other_replica_and_a_value_that_does_not_read_stays() {
+    let (mut a, mut b) = pair();
+    let path = "Launch the newsletter/Set up the sender.md";
+    a.vault.set_emoji(path, Some("🚀")).unwrap();
+    a.vault.set_length(path, Some(90)).unwrap();
+    a.rescan_and_sync();
+    send_doc(&a, &mut b, path);
+    let bud = b.vault.bud(path).unwrap().unwrap();
+    assert_eq!(bud.emoji.as_deref(), Some("🚀"));
+    assert_eq!(bud.length, Some(90));
+    assert_eq!(b.read(path), a.read(path));
+
+    let text = a.read(path);
+    a.write(path, &text.replacen("length: 90", "length: 2h", 1));
+    a.rescan_and_sync();
+    send_doc(&a, &mut b, path);
+    assert!(b.read(path).contains("length: 2h\n"));
+    assert_eq!(b.read(path), a.read(path));
+    assert_eq!(b.vault.bud(path).unwrap().unwrap().length, None);
+}
+
+#[test]
 fn a_rename_on_one_replica_and_an_edit_on_the_other_end_with_the_edit_under_the_new_name() {
     let (mut a, mut b) = pair();
     let old = "Gift ideas.md";

@@ -679,6 +679,19 @@ pub struct Vault {
     inner: Arc<Mutex<bud_core::Vault>>,
 }
 
+/// Whether a text is one emoji, as a bud's `emoji` must be: the core's rule, for the apps to
+/// check before they write.
+#[uniffi::export]
+pub fn is_one_emoji(text: String) -> bool {
+    bud_core::is_emoji(&text)
+}
+
+/// The longest `length` a bud takes, in minutes.
+#[uniffi::export]
+pub fn max_length_minutes() -> u32 {
+    bud_core::MAX_LENGTH
+}
+
 /// How long one session with a peer may take, in seconds, before it is given up.
 #[uniffi::export]
 pub fn session_timeout_seconds() -> u64 {
@@ -834,7 +847,8 @@ impl Vault {
         Ok(self.core().set_emoji(&path, emoji.as_deref())?)
     }
 
-    /// How long the bud takes, in minutes; none or zero clears it.
+    /// How long the bud takes, in minutes, up to [`max_length_minutes`]; none clears it. A
+    /// length outside that is refused.
     pub fn set_length(&self, path: String, minutes: Option<u32>) -> Result<()> {
         Ok(self.core().set_length(&path, minutes)?)
     }

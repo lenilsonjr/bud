@@ -242,9 +242,11 @@ public protocol Vault: Sendable {
     /// How a planted bud stands with its source; nil clears it.
     func setFromState(_ path: String, _ state: String?) async throws
     func setPinned(_ path: String, _ pinned: Bool) async throws
-    /// One emoji shown before the bud's name; nil clears it. A text that is not one emoji is refused.
+    /// One emoji shown before the bud's name; nil or an empty text clears it. A text that is not
+    /// one emoji (`BudEmoji.isOne`) is refused and the old one kept.
     func setEmoji(_ path: String, _ emoji: String?) async throws
-    /// How long the bud takes, in minutes; nil or zero clears it.
+    /// How long the bud takes, in minutes; nil clears it. A length `BudLength.isValid` refuses is
+    /// refused and the old one kept.
     func setLength(_ path: String, _ minutes: Int?) async throws
     /// Returns the new path.
     func rename(_ path: String, to title: String) async throws -> String

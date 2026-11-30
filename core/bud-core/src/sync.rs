@@ -163,9 +163,44 @@ fn props_of(map: &LoroMap) -> Properties {
         source: get("source"),
         from: get("from"),
         from_state: get("from-state"),
-        emoji: get("emoji"),
-        length: get("length").and_then(|n| n.parse().ok()),
+        emoji: get("emoji").filter(|e| crate::emoji::is_emoji(e)),
+        length: get("length").and_then(|n| frontmatter::length(&n)),
     }
+}
+
+/// The properties and the unknown keys a document holds, as a file writes them. `emoji` and
+/// `length` count as properties only with a value they read; a replica made before they were
+/// properties keeps them among the unknown keys, and they move over here so a file writes each
+/// once, whichever replica wrote the document. A value that does not read stays an unknown key
+/// and comes back as written.
+fn read_doc(doc: &LoroDoc) -> (Properties, frontmatter::Layout) {
+    let map = doc.get_map("props");
+    let mut props = props_of(&map);
+    let mut layout = layout_of(doc);
+    for key in ["emoji", "length"] {
+        let held = if key == "emoji" {
+            props.emoji.is_some()
+        } else {
+            props.length.is_some()
+        };
+        if held {
+            layout.extras.retain(|(k, _)| k != key);
+            continue;
+        }
+        if let Some(i) = layout.extras.iter().position(|(k, _)| k == key) {
+            if frontmatter::is_known(key, &layout.extras[i].1) {
+                let read = frontmatter::parse(&layout.extras.remove(i).1);
+                props.emoji = props.emoji.or(read.emoji);
+                props.length = props.length.or(read.length);
+            }
+        } else if let Some(raw) = text_of(map.get(key)) {
+            layout.extras.push((
+                key.to_string(),
+                format!("{key}: {}\n", frontmatter::scalar(&raw)),
+            ));
+        }
+    }
+    (props, layout)
 }
 
 fn set_props(map: &LoroMap, props: &Properties) -> Result<()> {
@@ -1069,13 +1104,12 @@ impl Vault {
         // The document first, so a failed write leaves it with what it was given.
         self.store(path, &id, &doc, None)?;
 
-        let props = props_of(&doc.get_map("props"));
+        let (props, layout) = read_doc(&doc);
         let body = doc.get_text("body").to_string();
         let (yaml, file_body) = frontmatter::split(&file);
         let file_props = yaml.map(frontmatter::parse).unwrap_or_default();
         let mut path = path.to_string();
         let mut wrote = false;
-        let layout = layout_of(&doc);
         if props != file_props || frontmatter::write_layout(&file, &layout) != file {
             // A folder's write gives it its file, and the document moves there with it.
             self.write_properties(&path, &props, Some(&layout))?;
@@ -1326,5 +1360,68 @@ impl Vault {
             })
             .optional()?
             .ok_or_else(|| Error::NoSuchBud(id.to_string()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pretty_assertions::assert_eq;
+
+    /// The file a replica writes from a document, over the text it had.
+    fn written(doc: &LoroDoc, over: &str) -> String {
+        let (props, layout) = read_doc(doc);
+        frontmatter::write_layout(&frontmatter::write(over, &props), &layout)
+    }
+
+    #[test]
+    fn an_emoji_an_older_replica_kept_as_an_unknown_key_is_written_once_and_stays() {
+        let doc = LoroDoc::new();
+        absorb(&doc, "---\nstate: open\n---\nBody\n").unwrap();
+        // An older replica held `emoji` among the unknown keys.
+        doc.get_map("extra").insert("emoji", "emoji: 🚀\n").unwrap();
+        doc.get_map("layout")
+            .insert("order", "state\nemoji")
+            .unwrap();
+        doc.commit();
+
+        let (props, layout) = read_doc(&doc);
+        assert_eq!(props.emoji.as_deref(), Some("🚀"));
+        assert!(layout.extras.is_empty());
+        let file = written(&doc, "---\nstate: open\n---\nBody\n");
+        assert_eq!(file, "---\nstate: open\nemoji: 🚀\n---\nBody\n");
+        assert_eq!(written(&doc, &file), file, "no second write");
+
+        // The file absorbed back moves the key over, and writes the same file again.
+        absorb(&doc, &file).unwrap();
+        assert_eq!(text_of(doc.get_map("extra").get("emoji")), None);
+        assert_eq!(read_doc(&doc).0, props);
+        assert_eq!(written(&doc, &file), file);
+    }
+
+    #[test]
+    fn a_value_that_does_not_read_travels_as_written() {
+        let from = "---\nlength: 2h\nemoji: rocket\n---\nB\n";
+        let doc = LoroDoc::new();
+        absorb(&doc, from).unwrap();
+        let (props, _) = read_doc(&doc);
+        assert_eq!((props.emoji, props.length), (None, None));
+        let file = written(&doc, "B\n");
+        assert_eq!(file, from);
+        assert_eq!(written(&doc, &file), file);
+    }
+
+    #[test]
+    fn a_property_value_from_a_peer_that_does_not_read_is_kept_as_an_unknown_key() {
+        let doc = LoroDoc::new();
+        absorb(&doc, "B\n").unwrap();
+        doc.get_map("props").insert("length", "0").unwrap();
+        doc.commit();
+        let (props, layout) = read_doc(&doc);
+        assert_eq!(props.length, None);
+        let file = written(&doc, "B\n");
+        assert_eq!(file, "---\nlength: \"0\"\n---\nB\n");
+        assert_eq!(written(&doc, &file), file);
+        assert_eq!(layout.extras.len(), 1);
     }
 }

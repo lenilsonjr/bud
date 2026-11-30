@@ -28,7 +28,21 @@ public enum DayText {
         if text.count == 10, parts.count == 3 {
             return calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
         }
-        return ISO8601DateFormatter().date(from: text)
+        return moments.date(from: text)
+    }
+
+    private static let moments = MomentReader()
+
+    /// One ISO 8601 reader, kept and used under a lock like the formatters below.
+    private final class MomentReader: @unchecked Sendable {
+        private let formatter = ISO8601DateFormatter()
+        private let lock = NSLock()
+
+        func date(from text: String) -> Date? {
+            lock.lock()
+            defer { lock.unlock() }
+            return formatter.date(from: text)
+        }
     }
 
     /// One formatter per template, calendar, time zone and locale, kept: a board of cards asks

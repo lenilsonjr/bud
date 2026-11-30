@@ -468,16 +468,19 @@ public struct Tree: Codable, Equatable, Sendable {
         buds[i].due = due
     }
 
-    /// One emoji before the bud's name; nil, or a text that is not one emoji, clears it.
+    /// One emoji before the bud's name; nil or an empty text clears it. A text that is not one
+    /// emoji changes nothing, as every vault refuses it.
     public mutating func setEmoji(_ id: UUID, _ emoji: String?) {
-        guard let i = buds.firstIndex(where: { $0.id == id }) else { return }
-        buds[i].emoji = emoji.flatMap { BudEmoji.isOne($0) ? $0 : nil }
+        let emoji = emoji.flatMap { $0.isEmpty ? nil : $0 }
+        guard emoji.map(BudEmoji.isOne) ?? true, let i = buds.firstIndex(where: { $0.id == id }) else { return }
+        buds[i].emoji = emoji
     }
 
-    /// How long the bud takes, in minutes; nil or no minutes clears it.
+    /// How long the bud takes, in minutes; nil clears it. A length outside one minute to a week
+    /// changes nothing, as every vault refuses it.
     public mutating func setLength(_ id: UUID, _ minutes: Int?) {
-        guard let i = buds.firstIndex(where: { $0.id == id }) else { return }
-        buds[i].length = minutes.flatMap { $0 > 0 ? $0 : nil }
+        guard minutes.map(BudLength.isValid) ?? true, let i = buds.firstIndex(where: { $0.id == id }) else { return }
+        buds[i].length = minutes
     }
 
     public mutating func setPinned(_ id: UUID, _ pinned: Bool) {

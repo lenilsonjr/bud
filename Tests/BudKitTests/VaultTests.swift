@@ -375,8 +375,8 @@ final class VaultTests: XCTestCase {
         XCTAssertEqual(decoded.bud(bud.id)?.emoji, "👩‍💻")
         XCTAssertEqual(decoded.bud(bud.id)?.length, 90)
 
-        try await vault.setEmoji(area, nil)
-        try await vault.setLength(todo, 0)
+        try await vault.setEmoji(area, "")
+        try await vault.setLength(todo, nil)
         let cleared = try await vault.snapshot()
         XCTAssertNil(cleared.first { $0.path == area }?.emoji)
         XCTAssertNil(cleared.first { $0.path == todo }?.length)
@@ -394,17 +394,46 @@ final class VaultTests: XCTestCase {
                 XCTAssertEqual(error, .refused("Not one emoji: \(bad)"))
             }
         }
+        try await vault.setEmoji(area, "🚀")
+        for bad in [0, -5, BudLength.max + 1] {
+            do {
+                try await vault.setLength(area, bad)
+                XCTFail("\(bad) was taken")
+            } catch let error as VaultError {
+                XCTAssertEqual(error, .refused("Not a length in minutes: \(bad)"))
+            }
+        }
+        do {
+            try await vault.setEmoji(area, "©")
+            XCTFail("a text symbol was taken")
+        } catch is VaultError {}
         let after = try await vault.snapshot()
-        XCTAssertNil(after.first { $0.path == area }?.emoji)
+        XCTAssertEqual(after.first { $0.path == area }?.emoji, "🚀", "the old one is kept")
+        XCTAssertNil(after.first { $0.path == area }?.length)
     }
 
-    func testBudEmojiTakesOneEmojiOfEveryShape() {
-        for text in ["🚀", "☀️", "✅", "👍🏽", "👩‍💻", "👨‍👩‍👧‍👦", "🏳️‍🌈", "🇧🇷", "#️⃣", "🏴\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}"] {
-            XCTAssertTrue(BudEmoji.isOne(text), text)
-        }
-        for text in ["", "a", "1", "#", "🚀🚀", "🚀 ", "🇧", "👩‍", "🏽"] {
-            XCTAssertFalse(BudEmoji.isOne(text), text)
-        }
+    func testTheTreeAndTheStoreKeepTheOldValueForWhatAVaultRefuses() throws {
+        var tree = Tree.seed()
+        let id = try XCTUnwrap(tree.children(of: rootID).first).id
+        tree.setEmoji(id, "🚀")
+        tree.setLength(id, 30)
+        tree.setEmoji(id, "🚀🚀")
+        tree.setLength(id, 0)
+        tree.setLength(id, BudLength.max + 1)
+        XCTAssertEqual(tree.bud(id)?.emoji, "🚀")
+        XCTAssertEqual(tree.bud(id)?.length, 30)
+        XCTAssertEqual(BudLength.max, 10_080, "a week, as the core keeps it")
+    }
+
+    /// The cases the core's rule runs too, so the two copies cannot drift.
+    func testBudEmojiAgreesWithTheCoreOnTheSharedCases() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let data = try Data(contentsOf: root.appendingPathComponent("core/bud-core/tests/emoji-cases.json"))
+        let cases = try JSONDecoder().decode([String: [String]].self, from: data)
+        let one = try XCTUnwrap(cases["one"]), not = try XCTUnwrap(cases["not"])
+        XCTAssertFalse(one.isEmpty)
+        for text in one { XCTAssertTrue(BudEmoji.isOne(text), text.unicodeScalars.map { String($0.value, radix: 16) }.joined(separator: " ")) }
+        for text in not { XCTAssertFalse(BudEmoji.isOne(text), text.unicodeScalars.map { String($0.value, radix: 16) }.joined(separator: " ")) }
     }
 
     func testATimedWhenIsTheSameInstantOnEveryDevice() throws {
