@@ -2,6 +2,9 @@
 import SwiftUI
 import QuickLook
 import UniformTypeIdentifiers
+#if canImport(QuickLookThumbnailing)
+import QuickLookThumbnailing
+#endif
 #if os(macOS)
 import AppKit
 #endif
@@ -9,12 +12,19 @@ import AppKit
 /// An area or a folder open: its emoji and name with its path under them, the to-dos that sit
 /// directly in it, then what it holds. Opening a folder goes inside it, a document or a project
 /// opens its page, a file goes to the system's default app; Space previews a file. Files and
-/// folders dropped from outside are moved into the folder on disk.
+/// folders dropped from outside are moved into the folder on disk. Each folder shows as a list
+/// or a gallery, as it was shown last.
 struct AreaPage: View {
     let id: UUID
     @ObservedObject var store: BudStore
     /// What the vault read of the folder: its files and repositories, and its buds' dates.
     @State var contents = FolderContents()
+    /// Where each folder's view is remembered.
+    var views = ListingViews()
+
+    @ObservedObject private var thumbnails = Thumbnails.shared
+    /// The views chosen while the page is up, so a choice shows before the defaults are read again.
+    @State private var picked: [UUID: AreaView] = [:]
 
     @StateObject private var focus = TodoFocus()
     @State private var selected: String?
@@ -33,7 +43,11 @@ struct AreaPage: View {
                         TodoList(store: store, focus: focus, ids: model.todos)
                     }
                 }
-                table(model.rows)
+                if shown == .gallery {
+                    gallery(model.cards(tree: store.tree, now: store.now))
+                } else {
+                    table(model.rows)
+                }
                 #if os(macOS)
                 Text("Drop files or folders here. They are moved into \(shownPath).")
                     .textRole(.caption)
@@ -61,6 +75,9 @@ struct AreaPage: View {
         #endif
         .task(id: store.tree) { contents = await store.contents(of: id) }
     }
+
+    /// The view the open folder shows in.
+    private var shown: AreaView { picked[id] ?? views.view(at: store.listingPath(id)) }
 
     private var shownPath: String { AreaListing.shownPath(id, in: store.tree, disk: store.folderURL(of: id)) }
 
@@ -97,9 +114,8 @@ struct AreaPage: View {
                 }
                 Spacer(minLength: 16)
                 Segmented(
-                    selection: Binding(get: { AreaView.list }, set: { _ in }), options: AreaView.allCases,
+                    selection: Binding(get: { shown }, set: { choose($0) }), options: AreaView.allCases,
                     label: \.label, icon: { $0.icon })
-                    .accessibilityHint("Gallery comes later")
                 newMenu
             }
         }
@@ -156,13 +172,27 @@ struct AreaPage: View {
         .padding(.vertical, 10)
         .background(selected == row.id ? Theme.leafSoft : Color.clear)
         .contentShape(Rectangle())
-        .onTapGesture(count: 2) { open(row) }
-        .onTapGesture {
-            selected = row.id
-            focused = true
+        .modifier(Opens(row: row, select: { select(row) }, open: { open(row) }))
+    }
+
+    /// Selecting a row or a card on a tap, opening it on a double tap, as List and Gallery share.
+    private struct Opens: ViewModifier {
+        let row: ListingRow
+        let select: () -> Void
+        let open: () -> Void
+
+        func body(content: Content) -> some View {
+            content
+                .onTapGesture(count: 2, perform: open)
+                .onTapGesture(perform: select)
+                .accessibilityElement(children: .combine)
+                .accessibilityAction(open)
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityAction { open(row) }
+    }
+
+    private func select(_ row: ListingRow) {
+        selected = row.id
+        focused = true
     }
 
     private func line(name: some View, kind: some View, count: some View, modified: some View) -> some View {
@@ -173,6 +203,109 @@ struct AreaPage: View {
             modified.frame(width: 90, alignment: .leading)
         }
         .padding(.horizontal, 8)
+    }
+
+    // MARK: gallery
+
+    private func gallery(_ cards: [GalleryCard]) -> some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 200, maximum: 320), spacing: 24, alignment: .top)], spacing: 28) {
+            ForEach(cards) { card in
+                cardView(card)
+            }
+        }
+    }
+
+    private func cardView(_ card: GalleryCard) -> some View {
+        let row = card.row
+        return VStack(alignment: .leading, spacing: 8) {
+            preview(card)
+                .frame(maxWidth: .infinity)
+                .frame(height: 150)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            HStack(spacing: 8) {
+                Group {
+                    if let emoji = row.emoji { Text(emoji) } else { Image(systemName: Self.icon(row.kind)) }
+                }
+                .foregroundStyle(Theme.text2)
+                Text(row.name).textRole(.body).foregroundStyle(Theme.text).lineLimit(1)
+            }
+            Text(card.caption).textRole(.mono).foregroundStyle(Theme.text3).lineLimit(1)
+        }
+        .padding(8)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous).fill(selected == row.id ? Theme.leafSoft : Color.clear))
+        .contentShape(Rectangle())
+        .modifier(Opens(row: row, select: { select(row) }, open: { open(row) }))
+    }
+
+    @ViewBuilder
+    private func preview(_ card: GalleryCard) -> some View {
+        switch card.preview {
+        case .folder(let items):
+            VStack(spacing: 10) {
+                Image(systemName: "folder").font(Theme.font(TextStyle(typeface: .text, size: 36, weight: 300)))
+                    .foregroundStyle(Theme.text2)
+                Text(GalleryCard.items(items)).textRole(.mono).foregroundStyle(Theme.text3)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Theme.surface)
+        case .todos(let todos):
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(Array(todos.enumerated()), id: \.offset) { _, todo in
+                    HStack(spacing: 8) {
+                        TodoCheckbox(done: todo.done) {}
+                            .allowsHitTesting(false)
+                        Text(todo.text).textRole(.caption).foregroundStyle(todo.done ? Theme.text3 : Theme.text).lineLimit(1)
+                    }
+                }
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(framed)
+        case .lines(let lines):
+            Text(lines.joined(separator: "\n"))
+                .textRole(.caption)
+                .foregroundStyle(Theme.text2)
+                .lineLimit(GalleryCard.lines)
+                .padding(14)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .background(framed)
+        case .thumbnail(let path):
+            let key = Thumbnails.key(path, card.row.modified)
+            if let image = thumbnails.images[key] {
+                Image(decorative: image, scale: 1)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Theme.surface)
+            } else {
+                iconPreview(card.row)
+                    .task(id: key) {
+                        guard let url = fileURL(path) else { return }
+                        await thumbnails.load(url, key: key)
+                    }
+            }
+        case .icon:
+            iconPreview(card.row)
+        }
+    }
+
+    /// What a card with no preview shows: its icon and its kind.
+    private func iconPreview(_ row: ListingRow) -> some View {
+        VStack(spacing: 10) {
+            Image(systemName: Self.icon(row.kind)).font(Theme.font(TextStyle(typeface: .text, size: 32, weight: 300)))
+                .foregroundStyle(Theme.text2)
+            Text(row.kindText).textRole(.mono).foregroundStyle(Theme.text3).lineLimit(1)
+        }
+        .padding(.horizontal, 12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.surface)
+    }
+
+    private var framed: some View {
+        RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .fill(Theme.card)
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.line, lineWidth: 1))
     }
 
     static func icon(_ kind: ListingRow.Kind) -> String {
@@ -218,6 +351,11 @@ struct AreaPage: View {
         }
     }
 
+    private func choose(_ view: AreaView) {
+        picked[id] = view
+        views.set(view, at: store.listingPath(id))
+    }
+
     private func make(_ kind: ListingNew) {
         let taken = store.tree.children(of: id).map(\.text) + contents.listing.folders.map { ($0 as NSString).lastPathComponent }
         let name = AreaListing.freeName(kind.name, taken: taken)
@@ -256,11 +394,35 @@ struct AreaPage: View {
     #endif
 }
 
-/// The listing's two views; Gallery comes in its own change.
-enum AreaView: CaseIterable, Hashable {
-    case list, gallery
+/// The system's thumbnails of files, kept by path and modified date, so a file changed on disk
+/// is drawn again and an unchanged one is not.
+@MainActor
+final class Thumbnails: ObservableObject {
+    static let shared = Thumbnails()
+    /// How many are kept before the oldest go.
+    private static let limit = 300
 
-    var label: String { self == .list ? "List" : "Gallery" }
-    var icon: String { self == .list ? "list.bullet" : "square.grid.2x2" }
+    @Published private(set) var images: [String: CGImage] = [:]
+    private var asked: [String] = []
+
+    static func key(_ path: String, _ modified: Date?) -> String {
+        "\(path)|\(modified?.timeIntervalSinceReferenceDate ?? 0)"
+    }
+
+    /// Asks the system for `url`'s thumbnail once per key; a file it has none for keeps its icon.
+    func load(_ url: URL, key: String) async {
+        guard !asked.contains(key) else { return }
+        asked.append(key)
+        if asked.count > Self.limit {
+            let gone = asked.removeFirst()
+            images[gone] = nil
+        }
+        #if canImport(QuickLookThumbnailing)
+        let request = QLThumbnailGenerator.Request(
+            fileAt: url, size: CGSize(width: 320, height: 150), scale: 2, representationTypes: .thumbnail)
+        guard let thumbnail = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request) else { return }
+        images[key] = thumbnail.cgImage
+        #endif
+    }
 }
 #endif
