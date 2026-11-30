@@ -11,7 +11,7 @@ struct PullFromColumn: View {
     static let width: CGFloat = 300
 
     var body: some View {
-        let lookup = TodoLookup(store.tree)
+        let lookup = store.pullFromLookup
         VStack(alignment: .leading, spacing: 12) {
             Text("Pull from")
                 .textRole(.cardTitle)
@@ -30,7 +30,7 @@ struct PullFromColumn: View {
                             }
                         }
                     } else {
-                        let found = PullFrom.find(query, in: store.tree)
+                        let found = store.pullFromFind(query)
                         if found.isEmpty {
                             Text("No open to-dos match")
                                 .textRole(.body)
@@ -73,7 +73,7 @@ struct PullFromColumn: View {
                 Spacer(minLength: 8)
                 if let link {
                     Link(destination: link) {
-                        Label(link.host ?? link.absoluteString, systemImage: "arrow.up.right.square")
+                        Label(TodoText.host(link) ?? link.absoluteString, systemImage: "arrow.up.right.square")
                             .textRole(.label)
                             .foregroundStyle(Theme.leaf)
                             .lineLimit(1)
@@ -92,7 +92,9 @@ struct PullFromColumn: View {
                 HStack(spacing: 8) {
                     TodoRow(
                         parts: TodoRowParts(bud, in: lookup, mixesAreas: mixesAreas, now: store.now, calendar: store.calendar),
-                        onCheck: { store.toggle(bud.id) }
+                        onCheck: { store.toggle(bud.id) },
+                        onOpen: { store.go(to: bud.id, inFiles: false) },
+                        onCount: { store.go(to: bud.id, inFiles: false) }
                     )
                     Button("Today") { store.planToday(bud.id) }
                         .buttonStyle(.plain)

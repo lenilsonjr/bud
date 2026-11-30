@@ -81,6 +81,9 @@ final class PullFromTests: XCTestCase {
         XCTAssertEqual(PullFrom.find("call #print", in: tree).map(\.id), [inbox.id])
         XCTAssertEqual(PullFrom.find("reprint printer", in: tree).map(\.id), [])
         XCTAssertEqual(PullFrom.find("  ", in: tree).map(\.id), [])
+        XCTAssertEqual(PullFrom.find("call #", in: tree).map(\.id), [inbox.id], "a lone # filters nothing yet")
+        XCTAssertEqual(PullFrom.find("#", in: tree).map(\.id), [])
+        XCTAssertEqual(PullFrom.find("flyers #1", in: tree).map(\.id), [], "a # part that is not a tag matches nothing")
     }
 }
 
@@ -106,6 +109,16 @@ final class PullFromStoreTests: XCTestCase {
         XCTAssertEqual(after.when, store.today)
         XCTAssertEqual(after.path, before?.path)
         XCTAssertEqual(after.parent, before?.parent)
+    }
+
+    func testPullFromAndFindAreMadeAgainWhenTheTreeChanges() async throws {
+        let tree = Tree.seed(now: Tree.stillNow)
+        let store = BudStore(vault: MemoryVault(tree: tree), tree: tree, defaults: try freshDefaults())
+        XCTAssertEqual(store.pullFromFind("masthead"), [])
+        let bud = try XCTUnwrap(store.add("Pick the masthead font", todo: true, under: inboxID))
+        XCTAssertEqual(store.pullFromFind("masthead").map(\.id), [bud.id])
+        store.setDue(bud.id, store.today)
+        XCTAssertTrue(store.pullFrom.dueSoon.contains { $0.id == bud.id })
     }
 
     func testPullFromCanBeHiddenAndTheChoiceIsKept() throws {

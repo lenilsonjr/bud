@@ -202,15 +202,5 @@ final class DayPageStoreVaultTests: XCTestCase {
         let lines = [JournalLine(time: "09:10", text: "Slept well."), JournalLine(time: "09:10", text: "Slept well.")]
         XCTAssertEqual(Set(DayPage.keyed(lines).map(\.key)).count, 2)
     }
-
-    func testPullFromIsRemembered() async throws {
-        let defaults = try freshDefaults()
-        let tree = Tree.seed()
-        let store = BudStore(vault: MemoryVault(tree: tree), tree: tree, defaults: defaults)
-        XCTAssertFalse(store.pullFromShown)
-        store.pullFromShown = true
-        let again = BudStore(vault: MemoryVault(tree: tree), tree: tree, defaults: defaults)
-        XCTAssertTrue(again.pullFromShown)
-    }
 }
 #endif
