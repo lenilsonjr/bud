@@ -1,23 +1,145 @@
 #if canImport(SwiftUI) && !os(tvOS)
 import SwiftUI
 
-/// Today: the day's page. For now its date and name only; the list, the journal and the day's
-/// calendar come in their own change.
+/// Today: the date and the weekday, Left from when anything is, the to-dos whose `when` is
+/// today with a line to add one, the journal below, and the day's calendar on the right.
 struct DayPage: View {
     @ObservedObject var store: BudStore
+    @StateObject private var focus = TodoFocus()
+    @State private var newTodo = ""
+    @State private var newLine = ""
+    @State private var filing: Bud?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(store.now, format: .dateTime.day().month(.wide).year())
-                .textRole(.eyebrow)
-                .foregroundStyle(Theme.text3)
-            Text(store.now, format: .dateTime.weekday(.wide))
-                .textRole(.title)
-                .foregroundStyle(Theme.text)
+        let plan = store.todayPage
+        HStack(spacing: 0) {
+            MaybeScroll {
+                VStack(alignment: .leading, spacing: 0) {
+                    header(plan)
+                    if !plan.leftFrom.isEmpty {
+                        leftFrom(plan).padding(.bottom, 20)
+                    }
+                    TodoList(store: store, focus: focus, ids: plan.list.map(\.id), mixesAreas: true)
+                    addRow
+                    Theme.line.frame(height: 1).padding(.vertical, 24)
+                    journal
+                }
+                .padding(.horizontal, 48)
+                .padding(.top, 40)
+                .padding(.bottom, 48)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            DayPageCalendar(store: store)
+                .frame(width: DayPageCalendar.width)
+                .frame(maxHeight: .infinity)
+                .overlay(alignment: .leading) { Theme.line.frame(width: 1) }
         }
-        .padding(.horizontal, 48)
-        .padding(.top, 40)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .task { await store.reloadJournal() }
+        .sheet(item: $filing) { bud in MoveToPicker(store: store, filing: bud) }
+    }
+
+    /// The date in small capitals, the weekday large, and Pull from on the right.
+    private func header(_ plan: DayPlan) -> some View {
+        HStack(alignment: .bottom) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(plan.dateLine)
+                    .textRole(.eyebrow)
+                    .foregroundStyle(Theme.text3)
+                Text(plan.weekday)
+                    .textRole(.display)
+                    .foregroundStyle(Theme.text)
+            }
+            Spacer(minLength: 16)
+            Button { store.pullFromShown.toggle() } label: {
+                Label("Pull from", systemImage: "sidebar.right")
+            }
+            .buttonStyle(.budSecondary)
+            .accessibilityAddTraits(store.pullFromShown ? .isSelected : [])
+        }
+        .padding(.bottom, 28)
+    }
+
+    /// Every open to-do left on an earlier day, each with Today, File and Drop.
+    private func leftFrom(_ plan: DayPlan) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(plan.leftFromTitle)
+                .textRole(.cardTitle)
+                .foregroundStyle(Theme.text2)
+            ForEach(plan.leftFrom) { bud in
+                HStack(spacing: 16) {
+                    Text(bud.text)
+                        .textRole(.body)
+                        .foregroundStyle(Theme.text)
+                        .lineLimit(1)
+                    Spacer(minLength: 12)
+                    leftFromAction("Today", ink: Theme.leaf) { store.planToday(bud.id) }
+                    leftFromAction("File", ink: Theme.text3) { filing = bud }
+                    leftFromAction("Drop", ink: Theme.text3) { store.trash(bud.id) }
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+    }
+
+    private func leftFromAction(_ title: String, ink: Color, action: @escaping () -> Void) -> some View {
+        Button(title, action: action)
+            .buttonStyle(.plain)
+            .textRole(.label)
+            .foregroundStyle(ink)
+    }
+
+    /// The last line of the list: a to-do typed here lands in the Inbox with `when` today.
+    private var addRow: some View {
+        HStack(spacing: 10) {
+            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                .strokeBorder(Theme.lineStrong, lineWidth: 1.5)
+                .frame(width: 18, height: 18)
+            TextField("Add a to-do", text: $newTodo)
+                .textFieldStyle(.plain)
+                .textRole(.body)
+                .foregroundStyle(Theme.text)
+                .onSubmit {
+                    store.addToday(newTodo)
+                    newTodo = ""
+                }
+        }
+        .padding(.vertical, 6)
+    }
+
+    /// The journal: each line with its time, then a line to write the next one at the time it is.
+    private var journal: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Journal")
+                .textRole(.cardTitle)
+                .foregroundStyle(Theme.text2)
+            ForEach(Array(store.journal.enumerated()), id: \.offset) { _, line in
+                HStack(alignment: .firstTextBaseline, spacing: 14) {
+                    Text(line.time).textRole(.mono).foregroundStyle(Theme.text3)
+                    Text(line.text).textRole(.body).foregroundStyle(Theme.text)
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+                .contextMenu {
+                    Button("Make a to-do") { store.makeTodo(from: line) }
+                }
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 14) {
+                Text(JournalLine.time(store.now, in: store.calendar.timeZone))
+                    .textRole(.mono)
+                    .foregroundStyle(Theme.leaf)
+                TextField("Write a line", text: $newLine)
+                    .textFieldStyle(.plain)
+                    .textRole(.body)
+                    .foregroundStyle(Theme.text)
+                    .onSubmit {
+                        store.addJournalLine(newLine)
+                        newLine = ""
+                    }
+            }
+        }
     }
 }
 #endif

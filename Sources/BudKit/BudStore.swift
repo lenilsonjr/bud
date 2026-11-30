@@ -195,6 +195,12 @@ public final class BudStore: ObservableObject {
         didSet { UserDefaults.standard.set(soilFolded, forKey: Self.soilFoldedKey) }
     }
     static let soilFoldedKey = "soilFolded"
+    /// Today's journal, earliest first, as the vault last gave it.
+    @Published public internal(set) var journal: [JournalLine] = []
+    /// Whether the day page shows Pull from beside its list. Kept on this device only.
+    @Published public var pullFromShown = false {
+        didSet { if pullFromShown != oldValue { defaults.set(pullFromShown, forKey: Self.pullFromShownKey) } }
+    }
     /// The calendar the days are counted in, beside `now` on the device store: the system's, or
     /// the one a picture fixes.
     public var calendar: Calendar { devices.calendar }
@@ -357,6 +363,7 @@ public final class BudStore: ObservableObject {
         self.defaults = defaults
         self.agentApps = agentApps
         self.agentChoice = AgentChoice.read(from: defaults, in: agentApps)
+        self.pullFromShown = defaults.bool(forKey: Self.pullFromShownKey)
         let tree = Self.normalized(tree)
         self.tree = tree
         self.links = LinkGraph(tree)
@@ -455,7 +462,7 @@ public final class BudStore: ObservableObject {
     /// Runs a write to a map beside the buds after the writes before it. The tree is not
     /// touched, so nothing reloads; `failed` runs in the queue, when the vault refuses it, so
     /// what it queues lands before `settle` returns.
-    private func writeBeside(_ operation: @escaping @MainActor (Vault) async throws -> Void, failed: @escaping @MainActor () -> Void) {
+    func writeBeside(_ operation: @escaping @MainActor (Vault) async throws -> Void, failed: @escaping @MainActor () -> Void) {
         let previous = pending
         pending = Task { @MainActor [self] in
             await previous?.value
@@ -706,13 +713,20 @@ public final class BudStore: ObservableObject {
         return captured
     }
 
-    /// A line from the ⌥Space panel: captured with its device word, the app it came from in the
-    /// body, made a to-do when asked.
+    /// A line from the ⌥Space panel, onto today's page: a to-do when asked or typed as one,
+    /// captured with its device word, the app it came from in the body, and `when` today; any
+    /// other line a journal line.
     @discardableResult
     public func capture(_ line: CaptureRelay.Line) -> Bud? {
-        guard let bud = capture(line.text, source: line.source) else { return nil }
+        let today = line.today
+        guard today.todo else {
+            addJournalLine(today.text)
+            return nil
+        }
+        guard let bud = capture(today.text, source: line.source) else { return nil }
+        setWhen(bud.id, self.today)
         if !line.body.isEmpty { setBody(bud.id, line.body) }
-        if line.todo { makeTodo(bud.id) }
+        makeTodo(bud.id)
         return tree.bud(bud.id)
     }
 

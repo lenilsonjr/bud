@@ -26,6 +26,16 @@ struct MoveToPicker: View {
         pick = { [store] parent in store.move(bud.id, under: parent) }
     }
 
+    /// File, from Left from: the areas only.
+    init(store: BudStore, filing bud: Bud) {
+        self.store = store
+        subject = bud.text
+        heading = "File in…"
+        action = "file here"
+        find = { tree, query in DayPlan.areas(in: tree, matching: query) }
+        pick = { [store] area in store.move(bud.id, under: area) }
+    }
+
     init(store: BudStore, planting item: SourceItem, from account: SourceAccount) {
         self.store = store
         subject = item.title
