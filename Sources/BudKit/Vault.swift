@@ -338,6 +338,9 @@ public protocol Vault: Sendable {
     /// What a folder holds; nil is the top level, and a bud's path names the folder of its
     /// children. Empty for a vault that keeps no folders.
     func listing(_ folder: String?) async throws -> ListingRecord
+    /// The folder of files the vault reads, where files dropped onto a listing are moved and
+    /// opened from; nil for a vault with no folder.
+    var vaultFolder: URL? { get }
 }
 
 /// The maps a vault keeps beside the buds.
@@ -351,6 +354,7 @@ extension Vault {
     public func pathAfterEdit(_ path: String) -> String { path }
     public func picture(of path: String) async throws -> Data? { nil }
     public func listing(_ folder: String?) async throws -> ListingRecord { ListingRecord() }
+    public var vaultFolder: URL? { nil }
     public func linkedTodos(_ path: String) async throws -> [BudRecord] { throw VaultError.refused("linked to-dos") }
     public func linkTodo(_ path: String, to target: String) async throws { throw VaultError.refused("linked to-dos") }
     public func unlinkTodo(_ path: String, from target: String) async throws { throw VaultError.refused("linked to-dos") }

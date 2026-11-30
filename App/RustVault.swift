@@ -21,6 +21,8 @@ final class RustVault: BudKit.Vault {
         folder = paths.vaultFolder
     }
 
+    var vaultFolder: URL? { folder }
+
     var inboxPath: String { "Inbox" }
     var warehousePath: String { "Warehouse" }
 
