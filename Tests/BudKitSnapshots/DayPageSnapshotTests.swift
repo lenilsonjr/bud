@@ -37,6 +37,11 @@ final class DayPageSnapshotTests: XCTestCase {
         store.addToday("Choose the paper weight")
         store.addJournalLine("Slept well. Proofreading before lunch.")
         store.addJournalLine("Idea: a reader letters column every month.")
+        let at = { (hour: Int) in calendar.date(byAdding: .hour, value: hour, to: today)! }
+        store.sources = [SourceAccount(id: "cal", kind: .calendar, name: "Home calendar", items: [
+            SourceItem(id: "standup", title: "Writers standup", date: at(10), end: at(11)),
+            SourceItem(id: "sync", title: "Sponsor sync", date: at(16), end: at(17)),
+        ], calendars: 1)]
         XCTAssertEqual(store.todayPage.list.count, 5)
         XCTAssertTrue(store.todayPage.leftFrom.isEmpty)
         try render(store, folder: folder, name: "in-use")
