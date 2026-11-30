@@ -1271,38 +1271,74 @@ public final class BudStore: ObservableObject {
 
     // MARK: folders
 
-    /// What the folder of `id`'s children holds, as the vault reads it; empty when it cannot.
-    public func listing(of id: UUID) async -> ListingRecord {
-        (try? await vault.listing(parentPath(id))) ?? ListingRecord()
+    /// The folder of files the vault reads; nil for a vault with no folder.
+    public var vaultFolder: URL? { vault.vaultFolder }
+
+    /// Buds made as folders here, so a vault with no folder still lists them as folders.
+    @Published public private(set) var madeFolders: Set<UUID> = []
+
+    /// What the folder of `id`'s children holds, as the vault reads it, with the modified date
+    /// of each bud's file read off the main actor; empty when it cannot be read.
+    public func contents(of id: UUID) async -> FolderContents {
+        let listing = (try? await vault.listing(parentPath(id))) ?? ListingRecord()
+        guard let root = vault.vaultFolder else { return FolderContents(listing: listing) }
+        let files = tree.children(of: id).compactMap { bud in knownPath(bud.id).map { (bud.id, root.appendingPathComponent($0).path) } }
+        let modified = await Task.detached {
+            files.reduce(into: [UUID: Date]()) { dates, file in
+                dates[file.0] = (try? FileManager.default.attributesOfItem(atPath: file.1))?[.modificationDate] as? Date
+            }
+        }.value
+        return FolderContents(listing: listing, modified: modified)
     }
 
-    /// The folder on disk that holds `id`'s children; nil for a vault with no folder.
+    /// The folder on disk that holds `id`'s children; nil for a vault with no folder, or while
+    /// the vault has not yet said where `id` is.
     public func folderURL(of id: UUID) -> URL? {
         guard let root = vault.vaultFolder else { return nil }
-        guard let dir = parentPath(id) else { return root }
+        if id == rootID { return root }
+        guard let dir = knownPath(id) else { return nil }
         return root.appendingPathComponent(dir.hasSuffix(".md") ? String(dir.dropLast(3)) : dir)
     }
 
-    /// `id`'s path in the vault, when the vault is a folder of files.
-    public func diskPath(of id: UUID) -> String? { vault.vaultFolder == nil ? nil : path(id) }
+    /// `id`'s path in the vault, once the vault has given one.
+    private func knownPath(_ id: UUID) -> String? {
+        let path = path(id)
+        return path == id.uuidString ? nil : path
+    }
 
-    /// Whether `id` opens as a folder's listing rather than as a document.
+    /// Whether `id` opens as a folder's listing rather than as a document: an area, a folder
+    /// made here, or a bud on disk with no file of its own.
     public func isFolder(_ id: UUID) -> Bool {
         guard let bud = tree.bud(id) else { return false }
-        return AreaListing.isFolder(bud, in: tree, path: path(id), onDisk: vault.vaultFolder != nil)
+        return AreaListing.isFolder(
+            bud, made: madeFolders.contains(id), path: vault.vaultFolder == nil ? nil : knownPath(id))
+    }
+
+    /// Makes a folder in `parent`: a folder on disk, which the vault's watch reads back as a bud,
+    /// or a bud kept as a folder where the vault has none. Refused, with a toast, while the
+    /// vault has not yet said where `parent` is.
+    public func addFolder(_ name: String, under parent: UUID) {
+        guard vault.vaultFolder != nil else {
+            if let bud = add(name, todo: false, under: parent) { madeFolders.insert(bud.id) }
+            return
+        }
+        guard let folder = folderURL(of: parent) else {
+            toasts.show(Undoable(message: "Still saving. Try again in a moment", systemImage: "clock"))
+            return
+        }
+        do {
+            try FileManager.default.createDirectory(at: folder.appendingPathComponent(name), withIntermediateDirectories: true)
+            Task { await reload() }
+        } catch {
+            toasts.show(Undoable(message: "Could not make the folder", systemImage: "exclamationmark.triangle"))
+        }
     }
 
     /// The listing of the folder `id`, from the tree and what the vault read of its folder.
-    public func areaListing(_ id: UUID, listing: ListingRecord, describe: (String) -> String? = { _ in nil }) -> AreaListing {
-        let root = vault.vaultFolder
-        return AreaListing(
-            folder: id, tree: tree, listing: listing, onDisk: root != nil, path: path,
-            modified: { [book] in
-                guard let root else { return nil }
-                let file = root.appendingPathComponent(book.path(of: $0))
-                return (try? FileManager.default.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date
-            },
-            describe: describe)
+    public func areaListing(_ id: UUID, contents: FolderContents, describe: (String) -> String? = { _ in nil }) -> AreaListing {
+        AreaListing(
+            folder: id, tree: tree, listing: contents.listing, isFolder: { [self] in isFolder($0.id) },
+            modified: { contents.modified[$0] }, describe: describe)
     }
 
     // MARK: commands

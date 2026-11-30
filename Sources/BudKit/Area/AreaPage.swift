@@ -13,16 +13,17 @@ import AppKit
 struct AreaPage: View {
     let id: UUID
     @ObservedObject var store: BudStore
-    /// What the vault read of the folder: its files and repositories.
-    @State var listing = ListingRecord()
+    /// What the vault read of the folder: its files and repositories, and its buds' dates.
+    @State var contents = FolderContents()
 
     @StateObject private var focus = TodoFocus()
     @State private var selected: String?
     @State private var preview: URL?
     @State private var dropping = false
+    @FocusState private var focused: Bool
 
     var body: some View {
-        let model = store.areaListing(id, listing: listing, describe: Self.describe)
+        let model = store.areaListing(id, contents: contents, describe: Self.describe)
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
                 header
@@ -46,6 +47,7 @@ struct AreaPage: View {
         }
         .background(dropping ? Theme.leafSoft : Color.clear)
         .focusable()
+        .focused($focused)
         .focusEffectDisabled()
         .onKeyPress(.space) {
             guard let row = model.rows.first(where: { $0.id == selected }), let path = AreaListing.preview(for: row),
@@ -57,10 +59,10 @@ struct AreaPage: View {
         #if os(macOS)
         .dropDestination(for: URL.self, action: { urls, _ in drop(urls) }, isTargeted: { dropping = $0 })
         #endif
-        .task(id: store.tree) { listing = await store.listing(of: id) }
+        .task(id: store.tree) { contents = await store.contents(of: id) }
     }
 
-    private var shownPath: String { AreaListing.shownPath(id, in: store.tree, diskPath: store.diskPath(of: id)) }
+    private var shownPath: String { AreaListing.shownPath(id, in: store.tree, disk: store.folderURL(of: id)) }
 
     // MARK: header
 
@@ -155,7 +157,10 @@ struct AreaPage: View {
         .background(selected == row.id ? Theme.leafSoft : Color.clear)
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { open(row) }
-        .onTapGesture { selected = row.id }
+        .onTapGesture {
+            selected = row.id
+            focused = true
+        }
         .accessibilityElement(children: .combine)
         .accessibilityAction { open(row) }
     }
@@ -189,7 +194,7 @@ struct AreaPage: View {
     // MARK: actions
 
     private func fileURL(_ path: String) -> URL? {
-        store.folderURL(of: rootID)?.appendingPathComponent(path)
+        store.vaultFolder?.appendingPathComponent(path)
     }
 
     private func open(_ row: ListingRow) {
@@ -203,25 +208,22 @@ struct AreaPage: View {
             #else
             preview = url
             #endif
+        #if os(macOS)
         case .reveal(let path):
-            #if os(macOS)
             if let url = fileURL(path) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
-            #endif
-            _ = path
+        #else
+        case .reveal:
+            break
+        #endif
         }
     }
 
     private func make(_ kind: ListingNew) {
-        let taken = store.tree.children(of: id).map(\.text) + listing.folders.map { ($0 as NSString).lastPathComponent }
+        let taken = store.tree.children(of: id).map(\.text) + contents.listing.folders.map { ($0 as NSString).lastPathComponent }
         let name = AreaListing.freeName(kind.name, taken: taken)
         switch kind {
         case .folder:
-            if let folder = store.folderURL(of: id) {
-                try? FileManager.default.createDirectory(at: folder.appendingPathComponent(name), withIntermediateDirectories: true)
-                Task { await store.reload() }
-            } else {
-                store.add(name, todo: false, under: id)
-            }
+            store.addFolder(name, under: id)
         case .todo:
             guard let bud = store.add(name, todo: true, under: id) else { return }
             focus.toggleOpen(TodoLine(bud: bud, depth: 0, under: nil, unfolded: false))
@@ -234,7 +236,11 @@ struct AreaPage: View {
     /// Moves each dropped file or folder into the open folder on disk; the vault's watch picks
     /// the change up.
     private func drop(_ urls: [URL]) -> Bool {
-        guard let folder = store.folderURL(of: id) else { return false }
+        guard store.vaultFolder != nil else { return false }
+        guard let folder = store.folderURL(of: id) else {
+            store.toasts.show(Undoable(message: "Still saving. Drop again in a moment", systemImage: "clock"))
+            return false
+        }
         let files = FileManager.default
         try? files.createDirectory(at: folder, withIntermediateDirectories: true)
         var moved = false
@@ -243,10 +249,8 @@ struct AreaPage: View {
             moved = (try? files.moveItem(at: url, to: target)) != nil || moved
         }
         guard moved else { return false }
-        Task {
-            await store.reload()
-            listing = await store.listing(of: id)
-        }
+        // The vault's watch reloads the buds; the files are read here.
+        Task { contents = await store.contents(of: id) }
         return true
     }
     #endif

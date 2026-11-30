@@ -24,7 +24,7 @@ final class AreaPageSnapshotTests: XCTestCase {
             ],
             repositories: [RepositoryRecord(path: "Launch the newsletter/site", name: "site", branch: "main", modified: now)])
         for scheme in [ColorScheme.light, .dark] {
-            let view = AreaPage(id: area.id, store: store, listing: listing)
+            let view = AreaPage(id: area.id, store: store, contents: FolderContents(listing: listing))
                 .frame(width: 1100, height: 760)
                 .background(Theme.canvas)
             let data = try png(stillImage(view, scheme: scheme, scale: 2))

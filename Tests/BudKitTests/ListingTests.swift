@@ -36,8 +36,11 @@ final class ListingTests: XCTestCase {
             repositories: [RepositoryRecord(path: "Newsletter/site", name: "site", branch: "main", modified: day(28))])
     }
 
+    /// The area and Issues are folders, as the store says.
+    private func folders(_ bud: Bud) -> Bool { bud.id == area.id || bud.id == issues.id }
+
     func testListsFoldersProjectsDocumentsRepositoriesAndFiles() {
-        let listing = AreaListing(folder: area.id, tree: tree(), listing: record)
+        let listing = AreaListing(folder: area.id, tree: tree(), listing: record, isFolder: folders)
         XCTAssertEqual(listing.rows.map(\.name), ["Issues", "Launch week", "Voice and tone", "Archive drafts", "site", "Cover.png", "Masthead.pdf"])
         XCTAssertEqual(listing.rows.map(\.kind), [.folder, .project, .document, .document, .repository, .file, .file])
         XCTAssertEqual(listing.rows.map(\.kindText), ["Folder", "Project", "Document", "Document", "Repository · main", "Image", "PDF"])
@@ -66,13 +69,13 @@ final class ListingTests: XCTestCase {
         XCTAssertEqual(listing.rows, [])
     }
 
-    func testOnDiskABudWithNoFileIsAFolder() {
-        let paths = [empty.id: "Newsletter/Archive drafts", voice.id: "Newsletter/Voice and tone.md"]
-        let listing = AreaListing(folder: area.id, tree: tree(), listing: ListingRecord(), onDisk: true, path: { paths[$0] ?? "x.md" })
-        XCTAssertEqual(listing.rows.first { $0.name == "Archive drafts" }?.kind, .folder)
-        XCTAssertEqual(listing.rows.first { $0.name == "Voice and tone" }?.kind, .document)
-        XCTAssertTrue(AreaListing.isFolder(area, in: tree(), path: "Newsletter.md", onDisk: true), "an area is always a folder")
-        XCTAssertFalse(AreaListing.isFolder(voice, in: tree(), path: "Voice and tone", onDisk: true), "text of its own makes a document")
+    func testAFolderIsAnAreaOneMadeAsAFolderOrABudWithNoFile() {
+        XCTAssertTrue(AreaListing.isFolder(area, made: false, path: "Newsletter.md"), "an area is always a folder")
+        XCTAssertTrue(AreaListing.isFolder(empty, made: true, path: nil), "made as a folder, with no folder on disk")
+        XCTAssertTrue(AreaListing.isFolder(empty, made: false, path: "Newsletter/Archive drafts"), "on disk, no file of its own")
+        XCTAssertFalse(AreaListing.isFolder(issues, made: false, path: "Newsletter/Issues.md"), "a note with a file stays a document, children or not")
+        XCTAssertFalse(AreaListing.isFolder(empty, made: false, path: nil), "a path not known yet is no folder")
+        XCTAssertFalse(AreaListing.isFolder(voice, made: false, path: "Newsletter/Voice and tone"), "text of its own makes a document")
     }
 
     func testModifiedReadsTodayTheWeekdayOrTheDate() {
@@ -80,12 +83,12 @@ final class ListingTests: XCTestCase {
         XCTAssertEqual(AreaListing.modified(day(30), now: now, calendar: utc), "today")
         XCTAssertEqual(AreaListing.modified(day(27), now: now, calendar: utc), "Fri")
         XCTAssertEqual(AreaListing.modified(day(12), now: now, calendar: utc), "12 Nov")
-        let listing = AreaListing(folder: area.id, tree: tree(), listing: record, modified: { $0 == self.voice.id ? self.day(29) : nil })
+        let listing = AreaListing(folder: area.id, tree: tree(), listing: record, isFolder: folders, modified: { $0 == self.voice.id ? self.day(29) : nil })
         XCTAssertEqual(listing.rows.first { $0.name == "Voice and tone" }?.modified, day(29))
     }
 
     func testOpeningRoutesByKind() {
-        let rows = AreaListing(folder: area.id, tree: tree(), listing: record).rows
+        let rows = AreaListing(folder: area.id, tree: tree(), listing: record, isFolder: folders).rows
         func row(_ name: String) -> ListingRow { rows.first { $0.name == name }! }
         XCTAssertEqual(AreaListing.action(for: row("Issues")), .goInside(issues.id))
         XCTAssertEqual(AreaListing.action(for: row("Launch week")), .openPage(launch.id))
@@ -98,9 +101,10 @@ final class ListingTests: XCTestCase {
 
     func testTheBreadcrumbAndThePath() {
         XCTAssertEqual(AreaListing.crumbs(issues.id, in: tree()), [area.id, issues.id])
-        XCTAssertEqual(AreaListing.shownPath(issues.id, in: tree(), diskPath: "Newsletter/Issues"), "~/Bud/Newsletter/Issues")
-        XCTAssertEqual(AreaListing.shownPath(area.id, in: tree(), diskPath: "Newsletter.md"), "~/Bud/Newsletter")
-        XCTAssertEqual(AreaListing.shownPath(issues.id, in: tree(), diskPath: nil), "~/Bud/📮 Newsletter/Issues")
+        let disk = URL(fileURLWithPath: "/home/reader/Documents/Bud/Newsletter/Issues")
+        XCTAssertEqual(AreaListing.shownPath(issues.id, in: tree(), disk: disk, home: "/home/reader"), "~/Documents/Bud/Newsletter/Issues")
+        XCTAssertEqual(AreaListing.shownPath(issues.id, in: tree(), disk: disk, home: "/elsewhere"), disk.path)
+        XCTAssertEqual(AreaListing.shownPath(issues.id, in: tree(), disk: nil), "📮 Newsletter/Issues")
     }
 
     func testADropMovesIntoTheOpenFolderUnderAFreeName() {
@@ -115,6 +119,13 @@ final class ListingTests: XCTestCase {
             "/vault/Newsletter/Photos")
         XCTAssertNil(AreaListing.destination(for: URL(fileURLWithPath: "/vault/Newsletter/Cover.png"), into: folder, exists: exists), "already there")
         XCTAssertNil(AreaListing.destination(for: URL(fileURLWithPath: "/vault"), into: folder, exists: exists), "a folder into itself")
+        let beside: Set<String> = ["/vault/Newsletter/Issues.md", "/vault/Newsletter/Drafts"]
+        XCTAssertEqual(
+            AreaListing.destination(for: URL(fileURLWithPath: "/elsewhere/Issues"), into: folder, exists: { beside.contains($0.path) })?.path,
+            "/vault/Newsletter/Issues 2", "a folder beside a bud's file would join its children")
+        XCTAssertEqual(
+            AreaListing.destination(for: URL(fileURLWithPath: "/elsewhere/Drafts.md"), into: folder, exists: { beside.contains($0.path) })?.path,
+            "/vault/Newsletter/Drafts 2.md")
     }
 
     func testNewMakesAFolderAToDoOrADocument() {
@@ -132,14 +143,16 @@ final class ListingStoreTests: XCTestCase {
         let area = try! XCTUnwrap(store.add("Newsletter", todo: false, under: rootID))
         store.show(.area(area.id))
         let todo = try! XCTUnwrap(store.add(ListingNew.todo.name, todo: true, under: area.id))
-        let folder = try! XCTUnwrap(store.add(ListingNew.folder.name, todo: false, under: area.id))
-        store.add("Draft the first issue", todo: true, under: folder.id)
+        store.addFolder(ListingNew.folder.name, under: area.id)
+        let folder = try! XCTUnwrap(store.tree.children(of: area.id).first { $0.text == ListingNew.folder.name })
+        let document = try! XCTUnwrap(store.add(ListingNew.document.name, todo: false, under: area.id))
         XCTAssertTrue(store.isFolder(area.id))
-        XCTAssertTrue(store.isFolder(folder.id))
+        XCTAssertTrue(store.isFolder(folder.id), "a folder with nothing in it yet")
+        XCTAssertFalse(store.isFolder(document.id), "a new document opens its editor")
         XCTAssertFalse(store.isFolder(todo.id))
-        let listing = store.areaListing(area.id, listing: await store.listing(of: area.id))
+        let listing = store.areaListing(area.id, contents: await store.contents(of: area.id))
         XCTAssertEqual(listing.todos, [todo.id])
-        XCTAssertEqual(listing.rows.map(\.kind), [.folder])
+        XCTAssertEqual(listing.rows.map(\.kind), [.folder, .document])
         XCTAssertNil(store.folderURL(of: area.id), "a vault with no folder takes no drops")
         store.openAsFile(folder.id)
         XCTAssertEqual(store.page, folder.id)
