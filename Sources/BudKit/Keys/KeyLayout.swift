@@ -249,7 +249,9 @@ public final class KeyLayout {
     /// scopes when neither acts in place and one of them fires everywhere or the key is modified,
     /// since the menu bar answers a modified key before any surface sees it. A row that acts in
     /// place is a list's own, so Esc can close a list, go back on the canvas and read a page.
+    /// Rows of the classic face and the sidebar's never both answer, whatever the key.
     private static func clash(_ a: Command, _ b: Command, over key: Key) -> Bool {
+        if (a.face == .classic && b.face == .day) || (a.face == .day && b.face == .classic) { return false }
         if a.scope == b.scope { return true }
         guard !a.inPlace, !b.inPlace else { return false }
         return a.scope == .everywhere || b.scope == .everywhere || key.hasModifiers
@@ -325,6 +327,9 @@ extension Key.Base {
         case .tab: return "tab"
         case .upArrow: return "upArrow"
         case .downArrow: return "downArrow"
+        case .leftArrow: return "leftArrow"
+        case .rightArrow: return "rightArrow"
+        case .delete: return "delete"
         }
     }
 
@@ -336,6 +341,9 @@ extension Key.Base {
         case "tab": self = .tab
         case "upArrow": self = .upArrow
         case "downArrow": self = .downArrow
+        case "leftArrow": self = .leftArrow
+        case "rightArrow": self = .rightArrow
+        case "delete": self = .delete
         default:
             guard name.count == 1, let letter = name.first else { return nil }
             self = .letter(letter)

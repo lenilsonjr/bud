@@ -1430,6 +1430,11 @@ public final class BudStore: ObservableObject {
         project = id
     }
 
+    /// Closes the project open over the row, back to the row's own page.
+    public func closeProject() {
+        project = nil
+    }
+
     /// Shows the open project's document in its page's place, to edit its title and note.
     public func editProject() {
         guard project != nil else { return }
@@ -1728,8 +1733,9 @@ public final class BudStore: ObservableObject {
     public func allows(_ id: Command.ID) -> Bool {
         guard keys.recording == nil else { return false }
         guard modal == nil || (modal == .shortcuts && id == .shortcuts) else { return false }
-        // The classic views are behind the flag; the calendar is a row of the sidebar.
-        if dayFace, id == .canvas || id == .files || id == .board { return false }
+        // Each face has its own rows: the classic views are behind the flag, and the sidebar's
+        // keys have no sidebar to act on there.
+        guard Command.of(id).face.works(onDay: dayFace) else { return false }
         switch id {
         case .newUnderThis: return surface == .canvas || page != nil
         case .closeOrReopen: return page.flatMap { tree.bud($0) }?.isTodo == true
@@ -1756,7 +1762,17 @@ public final class BudStore: ObservableObject {
         switch id {
         case .goAnywhere, .goAnywhereDesktop: searching = true
         case .capture: modal = .capture
-        case .calendar where dayFace: show(.calendar)
+        // Capture for the Inbox; elsewhere the page showing the target finishes it from the
+        // command noted: Today focuses its add line, an area or a project opens a new card.
+        case .newTodo: if newTodoTarget == .inbox { modal = .capture }
+        case .today: show(.today)
+        case .dayCalendar: show(.calendar)
+        case .projects: show(.projects)
+        case .firstArea: if !showRow(number: 4) { return false }
+        case .nextSidebarRow, .previousSidebarRow:
+            let items = SidebarItem.items(in: tree)
+            guard let row = DayKeys.step(opened, by: id == .nextSidebarRow ? 1 : -1, in: items) else { return false }
+            show(row)
         case .canvas, .files, .board, .calendar: if let view = id.surface { surface = view }
         case .shortcuts: modal = modal == .shortcuts ? nil : .shortcuts
         case .newUnderThis: modal = .adding(under: bud ?? page ?? center)
@@ -1764,10 +1780,37 @@ public final class BudStore: ObservableObject {
         case .soil: soilFolded.toggle()
         case .closeOrReopen: tick(bud ?? center)
         case .back, .nextMatch, .previousMatch, .read: break
-        case .undo, .rowDown, .rowUp, .choose, .openInFiles, .close, .nest, .rise, .linkAsTyped: return false
+        case .undo, .rowDown, .rowUp, .choose, .openInFiles, .close, .nest, .rise, .linkAsTyped,
+             .check, .trash, .closeProject, .preview, .openBelow, .upALevel, .nextCard, .previousCard,
+             .previousRange, .nextRange, .calendarToday:
+            return false
         }
         performed += 1
-        lastCommand = Performed(command: id, bud: bud, serial: performed)
+        lastCommand = Performed(command: id, bud: bud ?? newTodoBud(id), serial: performed)
+        return true
+    }
+
+    /// The page a new to-do is made on, noted with the command so that page answers it.
+    private func newTodoBud(_ id: Command.ID) -> UUID? {
+        guard id == .newTodo else { return nil }
+        switch newTodoTarget {
+        case .area(let page), .project(let page): return page
+        case .today, .inbox: return nil
+        }
+    }
+
+    /// Where ⌘N makes a to-do now, as `DayKeys.newTarget` reads the window.
+    public var newTodoTarget: DayKeys.NewTarget {
+        let listsPage: Bool
+        if case .area(let area) = opened, let page { listsPage = page == area || isFolder(page) } else { listsPage = false }
+        return DayKeys.newTarget(opened: opened, project: project, editingProject: editingProject, page: page, listsPage: listsPage)
+    }
+
+    /// Opens the sidebar row ⌘ and `number` stand for, when there is one.
+    @discardableResult
+    public func showRow(number: Int) -> Bool {
+        guard let row = DayKeys.row(number: number, in: SidebarItem.items(in: tree)) else { return false }
+        show(row)
         return true
     }
 

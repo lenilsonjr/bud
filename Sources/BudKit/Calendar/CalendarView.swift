@@ -7,9 +7,12 @@ import SwiftUI
 /// and a custom range are built, and the timeline of the month, the quarter and the year; the
 /// quarter's grid and the other timelines say they are coming in the grid's place. Choosing
 /// Custom opens the range picker over the segments; its length beside the title opens it again.
+/// On the sidebar's face ← and → step the range and T comes back to today.
 struct CalendarView: View {
     @ObservedObject var store: BudStore
     @Environment(\.compact) private var compact
+    @Environment(\.keys) private var keys
+    @FocusState private var hasKeys: Bool
     @Environment(\.stillPicture) private var still
     @State private var picking = false
 
@@ -23,6 +26,18 @@ struct CalendarView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.surface)
+        .focusable(store.dayFace)
+        .focused($hasKeys)
+        .focusEffectDisabled()
+        .onKeyPress(phases: [.down, .repeat]) { press in
+            guard store.dayFace, let key = Key(press), let action = DayKeys.calendarAction(for: key, in: keys) else { return .ignored }
+            switch action {
+            case .shift(let offset): store.shiftCalendar(by: offset)
+            case .today: store.calendarToday()
+            }
+            return .handled
+        }
+        .onAppear { if store.dayFace { hasKeys = true } }
     }
 
     /// The title and the switches on one row where they fit; the switches under the title on a

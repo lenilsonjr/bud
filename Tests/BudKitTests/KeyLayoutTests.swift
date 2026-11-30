@@ -497,7 +497,7 @@ final class KeyLayoutTests: XCTestCase {
     }
 
     func testAKeyRoundTripsThroughItsStoredForm() throws {
-        let keys = [Key("k", .command), Key(.space, .option), Key("g", [.command, .shift]), Key(.escape), Key(.tab, [.shift, .control]), Key(.upArrow), Key(.downArrow), Key(.return, .command), Key("/", .command)]
+        let keys = [Key("k", .command), Key(.space, .option), Key("g", [.command, .shift]), Key(.escape), Key(.tab, [.shift, .control]), Key(.upArrow), Key(.downArrow), Key(.return, .command), Key("/", .command), Key(.delete, .command), Key(.leftArrow), Key(.rightArrow)]
         for key in keys {
             let data = try JSONEncoder().encode(key)
             XCTAssertEqual(try JSONDecoder().decode(Key.self, from: data), key)
@@ -505,7 +505,7 @@ final class KeyLayoutTests: XCTestCase {
         let sorted = JSONEncoder()
         sorted.outputFormatting = .sortedKeys
         XCTAssertEqual(String(data: try sorted.encode(Key("k", .command)), encoding: .utf8), #"{"base":"k","modifiers":8}"#)
-        XCTAssertThrowsError(try JSONDecoder().decode(Key.self, from: Data(#"{"base":"delete","modifiers":0}"#.utf8)))
+        XCTAssertThrowsError(try JSONDecoder().decode(Key.self, from: Data(#"{"base":"home","modifiers":0}"#.utf8)))
     }
 
     func testWhatTheStoreCannotReadLeavesTheDefaults() throws {
@@ -530,10 +530,11 @@ final class KeyLayoutTests: XCTestCase {
         XCTAssertEqual(Key(characters: "\t", keyCode: 48, modifiers: .shift), Key(.tab, .shift))
         XCTAssertEqual(Key(characters: "\u{F700}", keyCode: 126, modifiers: []), Key(.upArrow))
         XCTAssertEqual(Key(characters: "\u{F701}", keyCode: 125, modifiers: []), Key(.downArrow))
-        XCTAssertNil(Key(characters: "\u{7F}", keyCode: 51, modifiers: []), "Delete")
+        XCTAssertEqual(Key(characters: "\u{7F}", keyCode: 51, modifiers: .command), Key(.delete, .command))
         XCTAssertNil(Key(characters: "\u{F704}", keyCode: 122, modifiers: []), "F1")
         XCTAssertNil(Key(characters: "\u{F729}", keyCode: 115, modifiers: []), "Home")
-        XCTAssertNil(Key(characters: "\u{F702}", keyCode: 123, modifiers: []), "A left arrow")
+        XCTAssertEqual(Key(characters: "\u{F702}", keyCode: 123, modifiers: []), Key(.leftArrow))
+        XCTAssertEqual(Key(characters: "\u{F703}", keyCode: 124, modifiers: []), Key(.rightArrow))
         XCTAssertNil(Key(characters: "", keyCode: 55, modifiers: .command), "A modifier alone")
     }
 }

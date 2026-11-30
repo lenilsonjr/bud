@@ -68,6 +68,7 @@ public struct KeyboardLayout: Sendable {
     /// code names a key, for a key event and a recorded place alike.
     public static let named: [UInt16: Key.Base] = [
         49: .space, 53: .escape, 36: .return, 76: .return, 48: .tab, 126: .upArrow, 125: .downArrow,
+        123: .leftArrow, 124: .rightArrow, 51: .delete,
     ]
 
     /// The US layout: the letters, numbers and signs by the codes of the ANSI keyboard, with the

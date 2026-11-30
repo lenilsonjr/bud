@@ -137,8 +137,26 @@ public final class TodoFocus: ObservableObject {
     @Published public private(set) var card: UUID?
     /// The ids of the lines whose counts are unfolded.
     @Published public private(set) var unfolded: Set<String> = []
+    /// The line the keyboard is on, ringed: ↑ and ↓ move it, ↩ opens it, Space checks it.
+    @Published public var selected: String?
 
     public init() {}
+
+    /// Moves the selection `by` lines through `lines`, as `DayKeys.step` does.
+    public func step(_ offset: Int, in lines: [TodoLine]) {
+        selected = DayKeys.step(selected, by: offset, in: lines.map(\.id))
+    }
+
+    /// The selected line among `lines`, if it is still one of them.
+    public func selectedLine(in lines: [TodoLine]) -> TodoLine? {
+        lines.first { $0.id == selected }
+    }
+
+    /// Moves the selection off `line` as it leaves `lines`: to the next line, else the one before.
+    public func letGo(_ line: TodoLine, in lines: [TodoLine]) {
+        if open == line.id { close() }
+        selected = DayKeys.after(removing: line.id, in: lines.map(\.id))
+    }
 
     /// Opens `line` in place, closing the card open before; opening the open one closes it.
     public func toggleOpen(_ line: TodoLine) {

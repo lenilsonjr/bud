@@ -22,7 +22,10 @@ final class PhysicalKeyTests: XCTestCase {
         XCTAssertEqual(us.base(for: 126), .upArrow)
         XCTAssertEqual(us.base(for: 125), .downArrow)
         XCTAssertNil(us.base(for: 122))
-        XCTAssertNil(us.base(for: 123), "A left arrow has no name in the table")
+        XCTAssertEqual(us.base(for: 123), .leftArrow)
+        XCTAssertEqual(us.base(for: 124), .rightArrow)
+        XCTAssertEqual(us.base(for: 51), .delete)
+        XCTAssertNil(us.base(for: 115), "Home has no name in the table")
     }
 
     func testAKeyboardInUseNamesTheLettersAndTheNamedKeysKeepTheirCodes() {

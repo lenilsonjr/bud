@@ -2,13 +2,19 @@
 import SwiftUI
 
 /// Projects: every open to-do with to-dos inside, across the areas. The ones on the calendar
-/// today first, then each area, then the repeating ones. A row opens the project's page.
+/// today first, then each area, then the repeating ones. A row opens the project's page; ↑ and
+/// ↓ ring one and ↩ opens it.
 struct ProjectsPage: View {
     @ObservedObject var store: BudStore
+    @Environment(\.keys) private var keys
+    @State private var selected: UUID?
+    @FocusState private var hasKeys: Bool
 
     var body: some View {
         let now = store.now, calendar = store.calendar
         let lines = store.projectLines
+        let sections = ProjectSection.sections(lines, in: store.tree, on: now, calendar: calendar)
+        let order = sections.flatMap { $0.lines.map(\.project.id.uuidString) }
         MaybeScroll {
             VStack(alignment: .leading, spacing: 0) {
                 Text("Projects")
@@ -24,8 +30,8 @@ struct ProjectsPage: View {
                         .foregroundStyle(Theme.text3)
                         .padding(.top, 24)
                 }
-                ForEach(ProjectSection.sections(lines, in: store.tree, on: now, calendar: calendar)) { section in
-                    ProjectSectionView(section: section, now: now, calendar: calendar) { store.openProject($0) }
+                ForEach(sections) { section in
+                    ProjectSectionView(section: section, now: now, calendar: calendar, selected: hasKeys ? selected : nil) { store.openProject($0) }
                         .padding(.top, 24)
                 }
             }
@@ -34,6 +40,23 @@ struct ProjectsPage: View {
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .focusable()
+        .focused($hasKeys)
+        .focusEffectDisabled()
+        .onKeyPress(phases: [.down, .repeat]) { press in
+            guard let key = Key(press), let action = DayKeys.listAction(for: key, in: keys) else { return .ignored }
+            switch action {
+            case .step(let offset):
+                selected = DayKeys.step(selected?.uuidString, by: offset, in: order).flatMap(UUID.init(uuidString:))
+            case .open:
+                guard let selected else { return .ignored }
+                store.openProject(selected)
+            default:
+                return .ignored
+            }
+            return .handled
+        }
+        .onAppear { hasKeys = true }
     }
 }
 
@@ -42,6 +65,8 @@ private struct ProjectSectionView: View {
     let section: ProjectSection
     let now: Date
     let calendar: Calendar
+    /// The project the keyboard rings, if it is in this group.
+    var selected: UUID?
     let open: (UUID) -> Void
 
     var body: some View {
@@ -56,6 +81,14 @@ private struct ProjectSectionView: View {
             .accessibilityAddTraits(.isHeader)
             ForEach(section.lines, id: \.project.id) { line in
                 ProjectRow(parts: ProjectRowParts(line, now: now, calendar: calendar)) { open(line.project.id) }
+                    .overlay {
+                        if selected == line.project.id {
+                            RoundedRectangle(cornerRadius: Radius.sm, style: .continuous)
+                                .strokeBorder(Theme.leaf, lineWidth: 2)
+                                .padding(.horizontal, -8)
+                                .allowsHitTesting(false)
+                        }
+                    }
             }
         }
     }
@@ -137,6 +170,9 @@ struct ProjectPage: View {
     @ObservedObject var store: BudStore
     @StateObject private var focus = TodoFocus()
     @State private var view: ProjectView = .page
+    @Environment(\.keys) private var keys
+    /// Whether the page has the keyboard, for Esc and ⌘[ to close it when its list has not.
+    @FocusState private var pageKeys: Bool
 
     var body: some View {
         let lookup = TodoLookup(store.tree)
@@ -176,7 +212,7 @@ struct ProjectPage: View {
                     Group {
                         switch view {
                         case .page:
-                            TodoList(store: store, focus: focus, ids: parts.inside)
+                            TodoList(store: store, focus: focus, ids: parts.inside, takesKeys: true)
                         case .board:
                             ProjectBoard(id: id, lookup: lookup, now: store.now, onCheck: { store.toggle($0) }) { bud, done in
                                 store.land(bud, on: .board(project: id, done: done))
@@ -199,7 +235,31 @@ struct ProjectPage: View {
                 .frame(maxWidth: .infinity, alignment: .topLeading)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .focusable()
+            .focused($pageKeys)
+            .focusEffectDisabled()
+            .onKeyPress(phases: .down) { press in
+                // Esc or ⌘[ closes the project, back to the row it was opened over.
+                guard let key = Key(press), let action = DayKeys.listAction(for: key, in: keys),
+                      action == .close || action == .closeProject else { return .ignored }
+                store.closeProject()
+                return .handled
+            }
+            .onChange(of: view) { _, now in if now == .board { pageKeys = true } }
+            .onChange(of: store.lastCommand) { _, now in
+                if now?.command == .newTodo, now?.bud == id { addTodo() }
+            }
         }
+    }
+
+    /// Makes a to-do at the foot of the project, named as an area's New to-do is, its card open.
+    private func addTodo() {
+        let name = AreaListing.freeName(ListingNew.todo.name, taken: store.tree.children(of: id).map(\.text))
+        guard let bud = store.add(name, todo: true, under: id) else { return }
+        view = .page
+        let line = TodoLine(bud: bud, depth: 0, under: nil, unfolded: false)
+        focus.selected = line.id
+        focus.toggleOpen(line)
     }
 }
 
