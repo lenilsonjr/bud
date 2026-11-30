@@ -91,7 +91,8 @@ extension Tree {
         let index = childIndex(), titles = TitleIndex(self)
         let lines: [ProjectLine] = listed(index).compactMap { bud, area in
             guard bud.state == .open else { return nil }
-            let inside = todosInside(bud.id, index: titles)
+            // A linked to-do in the Warehouse is a template, as the core leaves it out.
+            let inside = todosInside(bud.id, index: titles).filter { !ancestors(of: $0.id).contains(warehouseID) }
             guard !inside.isEmpty else { return nil }
             return ProjectLine(
                 project: bud, area: area, done: inside.filter(\.isDone).count, total: inside.count,

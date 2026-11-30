@@ -8,7 +8,7 @@ struct ProjectsPage: View {
 
     var body: some View {
         let now = store.now, calendar = store.calendar
-        let lines = store.tree.projects(on: now, calendar: calendar)
+        let lines = store.projectLines
         MaybeScroll {
             VStack(alignment: .leading, spacing: 0) {
                 Text("Projects")
@@ -149,6 +149,12 @@ struct ProjectPage: View {
                             .foregroundStyle(Theme.text3)
                             .lineLimit(1)
                         Spacer(minLength: 12)
+                        // The title and the note are written in the document.
+                        Button("Edit") { store.openAsFile(id) }
+                            .buttonStyle(.plain)
+                            .textRole(.label)
+                            .foregroundStyle(Theme.text2)
+                            .help("Edit the title and the note")
                         Segmented(selection: $view, options: ProjectView.allCases) { $0.rawValue }
                     }
                     HStack(spacing: 12) {

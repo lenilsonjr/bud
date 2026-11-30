@@ -76,3 +76,45 @@ final class ProjectPageStoreTests: XCTestCase {
     }
 }
 #endif
+
+#if canImport(SwiftUI)
+@MainActor
+final class ProjectPageNavigationTests: XCTestCase {
+    private func opened() throws -> (BudStore, UUID) {
+        let store = BudStore(fileURL: nil)
+        store.dayFace = true
+        store.show(.projects)
+        let project = try XCTUnwrap(store.projectLines.first { $0.project.parent != rootID }?.project.id)
+        store.openProject(project)
+        XCTAssertEqual(store.project, project)
+        return (store, project)
+    }
+
+    func testEveryOtherPageClosesTheProject() throws {
+        let leaves: [(BudStore) -> Void] = [
+            { $0.open(Lens.todos) }, { $0.openInbox() }, { $0.openTrash() }, { $0.openWarehouse() },
+            { $0.go(to: .everything, inFiles: true) }, { $0.show(.calendar) },
+        ]
+        for leave in leaves {
+            let (store, _) = try opened()
+            leave(store)
+            XCTAssertNil(store.project)
+        }
+    }
+
+    func testAProjectThatIsGoneClosesItsPage() throws {
+        let (store, project) = try opened()
+        store.trash(project)
+        XCTAssertNil(store.project)
+    }
+
+    func testATodoWithNothingInsideOpensAsItsDocument() throws {
+        let store = BudStore(fileURL: nil)
+        store.dayFace = true
+        let plain = try XCTUnwrap(store.tree.walk(under: rootID).first { $0.state == .open && store.tree.todosInside($0.id).isEmpty })
+        store.openProject(plain.id)
+        XCTAssertNil(store.project)
+        XCTAssertEqual(store.page, plain.id)
+    }
+}
+#endif

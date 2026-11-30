@@ -26,6 +26,9 @@ public final class BudStore: ObservableObject {
         didSet {
             links = LinkGraph(tree)
             backlinkCache = [:]
+            projectCache = nil
+            projectKnown = [:]
+            if let project, tree.bud(project) == nil { self.project = nil }
             dropGoneFacets()
             calendarState.keep(threads: Set(tree.children(of: rootID).map(\.id)))
             regroup()
@@ -36,6 +39,10 @@ public final class BudStore: ObservableObject {
     /// The rows of Linked from, kept from the first ask until the tree changes, so a page does
     /// not read every body again on each publish.
     private var backlinkCache: [UUID: [Backlink]] = [:]
+    /// The Projects view's lines for a day, kept until the tree or the day changes.
+    private var projectCache: (day: Date, lines: [Tree.ProjectLine])?
+    /// Which buds asked about are projects, kept until the tree changes.
+    private var projectKnown: [UUID: Bool] = [:]
     @Published public private(set) var layout: Layout
     @Published public var center: UUID {
         didSet {
@@ -48,7 +55,7 @@ public final class BudStore: ObservableObject {
     }
     /// The place Files shows instead of the center's page; a change of center or lens clears it.
     @Published public var place: Place? = nil {
-        didSet { if place != nil { savedLens = nil } }
+        didSet { if place != nil { savedLens = nil; project = nil } }
     }
     /// Whether Files shows the Inbox.
     public var inboxOpen: Bool {
@@ -82,6 +89,7 @@ public final class BudStore: ObservableObject {
             if lens != nil {
                 place = nil
                 savedLens = nil
+                project = nil
             }
         }
     }
@@ -92,6 +100,7 @@ public final class BudStore: ObservableObject {
             if savedLens != nil {
                 lens = nil
                 place = nil
+                project = nil
             }
             if savedLens != oldValue { regroup() }
         }
@@ -1147,15 +1156,30 @@ public final class BudStore: ObservableObject {
     }
 
     /// Opens the page of the to-do `id` with to-dos inside, over the row open now. Every list
-    /// that opens such a to-do comes here.
+    /// that opens such a to-do comes here; any other bud opens as its document.
     public func openProject(_ id: UUID) {
-        guard tree.bud(id)?.isTodo == true else { return }
+        guard tree.bud(id) != nil else { return }
+        guard isProject(id) else { return openAsFile(id) }
         project = id
     }
 
     /// Whether `id` is a to-do with to-dos inside, children or linked, whose page is a project's.
+    /// Kept until the tree changes.
     public func isProject(_ id: UUID) -> Bool {
-        tree.bud(id)?.isTodo == true && !tree.todosInside(id).isEmpty
+        if let known = projectKnown[id] { return known }
+        let found = tree.bud(id)?.isTodo == true && !tree.todosInside(id).isEmpty
+        projectKnown[id] = found
+        return found
+    }
+
+    /// The Projects view's lines on the day it is now, as `Tree.projects(on:)` gives them, worked
+    /// out once per change of tree or day.
+    public var projectLines: [Tree.ProjectLine] {
+        let day = calendar.startOfDay(for: now)
+        if let cache = projectCache, cache.day == day { return cache.lines }
+        let lines = tree.projects(on: now, calendar: calendar)
+        projectCache = (day, lines)
+        return lines
     }
 
     /// Lights the row a bud lives under on the sidebar: its area, or the Archive for a closed
