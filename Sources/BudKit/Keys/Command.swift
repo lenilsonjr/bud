@@ -5,7 +5,7 @@ public struct Key: Hashable, Sendable {
     /// The key itself, before any modifier: a letter, or one of the named keys the app uses.
     public enum Base: Hashable, Sendable {
         case letter(Character)
-        case space, escape, `return`, tab, upArrow, downArrow
+        case space, escape, `return`, tab, upArrow, downArrow, leftArrow, rightArrow, delete
 
         /// The letter a typed character is in the table: a letter, a number or a sign, kept
         /// small. Nil for a control character or a combining mark, which the table cannot name.
@@ -45,7 +45,7 @@ public struct Key: Hashable, Sendable {
     /// The key a Mac key event is, when the table can name it: the named keys by their key
     /// code, the rest by the characters with the modifiers ignored, since the characters
     /// themselves carry what Option made of the key (å for ⌥A). Nil for a key the table has no
-    /// name for: Delete, a function key, Home, a left or right arrow.
+    /// name for: a function key, Home, Page Up.
     public init?(characters: String, keyCode: UInt16, modifiers: Modifiers) {
         if let named = KeyboardLayout.named[keyCode] {
             self.init(named, modifiers)
@@ -70,6 +70,9 @@ public struct Key: Hashable, Sendable {
         case .tab: text += "⇥"
         case .upArrow: text += "↑"
         case .downArrow: text += "↓"
+        case .leftArrow: text += "←"
+        case .rightArrow: text += "→"
+        case .delete: text += "⌫"
         }
         return text
     }
@@ -79,9 +82,28 @@ public struct Key: Hashable, Sendable {
 /// sheet shows the table; a later recorder changes what each row answers to.
 public struct Command: Hashable, Identifiable, Sendable {
     /// Where a command fires. Everywhere is the window; the canvas and Files are the views with
-    /// keys of their own; a document is a bud's own page in Files.
+    /// keys of their own; a document is a bud's own page in Files. On the sidebar's face, a list
+    /// is a list of to-dos or of projects, an area the page of an area or a folder, and the
+    /// calendar its own row's page.
     public enum Scope: String, CaseIterable, Sendable {
         case everywhere = "Everywhere", canvas = "Canvas", files = "Files", document = "Document"
+        case list = "List", area = "Area", calendar = "Calendar"
+    }
+
+    /// Which face of the window a command works on: both, the classic views only, or the
+    /// sidebar's only. The sheet and the menu list a face's rows alone, and two rows of different
+    /// faces may share a key.
+    public enum Face: Sendable {
+        case both, classic, day
+
+        /// Whether a row of this face works on the face that is on.
+        public func works(onDay day: Bool) -> Bool {
+            switch self {
+            case .both: return true
+            case .classic: return !day
+            case .day: return day
+            }
+        }
     }
 
     public enum ID: String, CaseIterable, Sendable {
@@ -89,6 +111,10 @@ public struct Command: Hashable, Identifiable, Sendable {
         case rowDown, rowUp, choose, openInFiles, close
         case open, back, nextMatch, previousMatch, soil, nest, rise
         case closeOrReopen, read, linkAsTyped
+        case newTodo, today, dayCalendar, projects, firstArea, nextSidebarRow, previousSidebarRow
+        case check, trash, closeProject
+        case preview, openBelow, upALevel, nextCard, previousCard
+        case previousRange, nextRange, calendarToday
     }
 
     public let id: ID
@@ -100,6 +126,8 @@ public struct Command: Hashable, Identifiable, Sendable {
     /// list's rows, the bar's levels, the toast's Undo. Such a row is no menu item, since the
     /// menu runs commands through the store.
     public var inPlace = false
+    /// The face the row works on.
+    public var face: Face = .both
 
     /// Every command, in the order the menu lists them. Next row, Previous row, Choose and Close
     /// are the keys of whatever list has the keyboard: Go anywhere, the link picker, the tag and
@@ -109,27 +137,45 @@ public struct Command: Hashable, Identifiable, Sendable {
         Command(id: .capture, name: "Capture", scope: .everywhere, key: Key(.space, .option)),
         Command(id: .goAnywhereDesktop, name: "Go anywhere from the desktop", scope: .everywhere, key: Key(.space, [.option, .shift])),
         Command(id: .undo, name: "Undo", scope: .everywhere, key: Key("z", .command), inPlace: true),
-        Command(id: .canvas, name: "Canvas", scope: .everywhere, key: Key("1", .command)),
-        Command(id: .files, name: "Files", scope: .everywhere, key: Key("2", .command)),
-        Command(id: .board, name: "Board", scope: .everywhere, key: Key("3", .command)),
-        Command(id: .calendar, name: "Calendar", scope: .everywhere, key: Key("4", .command)),
+        Command(id: .canvas, name: "Canvas", scope: .everywhere, key: Key("1", .command), face: .classic),
+        Command(id: .files, name: "Files", scope: .everywhere, key: Key("2", .command), face: .classic),
+        Command(id: .board, name: "Board", scope: .everywhere, key: Key("3", .command), face: .classic),
+        Command(id: .calendar, name: "Calendar", scope: .everywhere, key: Key("4", .command), face: .classic),
         Command(id: .shortcuts, name: "Keyboard shortcuts", scope: .everywhere, key: Key("/", .command)),
-        Command(id: .newUnderThis, name: "New under this", scope: .everywhere, key: Key("n")),
+        Command(id: .newUnderThis, name: "New under this", scope: .everywhere, key: Key("n"), face: .classic),
         Command(id: .rowDown, name: "Next row", scope: .everywhere, key: Key(.downArrow), inPlace: true),
         Command(id: .rowUp, name: "Previous row", scope: .everywhere, key: Key(.upArrow), inPlace: true),
         Command(id: .choose, name: "Choose", scope: .everywhere, key: Key(.return), inPlace: true),
-        Command(id: .openInFiles, name: "Open in Files", scope: .everywhere, key: Key(.return, .command), inPlace: true),
+        Command(id: .openInFiles, name: "Open in Files", scope: .everywhere, key: Key(.return, .command), inPlace: true, face: .classic),
         Command(id: .close, name: "Close", scope: .everywhere, key: Key(.escape), inPlace: true),
-        Command(id: .open, name: "Open", scope: .canvas, key: Key(.space)),
-        Command(id: .back, name: "Back", scope: .canvas, key: Key(.escape)),
-        Command(id: .nextMatch, name: "Next match", scope: .canvas, key: Key("g", .command)),
-        Command(id: .previousMatch, name: "Previous match", scope: .canvas, key: Key("g", [.command, .shift])),
-        Command(id: .soil, name: "Soil", scope: .canvas, key: Key("j", .command)),
-        Command(id: .nest, name: "Add inside the last one", scope: .canvas, key: Key(.tab), inPlace: true),
-        Command(id: .rise, name: "Back up a level", scope: .canvas, key: Key(.tab, .shift), inPlace: true),
+        Command(id: .open, name: "Open", scope: .canvas, key: Key(.space), face: .classic),
+        Command(id: .back, name: "Back", scope: .canvas, key: Key(.escape), face: .classic),
+        Command(id: .nextMatch, name: "Next match", scope: .canvas, key: Key("g", .command), face: .classic),
+        Command(id: .previousMatch, name: "Previous match", scope: .canvas, key: Key("g", [.command, .shift]), face: .classic),
+        Command(id: .soil, name: "Soil", scope: .canvas, key: Key("j", .command), face: .classic),
+        Command(id: .nest, name: "Add inside the last one", scope: .canvas, key: Key(.tab), inPlace: true, face: .classic),
+        Command(id: .rise, name: "Back up a level", scope: .canvas, key: Key(.tab, .shift), inPlace: true, face: .classic),
         Command(id: .closeOrReopen, name: "Close or reopen", scope: .document, key: Key(.return, .command)),
         Command(id: .read, name: "Read", scope: .document, key: Key(.escape)),
         Command(id: .linkAsTyped, name: "Link as typed", scope: .document, key: Key(.tab), inPlace: true),
+        Command(id: .newTodo, name: "New to-do", scope: .everywhere, key: Key("n", .command), face: .day),
+        Command(id: .today, name: "Today", scope: .everywhere, key: Key("1", .command), face: .day),
+        Command(id: .dayCalendar, name: "Calendar", scope: .everywhere, key: Key("2", .command), face: .day),
+        Command(id: .projects, name: "Projects", scope: .everywhere, key: Key("3", .command), face: .day),
+        Command(id: .firstArea, name: "Areas, in the sidebar's order", scope: .everywhere, key: Key("4", .command), face: .day),
+        Command(id: .nextSidebarRow, name: "Next sidebar row", scope: .everywhere, key: Key(.downArrow, .option), face: .day),
+        Command(id: .previousSidebarRow, name: "Previous sidebar row", scope: .everywhere, key: Key(.upArrow, .option), face: .day),
+        Command(id: .check, name: "Check", scope: .list, key: Key(.space), inPlace: true, face: .day),
+        Command(id: .trash, name: "Move to the Trash", scope: .list, key: Key(.delete, .command), inPlace: true, face: .day),
+        Command(id: .closeProject, name: "Close the project", scope: .list, key: Key("[", .command), inPlace: true, face: .day),
+        Command(id: .preview, name: "Quick Look", scope: .area, key: Key(.space), inPlace: true, face: .day),
+        Command(id: .openBelow, name: "Open", scope: .area, key: Key(.downArrow, .command), inPlace: true, face: .day),
+        Command(id: .upALevel, name: "Up a level", scope: .area, key: Key(.upArrow, .command), inPlace: true, face: .day),
+        Command(id: .nextCard, name: "Next card", scope: .area, key: Key(.rightArrow), inPlace: true, face: .day),
+        Command(id: .previousCard, name: "Previous card", scope: .area, key: Key(.leftArrow), inPlace: true, face: .day),
+        Command(id: .previousRange, name: "Previous", scope: .calendar, key: Key(.leftArrow), inPlace: true, face: .day),
+        Command(id: .nextRange, name: "Next", scope: .calendar, key: Key(.rightArrow), inPlace: true, face: .day),
+        Command(id: .calendarToday, name: "Today", scope: .calendar, key: Key("t"), inPlace: true, face: .day),
     ]
 
     /// The rows the Mac answers to from the desktop, with another app in front: the app registers
@@ -148,15 +194,20 @@ public struct Command: Hashable, Identifiable, Sendable {
         all.filter { $0.scope == scope }
     }
 
+    /// A scope's commands that work on one face, in the table's order.
+    public static func all(in scope: Scope, dayFace: Bool) -> [Command] {
+        all(in: scope).filter { $0.face.works(onDay: dayFace) }
+    }
+
     /// The rows the Mac menu bar lists for a scope: the ones the store performs. A menu key
     /// equivalent is answered before any view sees the key, so a row that acts in place stays
     /// out, and no two menu rows may share a modified key whatever their scope.
-    public static func menu(in scope: Scope) -> [Command] {
-        all(in: scope).filter { !$0.inPlace }
+    public static func menu(in scope: Scope, dayFace: Bool = false) -> [Command] {
+        all(in: scope, dayFace: dayFace).filter { !$0.inPlace }
     }
 
-    /// The scopes with a menu row, in the table's order.
-    public static var menuScopes: [Scope] {
-        Scope.allCases.filter { !menu(in: $0).isEmpty }
+    /// The scopes with a menu row on a face, in the table's order.
+    public static func menuScopes(dayFace: Bool = false) -> [Scope] {
+        Scope.allCases.filter { !menu(in: $0, dayFace: dayFace).isEmpty }
     }
 }

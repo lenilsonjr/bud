@@ -47,7 +47,19 @@ public enum ShortcutText {
         case .canvas: return "On the canvas"
         case .files: return "In Files"
         case .document: return "On a page"
+        case .list: return "In a list"
+        case .area: return "In an area"
+        case .calendar: return "In the calendar"
         }
+    }
+
+    /// Go anywhere's footer, its keys read off the window's layout: on the sidebar's face a pick
+    /// opens its page, so there is neither canvas nor Files to name.
+    public static func paletteFooter(_ keys: KeyLayout, dayFace: Bool = false) -> String {
+        let key = { (id: Command.ID) in keys.key(for: id).label }
+        let move = "\(key(.rowUp))\(key(.rowDown)) move · \(key(.close)) back"
+        if dayFace { return "\(key(.choose)) open · \(move)" }
+        return "\(key(.choose)) center on canvas · \(key(.openInFiles)) open in Files · \(move)"
     }
 
     /// One group of rows: a title, a caption under it when the group needs one, and the commands.
@@ -60,13 +72,13 @@ public enum ShortcutText {
         var height: Int { commands.count + 1 + (caption == nil ? 0 : 1) }
     }
 
-    /// The groups in the sheet's order: each scope with its rows from the table, the system-wide
-    /// ones left out, then those last in their own group marked Mac; a scope with no rows is not
-    /// shown.
-    public static func groups() -> [Group] {
+    /// The groups in the sheet's order: each scope with its rows from the table that work on the
+    /// face that is on, the system-wide ones left out, then those last in their own group marked
+    /// Mac; a scope with no rows is not shown.
+    public static func groups(dayFace: Bool = false) -> [Group] {
         var groups: [Group] = []
         for scope in Command.Scope.allCases {
-            let commands = Command.all(in: scope).filter { !Command.systemWide.contains($0.id) }
+            let commands = Command.all(in: scope, dayFace: dayFace).filter { !Command.systemWide.contains($0.id) }
             if !commands.isEmpty { groups.append(Group(title: groupTitle(scope), caption: nil, commands: commands)) }
         }
         let systemWide = Command.systemWide.map(Command.of)

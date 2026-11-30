@@ -18,6 +18,9 @@ extension Key {
         case .tab: return .tab
         case .upArrow: return .upArrow
         case .downArrow: return .downArrow
+        case .leftArrow: return .leftArrow
+        case .rightArrow: return .rightArrow
+        case .delete: return .delete
         }
     }
 
@@ -45,6 +48,9 @@ extension Key {
         case .tab: base = .tab
         case .upArrow: base = .upArrow
         case .downArrow: base = .downArrow
+        case .leftArrow: base = .leftArrow
+        case .rightArrow: base = .rightArrow
+        case .delete: base = .delete
         default:
             guard let typed = Base(typed: press.key.character) else { return nil }
             base = typed

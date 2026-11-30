@@ -273,33 +273,98 @@ struct TodoCardIcons: View {
 /// A list of to-dos wired to the store: a click on the box checks it (a linked to-do one level
 /// down is its target, so the target is checked), a click on the title opens it in place, or as
 /// its page when it has to-dos inside, and a
-/// click on the count unfolds the to-dos inside one level down.
+/// click on the count unfolds the to-dos inside one level down. The list takes the keyboard:
+/// ↑ and ↓ move a ring over the lines, ↩ opens the ringed one, Esc closes its card, Space checks
+/// it and ⌘⌫ trashes it; a right click brings the bud menu. A key it has no use for goes on to
+/// the page around it.
 struct TodoList: View {
     @ObservedObject var store: BudStore
     @ObservedObject var focus: TodoFocus
     let ids: [UUID]
     var mixesAreas: Bool = false
+    /// Whether the list takes the keyboard as it shows, for a page whose list is its own.
+    var takesKeys: Bool = false
+    @Environment(\.keys) private var keys
+    @FocusState private var hasKeys: Bool
 
     var body: some View {
         let lookup = TodoLookup(store.tree), now = store.now
+        let lines = TodoLine.lines(ids, in: lookup, unfolded: focus.unfolded, open: focus.open)
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(TodoLine.lines(ids, in: lookup, unfolded: focus.unfolded, open: focus.open)) { line in
-                if focus.open == line.id, let shown = lookup.tree.bud(focus.card ?? line.bud.id) {
-                    TodoCard(bud: shown, lookup: lookup, now: now, focus: focus, onCheck: { store.toggle($0) }, store: store)
-                        .padding(.leading, CGFloat(line.depth) * 36)
-                        .padding(.vertical, 6)
-                } else {
-                    TodoRow(
-                        parts: TodoRowParts(line.bud, in: lookup, mixesAreas: mixesAreas, now: now),
-                        depth: line.depth,
-                        unfolded: line.unfolded,
-                        onCheck: { store.toggle(line.bud.id) },
-                        // A to-do with to-dos inside opens as its project's page.
-                        onOpen: { store.isProject(line.bud.id) ? store.openProject(line.bud.id) : focus.toggleOpen(line) },
-                        onCount: { line.depth == 0 ? focus.toggleFold(line.id) : focus.toggleOpen(line) }
-                    )
+            ForEach(lines) { line in
+                Group {
+                    if focus.open == line.id, let shown = lookup.tree.bud(focus.card ?? line.bud.id) {
+                        TodoCard(bud: shown, lookup: lookup, now: now, focus: focus, onCheck: { store.toggle($0) }, store: store)
+                            .padding(.leading, CGFloat(line.depth) * 36)
+                            .padding(.vertical, 6)
+                    } else {
+                        TodoRow(
+                            parts: TodoRowParts(line.bud, in: lookup, mixesAreas: mixesAreas, now: now),
+                            depth: line.depth,
+                            unfolded: line.unfolded,
+                            onCheck: { store.toggle(line.bud.id) },
+                            onOpen: {
+                                select(line)
+                                open(line)
+                            },
+                            onCount: { line.depth == 0 ? focus.toggleFold(line.id) : focus.toggleOpen(line) }
+                        )
+                        .budMenu(line.bud.id, store: store)
+                    }
+                }
+                .overlay {
+                    if hasKeys, focus.selected == line.id {
+                        RoundedRectangle(cornerRadius: Radius.sm, style: .continuous)
+                            .strokeBorder(Theme.leaf, lineWidth: 2)
+                            .padding(.horizontal, -8)
+                            .allowsHitTesting(false)
+                    }
                 }
             }
+        }
+        .focusable()
+        .focused($hasKeys)
+        .focusEffectDisabled()
+        .onKeyPress(phases: [.down, .repeat]) { press in
+            guard let key = Key(press), let action = DayKeys.listAction(for: key, in: keys) else { return .ignored }
+            return perform(action, in: lines) ? .handled : .ignored
+        }
+        .onAppear { if takesKeys { hasKeys = true } }
+    }
+
+    private func select(_ line: TodoLine) {
+        focus.selected = line.id
+        hasKeys = true
+    }
+
+    /// A to-do with to-dos inside opens as its project's page; any other opens in place.
+    private func open(_ line: TodoLine) {
+        store.isProject(line.bud.id) ? store.openProject(line.bud.id) : focus.toggleOpen(line)
+    }
+
+    /// Runs a key's action; false leaves the key to the page around the list.
+    private func perform(_ action: DayKeys.ListAction, in lines: [TodoLine]) -> Bool {
+        switch action {
+        case .step(let offset):
+            focus.step(offset, in: lines)
+            return true
+        case .close:
+            guard focus.open != nil else { return false }
+            focus.close()
+            return true
+        case .closeProject:
+            return false
+        case .open, .check, .trash:
+            guard let line = focus.selectedLine(in: lines) else { return false }
+            if action == .open {
+                open(line)
+            } else if action == .check {
+                store.toggle(line.bud.id)
+            } else {
+                focus.letGo(line, in: lines)
+                store.trash(line.bud.id)
+            }
+            return true
         }
     }
 }

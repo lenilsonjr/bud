@@ -19,11 +19,14 @@ import UIKit
 /// moves under it, and one dropped on a folder row, a card or a crumb moves there. Each folder shows as a list
 /// or a gallery, as it was shown last. On the iPhone and the iPad a tap opens a row, a file opens
 /// in a preview, and a file this device does not hold says so and stays shut. The list drops
-/// its columns from the right as the page narrows, down to the name and the kind.
+/// its columns from the right as the page narrows, down to the name and the kind. From the
+/// keyboard, ↑ and ↓ (← and → in the gallery) move the selection, ↩ or ⌘↓ opens it, ⌘↑ goes up a
+/// crumb and ⌘⌫ trashes it; ⌘N makes a to-do and opens its card.
 struct AreaPage: View {
     let id: UUID
     @ObservedObject var store: BudStore
     @Environment(\.compact) private var compact
+    @Environment(\.keys) private var keys
     /// What the vault read of the folder: its files and repositories, and its buds' dates.
     @State var contents = FolderContents()
     /// Where each folder's view is remembered.
@@ -84,13 +87,15 @@ struct AreaPage: View {
         .focusable()
         .focused($focused)
         .focusEffectDisabled()
-        .onKeyPress(.space) {
-            // Space is the name's own while it is typed.
-            guard !naming, let row = model.rows.first(where: { $0.id == selected }), let path = AreaListing.preview(for: row),
-                  !away.contains(path), let url = fileURL(path) else { return .ignored }
-            preview = preview == nil ? url : nil
-            return .handled
+        .onKeyPress(phases: [.down, .repeat]) { press in
+            // Every key is the name's own while it is typed.
+            guard !naming, let key = Key(press), let action = DayKeys.areaAction(for: key, gallery: shown == .gallery, in: keys) else { return .ignored }
+            return perform(action, rows: model.rows) ? .handled : .ignored
         }
+        .onChange(of: store.lastCommand) { _, now in
+            if now?.command == .newTodo, now?.bud == id { make(.todo) }
+        }
+        .onAppear { focused = true }
         .quickLookPreview($preview)
         #if os(macOS)
         .dropDestination(for: PageDrop.self, action: { items, _ in drop(items) }, isTargeted: { dropping = $0 })
@@ -517,6 +522,29 @@ struct AreaPage: View {
         }
     }
 
+    /// Runs a key's action on the selected row; false leaves the key to the window.
+    private func perform(_ action: DayKeys.AreaAction, rows: [ListingRow]) -> Bool {
+        let row = rows.first { $0.id == selected }
+        switch action {
+        case .step(let offset):
+            selected = DayKeys.step(selected, by: offset, in: rows.map(\.id))
+        case .open:
+            guard let row else { return false }
+            open(row)
+        case .up:
+            guard let parent = AreaListing.crumbs(id, in: store.tree).dropLast().last else { return false }
+            store.openAsFile(parent)
+        case .trash:
+            guard let row, case .bud(let bud) = row.target else { return false }
+            selected = DayKeys.after(removing: row.id, in: rows.map(\.id))
+            store.trash(bud)
+        case .preview:
+            guard let row, let path = AreaListing.preview(for: row), !away.contains(path), let url = fileURL(path) else { return false }
+            preview = preview == nil ? url : nil
+        }
+        return true
+    }
+
     private func choose(_ view: AreaView) {
         picked = view
         views.set(view, of: id)
@@ -530,7 +558,9 @@ struct AreaPage: View {
             store.addFolder(name, under: id)
         case .todo:
             guard let bud = store.add(name, todo: true, under: id) else { return }
-            focus.toggleOpen(TodoLine(bud: bud, depth: 0, under: nil, unfolded: false))
+            let line = TodoLine(bud: bud, depth: 0, under: nil, unfolded: false)
+            focus.selected = line.id
+            focus.toggleOpen(line)
         case .document:
             if let bud = store.add(name, todo: false, under: id) { store.openAsFile(bud.id) }
         }

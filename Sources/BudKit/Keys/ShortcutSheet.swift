@@ -18,6 +18,8 @@ struct ShortcutSheet: View {
     /// The layout the rows read and record into: the store's, so a picture can bring its own.
     @ObservedObject var layout: KeyLayout
     let close: () -> Void
+    /// Whether the window shows the sidebar's face, whose rows alone the sheet lists then.
+    var dayFace = false
     @Environment(\.compact) private var compact
     @FocusState private var listening: Bool
     /// The row the pointer is over, on the Mac, where Reset waits for it and the dot stays.
@@ -33,7 +35,7 @@ struct ShortcutSheet: View {
     private static let refusalBeat: Duration = .seconds(2)
 
     var body: some View {
-        let groups = ShortcutText.groups()
+        let groups = ShortcutText.groups(dayFace: dayFace)
         let halves = ShortcutText.halves(groups)
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 16) {

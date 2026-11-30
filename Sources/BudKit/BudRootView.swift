@@ -69,10 +69,22 @@ public struct BudRootView: View {
             Group {
                 Button("") { store.perform(.goAnywhere) }
                     .keyboardShortcut(windowKey(.goAnywhere))
-                // On the sidebar the calendar's key alone: the other views wait behind the flag.
-                ForEach(Surface.allCases.filter { !dayFace || $0 == .calendar }, id: \.self) { view in
+                // The views wait behind the flag; the sidebar has keys of its own.
+                ForEach(Surface.allCases.filter { _ in !dayFace }, id: \.self) { view in
                     Button("") { store.perform(view.command) }
                         .keyboardShortcut(windowKey(view.command))
+                }
+                if dayFace {
+                    ForEach(Self.dayKeys, id: \.self) { id in
+                        Button("") { store.perform(id) }
+                            .keyboardShortcut(windowKey(id))
+                    }
+                    // ⌘4 and the digits after it open the areas in order.
+                    let areas = DayKeys.areaKeys(first: store.keys.key(for: .firstArea), count: SidebarItem.areas(in: store.tree).count)
+                    ForEach(Array(areas.enumerated()), id: \.offset) { index, key in
+                        Button("") { store.showRow(number: 4 + index) }
+                            .keyboardShortcut(store.keys.recording == nil ? key.shortcut : nil)
+                    }
                 }
                 Button("") { store.perform(.shortcuts) }
                     .keyboardShortcut(windowKey(.shortcuts))
@@ -122,6 +134,16 @@ public struct BudRootView: View {
         #else
         return !flags.classic
         #endif
+    }
+
+    /// The sidebar's window keys: New to-do, the views, the steps through the rows, and on the
+    /// iPad Capture, which the Mac registers system-wide instead.
+    private static var dayKeys: [Command.ID] {
+        var ids: [Command.ID] = [.newTodo, .today, .dayCalendar, .projects, .nextSidebarRow, .previousSidebarRow]
+        #if os(iOS)
+        ids.append(.capture)
+        #endif
+        return ids
     }
 
     /// A window key's shortcut, or none while the shortcuts sheet records a key.

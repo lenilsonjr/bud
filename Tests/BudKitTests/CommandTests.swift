@@ -30,8 +30,30 @@ final class CommandTests: XCTestCase {
             .closeOrReopen: ("Close or reopen", .document, Key(.return, .command)),
             .read: ("Read", .document, Key(.escape)),
             .linkAsTyped: ("Link as typed", .document, Key(.tab)),
+            .newTodo: ("New to-do", .everywhere, Key("n", .command)),
+            .today: ("Today", .everywhere, Key("1", .command)),
+            .dayCalendar: ("Calendar", .everywhere, Key("2", .command)),
+            .projects: ("Projects", .everywhere, Key("3", .command)),
+            .firstArea: ("Areas, in the sidebar's order", .everywhere, Key("4", .command)),
+            .nextSidebarRow: ("Next sidebar row", .everywhere, Key(.downArrow, .option)),
+            .previousSidebarRow: ("Previous sidebar row", .everywhere, Key(.upArrow, .option)),
+            .check: ("Check", .list, Key(.space)),
+            .trash: ("Move to the Trash", .list, Key(.delete, .command)),
+            .closeProject: ("Close the project", .list, Key("[", .command)),
+            .preview: ("Quick Look", .area, Key(.space)),
+            .openBelow: ("Open", .area, Key(.downArrow, .command)),
+            .upALevel: ("Up a level", .area, Key(.upArrow, .command)),
+            .nextCard: ("Next card", .area, Key(.rightArrow)),
+            .previousCard: ("Previous card", .area, Key(.leftArrow)),
+            .previousRange: ("Previous", .calendar, Key(.leftArrow)),
+            .nextRange: ("Next", .calendar, Key(.rightArrow)),
+            .calendarToday: ("Today", .calendar, Key("t")),
         ]
-        let inPlace: Set<Command.ID> = [.undo, .rowDown, .rowUp, .choose, .openInFiles, .close, .nest, .rise, .linkAsTyped]
+        let inPlace: Set<Command.ID> = [
+            .undo, .rowDown, .rowUp, .choose, .openInFiles, .close, .nest, .rise, .linkAsTyped,
+            .check, .trash, .closeProject, .preview, .openBelow, .upALevel, .nextCard, .previousCard,
+            .previousRange, .nextRange, .calendarToday,
+        ]
         for id in Command.ID.allCases {
             let command = Command.of(id)
             let (name, scope, key) = try XCTUnwrap(expected[id], "\(id) is in the table and the test")
@@ -43,33 +65,55 @@ final class CommandTests: XCTestCase {
         }
     }
 
-    func testNoTwoCommandsInTheSameScopeShareAKey() {
-        for scope in Command.Scope.allCases {
-            let keys = Command.all(in: scope).map(\.key)
-            XCTAssertEqual(keys.count, Set(keys).count, "\(scope) binds each key once")
+    func testNoTwoCommandsInTheSameScopeShareAKeyOnEitherFace() {
+        for day in [false, true] {
+            for scope in Command.Scope.allCases {
+                let keys = Command.all(in: scope, dayFace: day).map(\.key)
+                XCTAssertEqual(keys.count, Set(keys).count, "\(scope) binds each key once")
+            }
         }
+    }
+
+    func testEachFaceHasItsOwnRows() {
+        let classic: Set<Command.ID> = [.canvas, .files, .board, .calendar, .newUnderThis, .openInFiles, .open, .back, .nextMatch, .previousMatch, .soil, .nest, .rise]
+        for command in Command.all {
+            switch command.face {
+            case .classic: XCTAssertTrue(classic.contains(command.id), "\(command.id)")
+            case .both: XCTAssertFalse(classic.contains(command.id), "\(command.id)")
+            case .day: XCTAssertTrue([Command.Scope.everywhere, .list, .area, .calendar].contains(command.scope), "\(command.id)")
+            }
+        }
+        XCTAssertEqual(Command.all(in: .canvas, dayFace: true), [], "The canvas is behind the flag")
     }
 
     func testEachScopeListsItsCommandsInTheTablesOrder() {
         XCTAssertEqual(Command.all(in: .canvas).map(\.id), [.open, .back, .nextMatch, .previousMatch, .soil, .nest, .rise])
         XCTAssertEqual(Command.all(in: .files), [])
         XCTAssertEqual(Command.all(in: .document).map(\.id), [.closeOrReopen, .read, .linkAsTyped])
+        XCTAssertEqual(Command.all(in: .list).map(\.id), [.check, .trash, .closeProject])
+        XCTAssertEqual(Command.all(in: .area).map(\.id), [.preview, .openBelow, .upALevel, .nextCard, .previousCard])
+        XCTAssertEqual(Command.all(in: .calendar).map(\.id), [.previousRange, .nextRange, .calendarToday])
         XCTAssertEqual(Command.Scope.allCases.flatMap(Command.all(in:)).count, Command.all.count)
     }
 
     func testTheMenuBarListsTheRowsTheStorePerformsUnderTheScopesThatHaveOne() {
-        let listed = Command.menuScopes.flatMap(Command.menu(in:))
+        let listed = Command.menuScopes().flatMap { Command.menu(in: $0) }
         XCTAssertEqual(listed.map(\.id), [.goAnywhere, .capture, .goAnywhereDesktop, .canvas, .files, .board, .calendar, .shortcuts, .newUnderThis, .open, .back, .nextMatch, .previousMatch, .soil, .closeOrReopen, .read])
         XCTAssertTrue(listed.allSatisfy { !$0.inPlace })
-        XCTAssertEqual(Command.menuScopes, [.everywhere, .canvas, .document], "Files has no row of its own yet")
+        XCTAssertEqual(Command.menuScopes(), [.everywhere, .canvas, .document], "Files has no row of its own yet")
+        let day = Command.menuScopes(dayFace: true).flatMap { Command.menu(in: $0, dayFace: true) }
+        XCTAssertEqual(day.map(\.id), [.goAnywhere, .capture, .goAnywhereDesktop, .shortcuts, .newTodo, .today, .dayCalendar, .projects, .firstArea, .nextSidebarRow, .previousSidebarRow, .closeOrReopen, .read])
+        XCTAssertEqual(Command.menuScopes(dayFace: true), [.everywhere, .document])
     }
 
     func testNoTwoMenuRowsShareAModifiedKeyWhateverTheirScope() {
         // A menu key equivalent is answered before any view sees the key, so a modified key can
         // stand for one row only. A bare key is no equivalent: Esc is Back on the canvas and
         // Read on a page.
-        let keys = Command.menuScopes.flatMap(Command.menu(in:)).map(\.key).filter(\.hasModifiers)
+        let keys = Command.menuScopes().flatMap { Command.menu(in: $0) }.map(\.key).filter(\.hasModifiers)
         XCTAssertEqual(keys.count, Set(keys).count)
+        let day = Command.menuScopes(dayFace: true).flatMap { Command.menu(in: $0, dayFace: true) }.map(\.key).filter(\.hasModifiers)
+        XCTAssertEqual(day.count, Set(day).count, "The sidebar's ⌘1 is Today's, not the canvas's")
         XCTAssertEqual(keys.filter { $0 == Key(.return, .command) }.count, 1, "The page's Close or reopen alone has the key")
     }
 
@@ -83,6 +127,7 @@ final class CommandTests: XCTestCase {
         XCTAssertEqual(Key(.upArrow).label + Key(.downArrow).label, "↑↓")
         XCTAssertEqual(Key("/", .command).label, "⌘/")
         XCTAssertEqual(Key(.space, [.option, .shift]).label, "⌥⇧Space")
+        XCTAssertEqual(Key(.delete, .command).label + Key(.leftArrow).label + Key(.rightArrow).label, "⌘⌫←→")
     }
 
     func testTheSystemWideKeysAreRowsOfTheTable() {
@@ -175,14 +220,14 @@ final class CommandStoreTests: XCTestCase {
     func testEveryMenuRowRunsThroughTheStoreAndEveryInPlaceRowIsLeftToItsControl() throws {
         let (store, bud) = store()
         let todo = try XCTUnwrap(store.add("Water the ferns", todo: true, under: bud))
-        for command in Command.all {
+        for command in Command.all where command.face.works(onDay: false) {
             store.modal = nil
             if command.scope == .document { store.openAsFile(todo.id) } else { store.surface = .canvas }
             XCTAssertEqual(store.perform(command.id, on: bud), !command.inPlace, "\(command.id)")
         }
         store.modal = nil
         store.surface = .canvas
-        XCTAssertEqual(store.lastCommand?.command, Command.all.last { !$0.inPlace }?.id)
+        XCTAssertEqual(store.lastCommand?.command, Command.all.last { !$0.inPlace && $0.face != .day }?.id)
     }
 
     func testACardOverTheWindowTakesEveryKey() {

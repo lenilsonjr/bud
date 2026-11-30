@@ -105,7 +105,7 @@ struct CommandPalette: View {
             }
             if !compact {
                 Theme.line.frame(height: 1)
-                Text(Self.footer(keys))
+                Text(Self.footer(keys, dayFace: store.dayFace))
                     .textRole(.caption)
                     .foregroundStyle(Theme.text3)
                     .padding(.horizontal, 16)
@@ -128,9 +128,8 @@ struct CommandPalette: View {
     }
 
     /// The keys in the footer, read off the window's layout.
-    static func footer(_ keys: KeyLayout) -> String {
-        let key = { (id: Command.ID) in keys.key(for: id).label }
-        return "\(key(.choose)) center on canvas · \(key(.openInFiles)) open in Files · \(key(.rowUp))\(key(.rowDown)) move · \(key(.close)) back"
+    static func footer(_ keys: KeyLayout, dayFace: Bool = false) -> String {
+        ShortcutText.paletteFooter(keys, dayFace: dayFace)
     }
 
     private func heading(_ row: Row) -> String {

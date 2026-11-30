@@ -17,6 +17,8 @@ struct DayPage: View {
     /// Whether a bud hovers over the list, or over the page around it.
     @State private var overList = false
     @State private var overPage = false
+    /// Whether the add line has the keyboard: ⌘N puts it there.
+    @FocusState private var adding: Bool
 
     var body: some View {
         let plan = store.todayPage
@@ -28,7 +30,7 @@ struct DayPage: View {
                         leftFrom(plan).padding(.bottom, 20)
                     }
                     VStack(alignment: .leading, spacing: 0) {
-                        TodoList(store: store, focus: focus, ids: plan.list.map(\.id), mixesAreas: true)
+                        TodoList(store: store, focus: focus, ids: plan.list.map(\.id), mixesAreas: true, takesKeys: true)
                         addRow
                     }
                     .background { DropHighlight(on: overList || overPage, cornerRadius: Radius.md).padding(-8) }
@@ -70,6 +72,9 @@ struct DayPage: View {
             Task { @MainActor in await store.reloadJournal() }
         }
         .sheet(item: $filing) { bud in MoveToPicker(store: store, filing: bud) }
+        .onChange(of: store.lastCommand) { _, now in
+            if now?.command == .newTodo, now?.bud == nil { adding = true }
+        }
     }
 
     static let calendarWidth: CGFloat = 320
@@ -174,6 +179,7 @@ struct DayPage: View {
                 .strokeBorder(Theme.lineStrong, lineWidth: 1.5)
                 .frame(width: 18, height: 18)
             TextField("Add a to-do", text: $newTodo)
+                .focused($adding)
                 .textFieldStyle(.plain)
                 .textRole(.body)
                 .foregroundStyle(Theme.text)

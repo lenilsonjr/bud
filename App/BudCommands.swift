@@ -1,4 +1,5 @@
 #if os(macOS)
+import AppKit
 import SwiftUI
 import BudKit
 
@@ -6,7 +7,7 @@ import BudKit
 /// so the system lists them and System Settings › Keyboard can rebind each by name. A bare key
 /// (N, Space, Esc, an arrow) is a letter in any text field, so only a modified key stands as a
 /// menu key equivalent; the rest are named alone and run from the menu. A row outside its scope
-/// is greyed out. A key recorded on the sheet reaches here through the store, which passes the
+/// is greyed out. Only the rows of the face that is on are listed. A key recorded on the sheet reaches here through the store, which passes the
 /// layout's changes on as its own.
 struct BudCommands: Commands {
     @ObservedObject var store: BudStore
@@ -17,10 +18,19 @@ struct BudCommands: Commands {
         CommandGroup(after: .sidebar) {
             Toggle("Classic views", isOn: $flags.classic)
         }
+        // On the sidebar's face ⌘N makes a to-do where the window is, in New Window's place.
+        CommandGroup(replacing: .newItem) {
+            if store.dayFace {
+                item(Command.of(.newTodo))
+            } else {
+                Button("New Window") { NSApp.sendAction(#selector(NSResponder.newWindowForTab(_:)), to: nil, from: nil) }
+                    .keyboardShortcut("n")
+            }
+        }
         CommandMenu("Commands") {
-            ForEach(Command.menuScopes, id: \.self) { scope in
+            ForEach(Command.menuScopes(dayFace: store.dayFace), id: \.self) { scope in
                 Section(scope.rawValue) {
-                    ForEach(Command.menu(in: scope)) { command in
+                    ForEach(Command.menu(in: scope, dayFace: store.dayFace).filter { $0.id != .newTodo }) { command in
                         item(command)
                     }
                 }

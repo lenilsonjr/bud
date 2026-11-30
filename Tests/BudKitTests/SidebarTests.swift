@@ -112,10 +112,11 @@ final class SidebarStoreTests: XCTestCase {
         }
         store.surface = .canvas
         XCTAssertEqual(store.surface, .files, "The canvas is not drawn here")
-        XCTAssertTrue(store.perform(.calendar))
+        XCTAssertFalse(store.perform(.calendar), "⌘4 is an area's here")
+        XCTAssertTrue(store.perform(.dayCalendar))
         XCTAssertEqual(store.opened, .calendar)
         store.show(.today)
-        XCTAssertTrue(store.perform(.calendar), "Again, with the calendar already the surface")
+        XCTAssertTrue(store.perform(.dayCalendar), "Again, with the calendar already the surface")
         XCTAssertEqual(store.opened, .calendar)
     }
 
