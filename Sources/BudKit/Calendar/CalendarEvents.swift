@@ -33,14 +33,20 @@ public struct CalendarEvent: Hashable, Identifiable, Sendable {
         return first...max(first, last)
     }
 
-    /// The events the calendar accounts hold that touch `range`, earliest first. Cancelled ones
-    /// and items with no start are left out; other kinds of account are not read.
-    public static func list(in accounts: [SourceAccount], overlapping range: Range<Date>, calendar: Calendar = .current) -> [CalendarEvent] {
+    /// True when it runs over more than one day: the all-day row draws it, as a bud that spans days.
+    public func spansDays(calendar: Calendar = .current) -> Bool {
+        let covered = days(calendar: calendar)
+        return isAllDay || covered.lowerBound != covered.upperBound
+    }
+
+    /// The events the calendar accounts hold, earliest first. Cancelled ones and items with no
+    /// start are left out; other kinds of account are not read. Each view keeps the ones on its
+    /// own days.
+    public static func list(in accounts: [SourceAccount], calendar: Calendar = .current) -> [CalendarEvent] {
         accounts.filter { $0.kind == .calendar }.flatMap { account in
             account.items.compactMap { item -> CalendarEvent? in
                 guard !item.cancelled, let start = item.date else { return nil }
-                let event = CalendarEvent(id: "\(account.id)/\(item.id)", title: item.title, start: start, end: item.end, calendar: calendar)
-                return event.start < range.upperBound && event.end > range.lowerBound ? event : nil
+                return CalendarEvent(id: "\(account.id)/\(item.id)", title: item.title, start: start, end: item.end, calendar: calendar)
             }
         }.sorted { ($0.start, $0.title, $0.id) < ($1.start, $1.title, $1.id) }
     }

@@ -222,7 +222,9 @@ enum ICS {
         var current: Event?
         // An alarm inside an event has its own UID and SUMMARY; its lines are not the event's.
         var nested = 0
-        var duration: TimeInterval?
+        var duration: (days: Int, seconds: TimeInterval)?
+        // The zone the start is read in, so a duration's days are added as days there.
+        var zone = TimeZone.current
         for line in unfold(text) {
             let (name, params, value) = split(line)
             if current != nil, name == "BEGIN", value != "VEVENT" { nested += 1; continue }
@@ -236,7 +238,11 @@ enum ICS {
                 duration = nil
             case "END" where value == "VEVENT":
                 if var event = current, !event.uid.isEmpty {
-                    if event.end == nil, let duration, let start = event.start { event.end = start.addingTimeInterval(duration) }
+                    if event.end == nil, let duration, let start = event.start {
+                        var calendar = Calendar(identifier: .gregorian)
+                        calendar.timeZone = zone
+                        event.end = calendar.date(byAdding: .day, value: duration.days, to: start)?.addingTimeInterval(duration.seconds)
+                    }
                     events.append(event)
                 }
                 current = nil
@@ -245,9 +251,11 @@ enum ICS {
             case "SUMMARY": if !value.isEmpty { current?.summary = unescape(value) }
             case "LOCATION": current?.location = value.isEmpty ? nil : unescape(value)
             case "STATUS": current?.cancelled = value.uppercased() == "CANCELLED"
-            case "DTSTART": current?.start = date(value, params: params)
+            case "DTSTART":
+                current?.start = date(value, params: params)
+                zone = value.hasSuffix("Z") ? TimeZone(identifier: "UTC") ?? .current : params["TZID"].flatMap(TimeZone.init(identifier:)) ?? .current
             case "DTEND": current?.end = date(value, params: params)
-            case "DURATION": duration = seconds(value)
+            case "DURATION": duration = self.duration(value)
             default: break
             }
         }
@@ -298,20 +306,21 @@ enum ICS {
         return formatter.date(from: value)
     }
 
-    /// `PT1H30M`, `P1D`, `P1W` in seconds; nil for what it cannot read.
-    static func seconds(_ value: String) -> TimeInterval? {
+    /// `PT1H30M`, `P1D`, `P1W` as days and seconds, kept apart so days are added on the
+    /// calendar and a day over a clock change stays a day; nil for what it cannot read.
+    static func duration(_ value: String) -> (days: Int, seconds: TimeInterval)? {
         var text = Substring(value.uppercased())
         let sign: Double = text.first == "-" ? -1 : 1
         if text.first == "-" || text.first == "+" { text = text.dropFirst() }
         guard text.first == "P" else { return nil }
-        var total = 0.0, number = ""
+        var days = 0.0, total = 0.0, number = ""
         for char in text.dropFirst() {
             if char.isNumber { number.append(char); continue }
             if char == "T" { continue }
             guard let amount = Double(number) else { return nil }
             switch char {
-            case "W": total += amount * 604_800
-            case "D": total += amount * 86_400
+            case "W": days += amount * 7
+            case "D": days += amount
             case "H": total += amount * 3_600
             case "M": total += amount * 60
             case "S": total += amount
@@ -319,7 +328,7 @@ enum ICS {
             }
             number = ""
         }
-        return number.isEmpty ? sign * total : nil
+        return number.isEmpty ? (Int(sign * days), sign * total) : nil
     }
 
     static func unescape(_ value: String) -> String {

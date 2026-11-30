@@ -25,8 +25,8 @@ public struct CalendarMonth: Equatable, Sendable {
     public let weeks: [[Day]]
     /// Midnight of the month's first day.
     public let start: Date
-    /// Midnight of today, what a due day is late against.
-    public let today: Date
+    /// The clock the month was made at: what a due moment is late against.
+    public let now: Date
     public let calendar: Calendar
 
     /// The month holding `date`, with `now` marking today.
@@ -37,7 +37,7 @@ public struct CalendarMonth: Equatable, Sendable {
         start = calendar.startOfDay(for: first)
         title = CalendarRange.month.title(for: first, calendar: calendar)
         let today = calendar.startOfDay(for: now)
-        self.today = today
+        self.now = now
         let month = parts.month
         // The first cell: the start of the week the month opens in.
         let offset = calendar.daysIntoWeek(of: start)
