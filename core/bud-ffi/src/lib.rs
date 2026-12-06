@@ -918,6 +918,15 @@ impl Vault {
         Ok(self.core().set_lens(&id, lens.as_deref())?)
     }
 
+    /// The views the person saved, synced with the vault.
+    pub fn views(&self) -> Result<Vec<SharedEntry>> {
+        Ok(entries(self.core().views()?))
+    }
+
+    pub fn set_view(&self, id: String, view: Option<String>) -> Result<()> {
+        Ok(self.core().set_view(&id, view.as_deref())?)
+    }
+
     /// How a planted bud stands with its source; none clears it.
     pub fn set_from_state(&self, path: String, state: Option<String>) -> Result<()> {
         Ok(self.core().set_from_state(&path, state.as_deref())?)
