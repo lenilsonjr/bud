@@ -59,31 +59,24 @@ extension BudStore {
         )
     }
 
-    /// A to-do typed on today's page: in the Inbox, with no area, its `when` today.
+    /// A to-do typed on today's page: in the Inbox, with no area, its `when` today, holding
+    /// `link` when it is a linked item.
     @discardableResult
-    public func addToday(_ text: String) -> Bud? { add(text, on: today) }
+    public func addToday(_ text: String, link: URL? = nil) -> Bud? { add(text, on: today, link: link) }
 
     /// A to-do typed on the day page: in the Inbox, with no area, its `when` the day `day` falls
-    /// on. A past day takes none.
+    /// on, holding `link` when it is a linked item. A past day takes none.
     @discardableResult
-    public func add(_ text: String, on day: Date) -> Bud? {
+    public func add(_ text: String, on day: Date, link: URL? = nil) -> Bud? {
         guard DayPlan.kind(of: day, now: now, calendar: calendar) != .past else { return nil }
-        guard let bud = add(text, todo: true, under: inboxID) else { return nil }
+        guard let bud = add(text, todo: true, under: inboxID, link: link) else { return nil }
         setWhen(bud.id, calendar.startOfDay(for: day))
         return tree.bud(bud.id)
     }
 
-    /// A to-do typed on the shown day's add line.
-    @discardableResult
-    public func addOnShownDay(_ text: String) -> Bud? { add(text, on: shownDay) }
-
     /// A to-do typed on the shown day's add line, holding `link` when it is a linked item.
     @discardableResult
-    public func addOnShownDay(_ title: String, link: URL?) -> Bud? {
-        guard let bud = add(title, on: shownDay) else { return nil }
-        if let link { setLink(bud.id, link) }
-        return tree.bud(bud.id)
-    }
+    public func addOnShownDay(_ text: String, link: URL? = nil) -> Bud? { add(text, on: shownDay, link: link) }
 
     /// Left from's Today: the to-do's `when` becomes today. File is `move`, Drop is `trash`.
     public func planToday(_ id: UUID) { setWhen(id, today) }

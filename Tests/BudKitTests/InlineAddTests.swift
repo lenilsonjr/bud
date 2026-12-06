@@ -121,20 +121,20 @@ final class InlineAddLinkTests: XCTestCase {
     }
 }
 
-/// The day page's add line: a pasted known link becomes a linked item, as on the canvas bar.
-final class DayAddLineTests: XCTestCase {
+/// The line both add lines type through: a pasted known link becomes a linked item.
+final class LinkLineTests: XCTestCase {
     func testALinkWithASlugPlantsAtOnceWithTheSlugAsTitle() throws {
-        var line = DayAddLine()
+        var line = LinkLine()
         line.text = " https://linear.app/fieldnotes/issue/ABC-123/fix-the-welcome-email "
         let typed = try XCTUnwrap(line.take())
         XCTAssertEqual(typed.title, "Fix the welcome email")
         XCTAssertEqual(typed.link?.absoluteString, "https://linear.app/fieldnotes/issue/ABC-123/fix-the-welcome-email")
         line.planted()
-        XCTAssertEqual(line, DayAddLine())
+        XCTAssertEqual(line, LinkLine())
     }
 
     func testALinkWithNoTitleWaitsAndTheNextLineTakesIt() throws {
-        var line = DayAddLine()
+        var line = LinkLine()
         line.text = "https://github.com/fieldnotes/press/pull/42"
         XCTAssertNil(line.take(), "The link waits for its title")
         XCTAssertEqual(line.text, "")
@@ -147,7 +147,7 @@ final class DayAddLineTests: XCTestCase {
     }
 
     func testAPlainLinePlantsAsItIsAndAnEmptyOneNothing() {
-        var line = DayAddLine()
+        var line = LinkLine()
         XCTAssertNil(line.take())
         line.text = "Order paper"
         XCTAssertEqual(line.take()?.title, "Order paper")
@@ -178,7 +178,7 @@ final class InlineAddStoreTests: XCTestCase {
         let store = BudStore(vault: MemoryVault(tree: Tree.seed()))
         await store.reload()
         store.stepDay(by: 1)
-        var line = DayAddLine()
+        var line = LinkLine()
         line.text = "https://linear.app/fieldnotes/issue/ABC-123/fix-the-welcome-email"
         let typed = try XCTUnwrap(line.take())
         let bud = try XCTUnwrap(store.addOnShownDay(typed.title, link: typed.link))

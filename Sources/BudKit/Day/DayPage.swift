@@ -12,7 +12,7 @@ struct DayPage: View {
     @ObservedObject var store: BudStore
     @Environment(\.compact) private var compact
     @StateObject private var focus = TodoFocus()
-    @State private var addLine = DayAddLine()
+    @State private var addLine = LinkLine()
     @State private var newLine = ""
     @State private var filing: Bud?
     /// Whether a bud hovers over the list, or over the page around it.
@@ -252,17 +252,7 @@ struct DayPage: View {
                 RoundedRectangle(cornerRadius: 5, style: .continuous)
                     .strokeBorder(Theme.lineStrong, lineWidth: 1.5)
                     .frame(width: 18, height: 18)
-                if let item = addLine.waiting?.item {
-                    // The pasted link, set, while its title is typed.
-                    Button { addLine.dropLink() } label: { LinkedItemChip(item: item, shown: item.shown ?? item.service.name) }
-                        .buttonStyle(.plain)
-                        .help("Remove the link")
-                }
-                TextField(addLine.link == nil ? prompt : "Title", text: $addLine.text)
-                    .focused($adding)
-                    .textFieldStyle(.plain)
-                    .textRole(.body)
-                    .foregroundStyle(Theme.text)
+                LinkLineField(line: $addLine, placeholder: prompt, focus: $adding, id: "day-add-line")
                     .onSubmit {
                         submitAddLine()
                         // A link waiting for its title, or the next to-do: the line keeps the keyboard.
@@ -286,13 +276,15 @@ struct DayPage: View {
     /// Return on the add line: a pasted known link waits for its title, anything else plants on
     /// the shown day with the link it carries.
     private func submitAddLine() {
-        guard let typed = addLine.take() else { return }
-        // The day is read as Return is pressed: today's page moves on at midnight.
-        if store.addOnShownDay(typed.title, link: typed.link) != nil {
-            addLine.planted()
-        } else {
+        guard addLine.hasText else { return }
+        // The day is read as Return is pressed: today's page moves on at midnight. A past day
+        // takes nothing, not even a link to wait.
+        guard store.shownKind != .past else {
             store.toasts.show(Undoable(message: "That day has passed, so the to-do wasn't added", systemImage: "exclamationmark.triangle"))
+            return
         }
+        guard let typed = addLine.take() else { return }
+        if store.addOnShownDay(typed.title, link: typed.link) != nil { addLine.planted() }
     }
 
     /// The journal: today's lines with their times, then a line to write the next one at the time

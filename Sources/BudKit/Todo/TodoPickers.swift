@@ -34,14 +34,6 @@ extension BudStore {
         if let link { setLink(bud.id, link) }
         return tree.bud(bud.id)
     }
-
-    /// Today's page's "Add a to-do", holding `link` when it is a linked item.
-    @discardableResult
-    public func addToday(_ title: String, link: URL?) -> Bud? {
-        guard let bud = addToday(title) else { return nil }
-        if let link { setLink(bud.id, link) }
-        return tree.bud(bud.id)
-    }
 }
 #endif
 
