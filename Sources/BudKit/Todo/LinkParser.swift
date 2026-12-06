@@ -94,9 +94,7 @@ public enum LinkParser {
 
     /// The item a URL points at, or nil when it is not a page on one of the services Bud reads.
     public static func parse(_ url: URL) -> LinkedItem? {
-        guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
-              var host = url.host?.lowercased() else { return nil }
-        if host.hasPrefix("www.") { host.removeFirst(4) }
+        guard TodoLink.url(from: url.absoluteString) != nil, let host = TodoText.host(url)?.lowercased() else { return nil }
         guard let entry = services.first(where: { $0.1.contains(host) }) else { return nil }
         let (service, _, patterns) = entry
         let path = url.path
@@ -120,8 +118,7 @@ public enum LinkParser {
         let decoded = slug.removingPercentEncoding ?? slug
         let words = decoded.split(whereSeparator: { $0 == "-" || $0 == "_" || $0 == "+" }).map(String.init)
         guard let first = words.first else { return nil }
-        let head: String = first.prefix(1).uppercased() + first.dropFirst()
-        let line: String = ([head] + words.dropFirst()).joined(separator: " ")
+        let line: String = ([first.firstCapitalized] + words.dropFirst()).joined(separator: " ")
         return line.trimmingCharacters(in: .whitespaces).isEmpty ? nil : line
     }
 }

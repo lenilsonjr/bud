@@ -76,7 +76,7 @@ public enum LensFacet: Hashable, Sendable {
         let known = [
             "mac": "Mac", "iphone": "iPhone", "ipad": "iPad", "tv": "TV",
         ]
-        return known[key] ?? key.prefix(1).uppercased() + key.dropFirst()
+        return known[key] ?? key.firstCapitalized
     }
 
     /// Ticked rows after the saved lenses changed: a saved lens that is gone drops out, and one

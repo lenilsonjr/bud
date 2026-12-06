@@ -2,9 +2,9 @@
 import SwiftUI
 
 /// Pull from, beside the day page's list: Find at the top, then Due soon, then each area with its
-/// next to-do and the web address saved on it. A linked item, and a saved list on GitHub, Linear or
-/// ClickUp, carries the service's mark. Today on a row sets its `when` to the day the page shows;
-/// the to-do stays where it lives.
+/// next to-do and the web address saved on it. A saved list on GitHub, Linear or ClickUp carries
+/// the service's mark. Today on a row sets its `when` to the day the page shows; the to-do stays
+/// where it lives.
 struct PullFromColumn: View {
     @ObservedObject var store: BudStore
     @State private var query = ""
@@ -76,8 +76,8 @@ struct PullFromColumn: View {
                     Link(destination: link) {
                         HStack(spacing: 6) {
                             // A list on GitHub, Linear or ClickUp carries the service's mark.
-                            if let service = LinkParser.parse(link)?.service {
-                                LinkedItemMark(service: service)
+                            if let list = LinkParser.parse(link), list.kind == .list {
+                                LinkedItemMark(service: list.service)
                             }
                             Label(TodoText.host(link) ?? link.absoluteString, systemImage: "arrow.up.right.square")
                                 .textRole(.label)
@@ -96,13 +96,9 @@ struct PullFromColumn: View {
     private func rows(_ buds: [Bud], _ lookup: TodoLookup, mixesAreas: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(buds) { bud in
-                let parts = TodoRowParts(bud, in: lookup, mixesAreas: mixesAreas, now: store.now, calendar: store.calendar)
                 HStack(spacing: 8) {
-                    if let service = parts.linked?.service {
-                        LinkedItemMark(service: service)
-                    }
                     TodoRow(
-                        parts: parts,
+                        parts: TodoRowParts(bud, in: lookup, mixesAreas: mixesAreas, now: store.now, calendar: store.calendar),
                         onCheck: { store.toggle(bud.id) },
                         onOpen: { store.go(to: bud.id, inFiles: false) },
                         onCount: { store.go(to: bud.id, inFiles: false) }

@@ -114,3 +114,9 @@ public enum TodoText {
         return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
     }
 }
+
+extension StringProtocol {
+    /// The text with its first letter a capital and the rest as it is: "fix the footer" reads
+    /// "Fix the footer".
+    var firstCapitalized: String { prefix(1).uppercased() + dropFirst() }
+}

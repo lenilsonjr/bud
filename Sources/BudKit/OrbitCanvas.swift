@@ -144,7 +144,7 @@ public struct OrbitCanvas: View {
         .onChange(of: dragging) { _, _ in overDraft = false }
         .onChange(of: store.center) { _, _ in
             opened = nil
-            if bar?.line == nil { bar = nil }
+            if bar?.isEmpty ?? true { bar = nil }
             withAnimation(.spring(duration: 0.8, bounce: 0.12)) { camera = .zero }
         }
     }
@@ -171,7 +171,7 @@ public struct OrbitCanvas: View {
                     focused = true
                     linkHeld = nil
                     close()
-                    if bar?.line == nil { bar = nil }
+                    if bar?.isEmpty ?? true { bar = nil }
                     lamp = point
                     draftFor = litCard(in: store.layout, viewport: viewport)
                 }
