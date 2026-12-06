@@ -128,7 +128,7 @@ struct FilesView: View {
     }
 }
 
-/// The page for where you are: a lens, a saved lens, a place, or the bud's page, the same one for every bud.
+/// The page for where you are: a lens, a saved view or lens, a place, or the bud's page, the same one for every bud.
 /// A bud's page has its own bar; the others get the sidebar toggle above them.
 struct FilesPage: View {
     @ObservedObject var store: BudStore
@@ -152,8 +152,13 @@ struct FilesPage: View {
 
     @ViewBuilder private var page: some View {
         Group {
-            if let lens = store.lens {
+            if store.lens == .todos {
+                TodosView(store: store)
+            } else if let lens = store.lens {
                 LensPage(store: store, lens: lens)
+            } else if let id = store.savedView, let view = store.view(id) {
+                SavedViewPage(store: store, view: view)
+                    .id(id)
             } else if let id = store.savedLens, let lens = store.saved(id) {
                 SavedLensPage(store: store, lens: lens)
             } else if let place = store.place {
@@ -201,23 +206,4 @@ struct SidebarToggle: View {
     }
 }
 
-/// Everything's page: the root is no bud and has no body, so its title and a line pointing at
-/// the threads, which the tree beside it lists.
-struct EverythingPage: View {
-    @ObservedObject var store: BudStore
-
-    var body: some View {
-        MaybeScroll {
-            VStack(alignment: .leading, spacing: 10) {
-                Text(store.tree.title(of: rootID))
-                    .textRole(.title)
-                    .foregroundStyle(Theme.text)
-                Text("Pick a thread to read it.")
-                    .textRole(.body)
-                    .foregroundStyle(Theme.text3)
-            }
-            .pageColumn()
-        }
-    }
-}
 #endif

@@ -83,3 +83,84 @@ public enum Destination: String, CaseIterable, Sendable {
         return allCases.filter { needle.isEmpty || $0.rawValue.lowercased().contains(needle) }
     }
 }
+
+/// One row of Go anywhere with nothing typed: a place or a view, a saved view, or a page opened
+/// lately, with the few words beside its name.
+public struct PaletteEntry: Hashable, Sendable {
+    public enum Target: Hashable, Sendable {
+        case destination(Destination)
+        case savedView(UUID)
+        case bud(UUID)
+    }
+
+    public let target: Target
+    public let title: String
+    /// "5 to file", "every open to-do", "#waiting", "Area › Folder"; nil for none.
+    public let detail: String?
+
+    public init(target: Target, title: String, detail: String?) {
+        self.target = target
+        self.title = title
+        self.detail = detail
+    }
+}
+
+/// One group of Go anywhere with nothing typed, under its heading.
+public struct PaletteSection: Hashable, Sendable {
+    public enum Kind: String, Hashable, Sendable {
+        case places = "Places", views = "Views", savedViews = "Saved views", recent = "Recent"
+    }
+
+    public let kind: Kind
+    public let entries: [PaletteEntry]
+
+    public var title: String { kind.rawValue }
+}
+
+/// What Go anywhere lists before anything is typed: the places, with how much the Inbox has
+/// to file and the Trash holds; the views; the saved views, each with its chips; and the pages
+/// opened lately, newest first, with the crumb above each. A group with nothing in it is left
+/// out.
+public enum PaletteGroups {
+    /// How many recent pages the group lists.
+    public static let recentShown = 5
+
+    public static func sections(tree: Tree, views: [SavedView], recent: [UUID]) -> [PaletteSection] {
+        let inbox = tree.children(of: inboxID).count
+        let trash = tree.trashed.count
+        let places: [PaletteEntry] = [
+            PaletteEntry(target: .destination(.inbox), title: Destination.inbox.rawValue, detail: inbox == 0 ? nil : "\(inbox) to file"),
+            PaletteEntry(target: .destination(.everything), title: Destination.everything.rawValue, detail: nil),
+            PaletteEntry(target: .destination(.archive), title: Destination.archive.rawValue, detail: nil),
+            PaletteEntry(target: .destination(.trash), title: Destination.trash.rawValue, detail: trash == 0 ? nil : "\(trash)"),
+        ]
+        let lenses: [PaletteEntry] = [
+            PaletteEntry(target: .destination(.today), title: Destination.today.rawValue, detail: nil),
+            PaletteEntry(target: .destination(.todos), title: Destination.todos.rawValue, detail: "every open to-do"),
+            PaletteEntry(target: .destination(.pinned), title: Destination.pinned.rawValue, detail: nil),
+        ]
+        let saved = views.map { PaletteEntry(target: .savedView($0.id), title: $0.name, detail: $0.summary) }
+        var seen: Set<UUID> = []
+        let pages = recent.filter { id in
+            let above = tree.ancestors(of: id)
+            guard id != rootID, tree.bud(id) != nil, !above.contains(inboxID), !above.contains(warehouseID) else { return false }
+            return seen.insert(id).inserted
+        }.prefix(recentShown).map { id in
+            let crumb = tree.breadcrumb(of: id).joined(separator: " › ")
+            return PaletteEntry(target: .bud(id), title: tree.title(of: id), detail: crumb.isEmpty ? nil : crumb)
+        }
+        let all: [PaletteSection] = [
+            PaletteSection(kind: .places, entries: places),
+            PaletteSection(kind: .views, entries: lenses),
+            PaletteSection(kind: .savedViews, entries: saved),
+            PaletteSection(kind: .recent, entries: Array(pages)),
+        ]
+        return all.filter { !$0.entries.isEmpty }
+    }
+
+    /// The pages opened lately after `id` was opened: it goes to the front, once, and the ring
+    /// keeps a few.
+    public static func recording(_ id: UUID, in ring: [UUID], keep: Int = 12) -> [UUID] {
+        Array(([id] + ring.filter { $0 != id }).prefix(keep))
+    }
+}

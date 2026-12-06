@@ -59,7 +59,7 @@ public final class BudStore: ObservableObject {
     }
     /// The place Files shows instead of the center's page; a change of center or lens clears it.
     @Published public var place: Place? = nil {
-        didSet { if place != nil { savedLens = nil; project = nil } }
+        didSet { if place != nil { savedLens = nil; savedView = nil; project = nil } }
     }
     /// Whether Files shows the Inbox.
     public var inboxOpen: Bool {
@@ -107,6 +107,7 @@ public final class BudStore: ObservableObject {
             if lens != nil {
                 place = nil
                 savedLens = nil
+                savedView = nil
                 project = nil
             }
         }
@@ -118,11 +119,31 @@ public final class BudStore: ObservableObject {
             if savedLens != nil {
                 lens = nil
                 place = nil
+                savedView = nil
                 project = nil
             }
             if savedLens != oldValue { regroup() }
         }
     }
+    /// The saved view Files shows instead of the center's page, by its id; a change of center,
+    /// lens or place clears it.
+    @Published public var savedView: UUID? = nil {
+        didSet {
+            if savedView != nil {
+                lens = nil
+                place = nil
+                savedLens = nil
+                project = nil
+            }
+        }
+    }
+    /// The views the person saved from the To-dos view, oldest first, as the vault holds them.
+    @Published public private(set) var savedViews: [SavedView] = []
+    /// The folders open on Everything's page, kept while the app runs.
+    @Published public var everythingOpen: Set<UUID> = []
+    /// The pages opened lately, newest first, by id: what Go anywhere lists as Recent. Kept in
+    /// memory only.
+    @Published public private(set) var recentPages: [UUID] = []
     /// What the open saved lens finds, by thread, worked out once per change of tree, lens or
     /// day, not on every publish.
     @Published public private(set) var savedLensThreads: [LensThread] = []
@@ -424,6 +445,8 @@ public final class BudStore: ObservableObject {
     /// Counts saved lenses kept or let go here, so a read of the vault taken before one is
     /// never applied after it.
     private var lensEdits = 0
+    /// The same for the saved views.
+    private var viewEdits = 0
     /// The same for the boards' columns and for the panels' layout.
     private var boardEdits = 0
     private var layoutEdits = 0
@@ -467,6 +490,7 @@ public final class BudStore: ObservableObject {
                 await self?.reloadLayout()
                 await self?.reloadBoards()
                 await self?.reloadLenses()
+                await self?.reloadViews()
             }
             guard let message = DevicesText.arrival(summary) else { return }
             self?.toasts.show(Undoable(message: message, systemImage: "arrow.down.to.line"))
@@ -480,6 +504,7 @@ public final class BudStore: ObservableObject {
             await self?.reloadLayout()
             await self?.reloadBoards()
             await self?.reloadLenses()
+            await self?.reloadViews()
             await self?.startWatching()
         }
     }
@@ -719,6 +744,7 @@ public final class BudStore: ObservableObject {
         lens = nil
         place = nil
         savedLens = nil
+        savedView = nil
         center = rootID
         commit { $0 = fresh }
         write { [self] vault in
@@ -1501,6 +1527,7 @@ public final class BudStore: ObservableObject {
     /// Open as file: the Files view with this bud as the page. The center is the selection there.
     public func openAsFile(_ id: UUID) {
         navigations += 1
+        remember(id)
         center = id
         clearPages()
         surface = .files
@@ -1514,6 +1541,18 @@ public final class BudStore: ObservableObject {
         lens = nil
         place = nil
         savedLens = nil
+        savedView = nil
+    }
+
+    /// Puts a page at the front of the ones opened lately.
+    private func remember(_ id: UUID) {
+        guard id != rootID, tree.bud(id) != nil else { return }
+        recentPages = PaletteGroups.recording(id, in: recentPages)
+    }
+
+    /// Opens or closes a folder on Everything's page.
+    public func toggleEverything(_ id: UUID) {
+        if everythingOpen.contains(id) { everythingOpen.remove(id) } else { everythingOpen.insert(id) }
     }
 
     /// Opens a row of the Mac's sidebar. An area becomes the center, so its page is the one
@@ -1524,6 +1563,7 @@ public final class BudStore: ObservableObject {
         project = nil
         switch item {
         case .area(let id):
+            remember(id)
             center = id
             clearPages()
             surface = .files
@@ -1549,6 +1589,7 @@ public final class BudStore: ObservableObject {
         guard tree.bud(id) != nil else { return }
         guard isProject(id) else { return openAsFile(id) }
         navigations += 1
+        remember(id)
         project = id
     }
 
@@ -1662,6 +1703,7 @@ public final class BudStore: ObservableObject {
     public enum Pick: Hashable, Sendable {
         case bud(UUID)
         case destination(Destination)
+        case savedView(UUID)
     }
 
     /// Where Go anywhere lands on the row chosen, from the window or the desktop alike: a bud
@@ -1670,6 +1712,7 @@ public final class BudStore: ObservableObject {
         switch pick {
         case .bud(let id): go(to: id, inFiles: inFiles)
         case .destination(let destination): go(to: destination, inFiles: inFiles)
+        case .savedView(let id): open(view: id)
         }
     }
 
@@ -1845,7 +1888,7 @@ public final class BudStore: ObservableObject {
 
     /// The bud whose page Files shows; nil on the canvas, a lens, a place or Everything.
     public var page: UUID? {
-        guard surface == .files, lens == nil, place == nil, savedLens == nil, center != rootID, tree.bud(center) != nil else { return nil }
+        guard surface == .files, lens == nil, place == nil, savedLens == nil, savedView == nil, center != rootID, tree.bud(center) != nil else { return nil }
         // Today and Projects draw no bud's page, whatever the center.
         if dayFace, opened == .today || opened == .projects { return nil }
         return center
@@ -2507,6 +2550,103 @@ extension BudStore {
     private func writeLens(_ key: String, _ text: String?) {
         writeBeside({ vault in try await vault.setShared(.lenses, key, text) }) { [weak self] in
             self?.queueReread(.lenses, edits: \.lensEdits) { self?.applyLenses($0) }
+        }
+    }
+}
+
+// MARK: saved views
+
+extension BudStore {
+    /// One saved view, while the vault still holds it.
+    public func view(_ id: UUID) -> SavedView? {
+        savedViews.first { $0.id == id }
+    }
+
+    /// Keeps the To-dos view's chips under a name, saved today, and opens it. Nothing is kept for
+    /// an empty name or no chips.
+    @discardableResult
+    public func saveView(_ name: String, filters: [ViewFilter]) -> SavedView? {
+        guard let name = SavedView.clean(name), !filters.isEmpty else { return nil }
+        let saved = SavedView(name: name, filters: filters, saved: SavedView.savedDay(of: now, calendar: calendar))
+        keep(saved)
+        open(view: saved.id)
+        toasts.show(Undoable(message: "Saved \(name)", systemImage: "bookmark") { [weak self] in
+            Task { @MainActor in
+                guard let self, self.view(saved.id) == saved else { return }
+                self.dropView(saved.id)
+            }
+        })
+        return saved
+    }
+
+    /// A saved view with a new name or new chips; a view left with no name or no chips stays as
+    /// it was.
+    public func editView(_ id: UUID, name: String? = nil, filters: [ViewFilter]? = nil) {
+        guard var edited = view(id) else { return }
+        if let name {
+            guard let clean = SavedView.clean(name) else { return }
+            edited.name = clean
+        }
+        if let filters {
+            guard !filters.isEmpty else { return }
+            edited.filters = ViewFilter.normalized(filters)
+        }
+        guard edited != view(id) else { return }
+        keep(edited)
+    }
+
+    /// Lets a saved view go and offers to keep it again, under the same id.
+    public func deleteView(_ id: UUID) {
+        guard let gone = view(id) else { return }
+        dropView(id)
+        toasts.show(Undoable(message: "Deleted \(gone.name)") { [weak self] in
+            Task { @MainActor in
+                guard let self, self.view(id) == nil else { return }
+                self.keep(gone)
+            }
+        })
+    }
+
+    /// The Files view on a saved view.
+    public func open(view id: UUID) {
+        guard view(id) != nil else { return }
+        navigations += 1
+        savedView = id
+        surface = .files
+        if dayFace { opened = nil }
+    }
+
+    /// Reads every saved view from the vault, once the writes queued here have landed. A page on
+    /// a view that is gone closes.
+    public func reloadViews() async {
+        await reread(.views, edits: \.viewEdits, apply: applyViews)
+    }
+
+    private func applyViews(_ stored: [String: String]) {
+        let loaded = SavedView.read(stored)
+        if loaded != savedViews { savedViews = loaded }
+        if let open = savedView, view(open) == nil { savedView = nil }
+    }
+
+    /// A view that cannot be written as text changes nothing, here or in the vault.
+    private func keep(_ saved: SavedView) {
+        guard let text = saved.text else { return }
+        viewEdits += 1
+        savedViews = SavedView.sorted(savedViews.filter { $0.id != saved.id } + [saved])
+        writeView(saved.id.uuidString, text)
+    }
+
+    private func dropView(_ id: UUID) {
+        guard view(id) != nil else { return }
+        viewEdits += 1
+        savedViews.removeAll { $0.id == id }
+        if savedView == id { savedView = nil }
+        writeView(id.uuidString, nil)
+    }
+
+    private func writeView(_ key: String, _ text: String?) {
+        writeBeside({ vault in try await vault.setShared(.views, key, text) }) { [weak self] in
+            self?.queueReread(.views, edits: \.viewEdits) { self?.applyViews($0) }
         }
     }
 }

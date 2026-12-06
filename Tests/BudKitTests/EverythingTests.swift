@@ -1,0 +1,64 @@
+import XCTest
+@testable import BudKit
+
+final class EverythingTests: XCTestCase {
+    /// An area with folders, a project and documents, a second area, and a closed one.
+    private func world() -> (Tree, [String: UUID], Set<UUID>) {
+        let letter = Bud(text: "Newsletter", order: 0, emoji: "📰")
+        let home = Bud(text: "Home", order: 1, emoji: "🏡")
+        let closed = Bud(text: "Old zine", state: .done, order: 2)
+        let desk = Bud(text: "Editorial desk", parent: letter.id, order: 1)
+        let style = Bud(text: "Style guide", parent: letter.id, order: 0, body: "Short sentences.")
+        let review = Bud(text: "Architecture review", parent: desk.id, order: 0, body: "Notes")
+        let ship = Bud(text: "Ship issue 12", state: .open, parent: desk.id, order: 1)
+        let steps = (0..<6).map { Bud(text: "Step \($0)", state: .open, parent: ship.id, order: Double($0)) }
+        let finished = Bud(text: "Proofread", state: .done, parent: ship.id, order: 9)
+        let rota = Bud(text: "On-call rota", parent: desk.id, order: 2, body: "Mondays")
+        let loose = Bud(text: "Buy stamps", state: .open, parent: desk.id, order: 3)
+        let empty = Bud(text: "Hiring", parent: letter.id, order: 2)
+        let kitchen = Bud(text: "Kitchen", parent: home.id, order: 0)
+        let buds = [letter, home, closed, desk, style, review, ship, finished, rota, loose, empty, kitchen] + steps
+        let ids = Dictionary(uniqueKeysWithValues: buds.map { ($0.text, $0.id) })
+        return (Tree(buds: buds), ids, [desk.id, empty.id, kitchen.id])
+    }
+
+    private func rows(_ tree: Tree, folders: Set<UUID>, open: Set<UUID>) -> [EverythingRow] {
+        EverythingTree.rows(
+            tree: tree, isFolder: { id in tree.bud(id)?.parent == rootID || folders.contains(id) },
+            isProject: { id in tree.bud(id)?.isTodo == true && !tree.todosInside(id).isEmpty }, open: open)
+    }
+
+    func testClosedItListsEveryAreaWithWhatItHolds() {
+        let (tree, _, folders) = world()
+        let shown = rows(tree, folders: folders, open: [])
+        XCTAssertEqual(shown.map(\.name), ["Newsletter", "Home"], "a closed area is in the Archive")
+        XCTAssertEqual(shown.map(\.emoji), ["📰", "🏡"])
+        XCTAssertEqual(shown.map(\.count), ["13", "1"], "every bud not closed below it")
+        XCTAssertEqual(shown.map(\.opens), [true, true])
+        XCTAssertEqual(shown.map(\.kind), [.area, .area])
+    }
+
+    func testAnOpenAreaListsFoldersFirstThenItsPagesAndAProjectCountsItsOpenToDos() {
+        let (tree, ids, folders) = world()
+        let shown = rows(tree, folders: folders, open: [ids["Newsletter"]!, ids["Editorial desk"]!])
+        XCTAssertEqual(shown.map(\.name), [
+            "Newsletter", "Editorial desk", "Architecture review", "Ship issue 12", "On-call rota", "Hiring", "Style guide", "Home",
+        ])
+        XCTAssertEqual(shown.map(\.depth), [0, 1, 2, 2, 2, 1, 1, 0])
+        XCTAssertEqual(shown.map(\.kind), [.area, .folder, .document, .project, .document, .folder, .document, .area])
+        XCTAssertEqual(shown[1].count, "10")
+        XCTAssertEqual(shown[3].count, "6 to-dos")
+        XCTAssertNil(shown[2].count)
+        XCTAssertFalse(shown.contains { $0.name == "Buy stamps" }, "a plain to-do is no page")
+        XCTAssertFalse(shown[5].opens, "an empty folder has nothing to open")
+        XCTAssertNil(shown[5].count)
+        XCTAssertFalse(shown[3].opens, "a project opens as its page")
+    }
+
+    func testAFolderAskedOpenUnderAClosedOneStaysHidden() {
+        let (tree, ids, folders) = world()
+        let shown = rows(tree, folders: folders, open: [ids["Editorial desk"]!])
+        XCTAssertEqual(shown.map(\.name), ["Newsletter", "Home"])
+        XCTAssertEqual(shown.map(\.isOpen), [false, false])
+    }
+}

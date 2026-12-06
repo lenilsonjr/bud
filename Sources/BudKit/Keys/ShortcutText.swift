@@ -55,11 +55,13 @@ public enum ShortcutText {
     }
 
     /// Go anywhere's footer, its keys read off the window's layout: on the sidebar's face a pick
-    /// opens its page, so there is neither canvas nor Files to name.
+    /// opens its page, so there is neither canvas nor Files to name, and typing searches.
     public static func paletteFooter(_ keys: KeyLayout, dayFace: Bool = false) -> String {
         let key = { (id: Command.ID) in keys.key(for: id).label }
+        if dayFace {
+            return "\(key(.choose)) open · \(key(.rowUp))\(key(.rowDown)) pick · type to search every bud · \(key(.close)) close"
+        }
         let move = "\(key(.rowUp))\(key(.rowDown)) move · \(key(.close)) back"
-        if dayFace { return "\(key(.choose)) open · \(move)" }
         return "\(key(.choose)) center on canvas · \(key(.openInFiles)) open in Files · \(move)"
     }
 

@@ -83,7 +83,7 @@ final class ShortcutTextTests: XCTestCase {
 
     func testThePalettesFooterNamesOnlyWhatThePickDoesOnTheFaceThatIsOn() {
         let keys = KeyLayout(defaults: UserDefaults(suiteName: "footer-\(UUID())")!, desktop: false)
-        XCTAssertEqual(ShortcutText.paletteFooter(keys, dayFace: true), "↩ open · ↑↓ move · Esc back")
+        XCTAssertEqual(ShortcutText.paletteFooter(keys, dayFace: true), "↩ open · ↑↓ pick · type to search every bud · Esc close")
         XCTAssertEqual(ShortcutText.paletteFooter(keys), "↩ center on canvas · ⌘↩ open in Files · ↑↓ move · Esc back")
     }
 }
