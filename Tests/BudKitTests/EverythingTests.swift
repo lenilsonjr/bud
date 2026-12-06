@@ -52,7 +52,24 @@ final class EverythingTests: XCTestCase {
         XCTAssertFalse(shown.contains { $0.name == "Buy stamps" }, "a plain to-do is no page")
         XCTAssertFalse(shown[5].opens, "an empty folder has nothing to open")
         XCTAssertNil(shown[5].count)
-        XCTAssertFalse(shown[3].opens, "a project opens as its page")
+        XCTAssertFalse(shown[3].opens, "a project with only to-dos inside has no rows to open")
+    }
+
+    func testAPageUnderADocumentOrAProjectIsReachable() {
+        let (tree, ids, folders) = world()
+        var more = tree
+        let review = ids["Architecture review"]!, ship = ids["Ship issue 12"]!
+        let appendix = more.add("Appendix", todo: false, under: review)
+        let brief = more.add("Printer brief", todo: false, under: ship)
+        let closed = rows(more, folders: folders, open: [ids["Newsletter"]!, ids["Editorial desk"]!])
+        XCTAssertEqual(closed.first { $0.id == review }?.opens, true)
+        XCTAssertEqual(closed.first { $0.id == ship }?.opens, true)
+        let opened = rows(more, folders: folders, open: [ids["Newsletter"]!, ids["Editorial desk"]!, review, ship])
+        let names = opened.map(\.name)
+        XCTAssertEqual(names.firstIndex(of: "Appendix"), names.firstIndex(of: "Architecture review")! + 1)
+        XCTAssertEqual(names.firstIndex(of: "Printer brief"), names.firstIndex(of: "Ship issue 12")! + 1)
+        XCTAssertEqual(opened.first { $0.id == appendix.id }?.depth, 3)
+        XCTAssertEqual(opened.first { $0.id == brief.id }?.kind, .document)
     }
 
     func testAFolderAskedOpenUnderAClosedOneStaysHidden() {
