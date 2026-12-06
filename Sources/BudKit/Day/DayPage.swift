@@ -158,6 +158,7 @@ struct DayPage: View {
                 }
                 .contentShape(Rectangle())
                 .budDraggable(bud.id)
+                .budMenu(bud.id, store: store, template: false)
             }
         }
         .padding(16)

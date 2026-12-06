@@ -139,6 +139,9 @@ public final class TodoFocus: ObservableObject {
     @Published public private(set) var unfolded: Set<String> = []
     /// The line the keyboard is on, ringed: ↑ and ↓ move it, ↩ opens it, Space checks it.
     @Published public var selected: String?
+    /// The to-do whose card is asked to open its title as a field, by Rename from the menu; the
+    /// card clears it once the field shows.
+    @Published public var renaming: UUID?
 
     public init() {}
 
@@ -178,7 +181,15 @@ public final class TodoFocus: ObservableObject {
         card = id
     }
 
-    public func close() { (open, card) = (nil, nil) }
+    public func close() { (open, card, renaming) = (nil, nil, nil) }
+
+    /// Rename from the menu: rings `line` and opens its card, the one open before closing,
+    /// with its title asked to be a field.
+    public func rename(_ line: TodoLine) {
+        selected = line.id
+        if open != line.id || card != line.bud.id { (open, card) = (line.id, line.bud.id) }
+        renaming = line.bud.id
+    }
 
     /// Unfolds or folds the to-dos inside the line with id `line`.
     public func toggleFold(_ line: String) {

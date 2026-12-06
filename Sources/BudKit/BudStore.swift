@@ -1012,13 +1012,22 @@ public final class BudStore: ObservableObject {
     /// its row, a folder or a document as Files opens it, a project over the row open now. The
     /// page takes `naming` when it shows; the rename itself is `rename(_:to:)`.
     public func rename(page id: UUID) {
+        guard openPage(id) else { return }
+        naming = id
+    }
+
+    /// Opens the bud's own page the way the app opens it, by `pageKind`: an area its row, a
+    /// project over the row open now, a folder or a document as Files opens it. False for a bud
+    /// with no page.
+    @discardableResult
+    public func openPage(_ id: UUID) -> Bool {
         switch pageKind(id) {
         case .area: show(.area(id))
         case .project: openProject(id)
         case .folder, .document: openAsFile(id)
-        case nil: return
+        case nil: return false
         }
-        naming = id
+        return true
     }
 
     /// Takes a rename back, and the links it rewrote, where nothing has changed them since.
@@ -1650,6 +1659,10 @@ public final class BudStore: ObservableObject {
 
     /// Buds made as folders here, so a vault with no folder still lists them as folders.
     @Published public private(set) var madeFolders: Set<UUID> = []
+
+    /// Counts each file renamed, moved or trashed from a listing, and each Undo of one, so an
+    /// open listing reads its folder again: a file is no bud, so the tree does not change.
+    @Published public internal(set) var filesChanged = 0
 
     /// What the folder of `id`'s children holds, as the vault reads it, with the modified date
     /// of each bud's file read off the main actor; empty when it cannot be read.
@@ -2466,11 +2479,7 @@ extension BudStore {
         case .move(let place):
             return move(id, under: place)
         case .archive:
-            if tree.openCount(under: id) > 0 {
-                modal = .archiveBranch(id: id)
-                return false
-            }
-            archive(id, cascade: false)
+            return fileInArchive(id)
         case .close:
             tick(id)
             return tree.bud(id)?.isDone == true
@@ -2480,6 +2489,20 @@ extension BudStore {
                 Task { @MainActor in self?.set(.done, on: [id]) }
             })
         }
+        return true
+    }
+
+    /// Archive, from the Archive row or the bud menu: a to-do with open to-dos inside asks first,
+    /// through the Close branch dialog, whether they close with it; any other files at once.
+    /// Returns whether it was filed now.
+    @discardableResult
+    public func fileInArchive(_ id: UUID) -> Bool {
+        guard tree.bud(id) != nil else { return false }
+        if tree.openCount(under: id) > 0 {
+            modal = .archiveBranch(id: id)
+            return false
+        }
+        archive(id, cascade: false)
         return true
     }
 

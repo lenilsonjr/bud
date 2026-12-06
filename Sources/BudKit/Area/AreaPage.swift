@@ -48,6 +48,12 @@ struct AreaPage: View {
     @FocusState private var focused: Bool
     /// Whether the title is a field, its name being typed.
     @State private var naming = false
+    /// The file whose name is a field, by its row's id, and the name as it is typed.
+    @State private var renamingFile: String?
+    @State private var fileDraft = ""
+    @FocusState private var fileNaming: Bool
+    /// The file Move to… is picking a folder for.
+    @State private var movingFile: ListingRow?
 
     var body: some View {
         let model = store.areaListing(id, contents: contents, describe: Self.describe)
@@ -86,7 +92,7 @@ struct AreaPage: View {
         .focused($focused)
         .focusEffectDisabled()
         // Every key is the name's own while it is typed.
-        .onDayKeys({ naming ? nil : DayKeys.areaAction(for: $0, gallery: shown == .gallery, in: keys) }) { perform($0, rows: model.rows) }
+        .onDayKeys({ naming || renamingFile != nil ? nil : DayKeys.areaAction(for: $0, gallery: shown == .gallery, in: keys) }) { perform($0, rows: model.rows) }
         // One selection on the page: a ringed to-do clears the listing's row, a row the to-do's
         // ring. The to-dos' list takes the keys while it has the keyboard and leaves the rest
         // (⌘↑, the rows' keys) to the page.
@@ -105,6 +111,16 @@ struct AreaPage: View {
         .task(id: store.tree) {
             contents = await store.contents(of: id)
             away = await missing(contents.listing)
+        }
+        // A file renamed, moved or trashed from its menu, or put back, is no change to the tree.
+        .onChange(of: store.filesChanged) { _, _ in
+            Task {
+                contents = await store.contents(of: id)
+                away = await missing(contents.listing)
+            }
+        }
+        .sheet(item: $movingFile) { row in
+            if case .path(let path) = row.target { MoveToPicker(store: store, file: row.name, at: path) }
         }
         .onChange(of: id) { _, _ in picked = nil }
         .onAppear { [views, tree = store.tree] in views.forget { tree.bud($0) != nil } }
@@ -129,6 +145,7 @@ struct AreaPage: View {
                             .buttonStyle(.plain)
                             .textRole(.label)
                             .foregroundStyle(Theme.text2)
+                            .budMenu(crumb, store: store, template: false)
                             .budDropTarget { store.land($0, on: .into(crumb)) }
                         Image(systemName: "chevron.right").imageScale(.small).foregroundStyle(Theme.text3)
                     }
@@ -201,10 +218,7 @@ struct AreaPage: View {
             }
             .foregroundStyle(Theme.text2)
             .frame(width: 20)
-            Text(row.name)
-                .textRole(row.kind == .project ? .cardTitle : .body)
-                .foregroundStyle(Theme.text)
-                .lineLimit(1)
+            rowName(row, role: row.kind == .project ? .cardTitle : .body)
         }
         return line(
             name: name,
@@ -219,6 +233,7 @@ struct AreaPage: View {
         .contentShape(Rectangle())
         .modifier(Opens(row: row, select: { select(row) }, open: { open(row) }))
         .modifier(Drags(row: row, store: store))
+        .modifier(menu(row))
         .accessibilityHint(gone ? AreaListing.awayText : "")
     }
 
@@ -308,7 +323,7 @@ struct AreaPage: View {
                     if let emoji = row.emoji { Text(emoji) } else { Image(systemName: Self.icon(row.kind)) }
                 }
                 .foregroundStyle(Theme.text2)
-                Text(row.name).textRole(.body).foregroundStyle(Theme.text).lineLimit(1)
+                rowName(row, role: .body)
             }
             Text(card.caption).textRole(.mono).foregroundStyle(Theme.text3).lineLimit(1)
         }
@@ -318,6 +333,141 @@ struct AreaPage: View {
         .contentShape(Rectangle())
         .modifier(Opens(row: row, select: { select(row) }, open: { open(row) }))
         .modifier(Drags(row: row, store: store))
+        .modifier(menu(row))
+    }
+
+    /// A row's or a card's name, or the field it becomes while a file is renamed: Return
+    /// renames it on disk, Escape or leaving it keeps the name it has.
+    @ViewBuilder
+    private func rowName(_ row: ListingRow, role: TextRole) -> some View {
+        if renamingFile == row.id {
+            TextField("Name", text: $fileDraft)
+                .textFieldStyle(.plain)
+                .textRole(role)
+                .foregroundStyle(Theme.text)
+                .focused($fileNaming)
+                .onSubmit { commitFileName(row) }
+                #if os(macOS)
+                .onExitCommand { renamingFile = nil }
+                #else
+                .submitLabel(.done)
+                .onKeyPress(.escape) {
+                    renamingFile = nil
+                    return .handled
+                }
+                #endif
+                .onChange(of: fileNaming) { _, now in if !now, renamingFile == row.id { renamingFile = nil } }
+                .onAppear { fileNaming = true }
+        } else {
+            Text(row.name)
+                .textRole(role)
+                .foregroundStyle(Theme.text)
+                .lineLimit(1)
+        }
+    }
+
+    private func commitFileName(_ row: ListingRow) {
+        guard renamingFile == row.id, case .path(let path) = row.target else { return }
+        renamingFile = nil
+        store.renameFile(path, to: fileDraft)
+    }
+
+    /// The menu a row or a card carries: the bud menu for a bud, the file menu for a file or a
+    /// repository.
+    private func menu(_ row: ListingRow) -> some ViewModifier {
+        RowMenu(
+            row: row, store: store, items: FileMenuModel.items(for: row, mac: Self.mac, away: isAway(row)),
+            perform: { perform($0, on: row) })
+    }
+
+    #if os(macOS)
+    static let mac = true
+    #else
+    static let mac = false
+    #endif
+
+    /// What a file's or a repository's menu item does.
+    private func perform(_ item: FileMenuItem, on row: ListingRow) {
+        guard case .path(let path) = row.target else { return }
+        switch item {
+        case .open:
+            open(row)
+        case .preview:
+            if let url = fileURL(path) { preview = url }
+        case .reveal:
+            #if os(macOS)
+            if let url = fileURL(path) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+            #else
+            break
+            #endif
+        case .rename:
+            select(row)
+            fileDraft = row.name
+            renamingFile = row.id
+        case .moveTo:
+            movingFile = row
+        case .trash:
+            if selected == row.id { selected = nil }
+            store.trashFile(path)
+        case .copyPath:
+            guard let url = fileURL(path) else { return }
+            #if os(macOS)
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(url.path, forType: .string)
+            #elseif os(iOS)
+            UIPasteboard.general.string = url.path
+            #endif
+        }
+    }
+
+    /// The bud menu on a bud's row or card; on a file's or a repository's, its own items, and
+    /// none on one this device does not hold.
+    private struct RowMenu: ViewModifier {
+        let row: ListingRow
+        let store: BudStore
+        let items: [FileMenuItem]
+        let perform: (FileMenuItem) -> Void
+
+        func body(content: Content) -> some View {
+            if case .bud(let id) = row.target {
+                content.budMenu(id, store: store, template: false)
+            } else if items.isEmpty {
+                content
+            } else {
+                content.contextMenu {
+                    ForEach(items, id: \.self) { item in
+                        if item == .trash { Divider() }
+                        Button(Self.title(item), systemImage: Self.icon(item), role: item == .trash ? .destructive : nil) {
+                            perform(item)
+                        }
+                    }
+                }
+            }
+        }
+
+        static func title(_ item: FileMenuItem) -> String {
+            switch item {
+            case .open: return "Open"
+            case .preview: return "Preview"
+            case .reveal: return "Reveal in Finder"
+            case .rename: return "Rename…"
+            case .moveTo: return "Move to…"
+            case .trash: return "Trash"
+            case .copyPath: return "Copy path"
+            }
+        }
+
+        static func icon(_ item: FileMenuItem) -> String {
+            switch item {
+            case .open: return "arrow.up.left.and.arrow.down.right"
+            case .preview: return "eye"
+            case .reveal: return "folder"
+            case .rename: return "pencil"
+            case .moveTo: return "arrow.turn.down.right"
+            case .trash: return "trash"
+            case .copyPath: return "doc.on.doc"
+            }
+        }
     }
 
     @ViewBuilder
@@ -423,6 +573,8 @@ struct AreaPage: View {
         switch action {
         case .goInside(let folder), .openPage(let folder):
             store.openAsFile(folder)
+        case .openProject(let project):
+            store.openProject(project)
         case .openFile(let path):
             guard let url = fileURL(path) else { return }
             #if os(macOS)

@@ -1,0 +1,143 @@
+import Foundation
+
+/// One item of the bud menu, in the order `BudMenuModel.items` lists them.
+public enum BudMenuItem: Hashable, Sendable {
+    case open
+    /// The classic face only, away from Files.
+    case openAsFile
+    case rename
+    case chooseEmoji
+    case removeEmoji
+    case close
+    case reopen
+    case today
+    /// A to-do with a time on its `when`: the time comes off, the day stays.
+    case unschedule
+    case makeTodo
+    case addInside
+    case moveEarlier
+    case moveLater
+    case moveTo
+    case tag
+    case keepAsTemplate
+    case archive
+    case trash
+}
+
+/// Where a bud menu opens: which face, and what the surface around the bud offers.
+public struct BudMenuPlace: Hashable, Sendable {
+    /// Whether the day face shows: it renames every bud and offers its emoji; the classic face
+    /// renames only where the surface has a name field and offers Open as file.
+    public var dayFace: Bool
+    /// Whether Files shows now, where Open as file would change nothing.
+    public var inFiles: Bool
+    /// Whether the surface has its own way to rename the bud in place.
+    public var renamesInPlace: Bool
+    /// Move earlier and Move later: only where every sibling is on screen.
+    public var reorder: Bool
+    /// Tag…, where the surface has the tag picker.
+    public var tags: Bool
+    /// Keep as template, where the menu offered it before the day face's rows had one.
+    public var template: Bool
+
+    public init(
+        dayFace: Bool, inFiles: Bool = true, renamesInPlace: Bool = false, reorder: Bool = false, tags: Bool = true,
+        template: Bool = true
+    ) {
+        self.dayFace = dayFace
+        self.inFiles = inFiles
+        self.renamesInPlace = renamesInPlace
+        self.reorder = reorder
+        self.tags = tags
+        self.template = template
+    }
+}
+
+/// The items of the bud menu for one bud, told from the tree alone, so every row that carries
+/// the menu draws the same list in the same order: Open, Rename, the emoji, then what changes
+/// its state (Close or Reopen, Today, Unschedule, Make a to-do), then Add inside, Move to and
+/// Tag, then Archive, and Trash last. An item that does not apply is left out.
+public enum BudMenuModel {
+    /// `kind` is what the bud opens as (`BudStore.pageKind`): a folder, a document or a project
+    /// carries an emoji, a plain to-do does not.
+    public static func items(
+        for id: UUID, in tree: Tree, kind: PageKind?, at place: BudMenuPlace, today: Date, calendar: Calendar
+    ) -> [BudMenuItem] {
+        guard id != rootID, let bud = tree.bud(id) else { return [] }
+        var items: [BudMenuItem] = [.open]
+        if !place.dayFace, !place.inFiles { items.append(.openAsFile) }
+        if place.dayFace || place.renamesInPlace { items.append(.rename) }
+        if place.dayFace, wearsEmoji(bud, kind: kind) {
+            items.append(.chooseEmoji)
+            if AreaRow(bud).emoji != nil { items.append(.removeEmoji) }
+        }
+        if bud.isTodo { items.append(bud.isDone ? .reopen : .close) }
+        if BudDrag.offersToday(id, in: tree, today: today, calendar: calendar) { items.append(.today) }
+        if isTimed(bud, calendar: calendar) { items.append(.unschedule) }
+        if !bud.isTodo { items.append(.makeTodo) }
+        items.append(.addInside)
+        if place.reorder {
+            if tree.sibling(of: id, offset: -1) != nil { items.append(.moveEarlier) }
+            if tree.sibling(of: id, offset: 1) != nil { items.append(.moveLater) }
+        }
+        items.append(.moveTo)
+        if place.tags { items.append(.tag) }
+        let ancestors = tree.ancestors(of: id)
+        if place.template, !ancestors.contains(warehouseID), !ancestors.contains(inboxID) {
+            items.append(.keepAsTemplate)
+        }
+        if BudDrag.action(for: id, on: .archive, in: tree, today: today, calendar: calendar) == .archive {
+            items.append(.archive)
+        }
+        items.append(.trash)
+        return items
+    }
+
+    /// Whether the bud has a page whose title carries an emoji: an area, a folder, a document
+    /// or a project. A plain to-do opens as a card, which draws none.
+    static func wearsEmoji(_ bud: Bud, kind: PageKind?) -> Bool {
+        switch kind {
+        case .area, .folder, .project: return true
+        case .document: return !bud.isTodo
+        case nil: return false
+        }
+    }
+
+    /// A to-do whose `when` has a time, not only a day: Unschedule takes the time off.
+    static func isTimed(_ bud: Bud, calendar: Calendar) -> Bool {
+        guard bud.isTodo, let when = bud.when else { return false }
+        return calendar.startOfDay(for: when) != when
+    }
+}
+
+/// The menu of a file or a repository in an area's listing: neither is a bud, so neither has the
+/// bud menu.
+public enum FileMenuItem: Hashable, Sendable {
+    case open
+    /// Quick Look, what Space does.
+    case preview
+    /// The Mac only.
+    case reveal
+    case rename
+    case moveTo
+    case trash
+    case copyPath
+}
+
+public enum FileMenuModel {
+    /// A file: Open, Preview, Reveal in Finder (the Mac), Rename, Move to, Trash. A repository:
+    /// Reveal in Finder (the Mac) and Copy path; it is never opened, moved or trashed as buds
+    /// are. A row this device does not hold, or one that is a bud, has none. `mac` says
+    /// whether Finder is there to reveal in.
+    public static func items(for row: ListingRow, mac: Bool, away: Bool = false) -> [FileMenuItem] {
+        guard case .path = row.target, !away else { return [] }
+        switch row.kind {
+        case .file:
+            return [.open, .preview] + (mac ? [.reveal] : []) + [.rename, .moveTo, .trash]
+        case .repository:
+            return (mac ? [.reveal] : []) + [.copyPath]
+        case .folder, .project, .document:
+            return []
+        }
+    }
+}

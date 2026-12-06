@@ -33,8 +33,10 @@ public struct ListingRow: Hashable, Sendable, Identifiable {
 public enum ListingAction: Hashable, Sendable {
     /// A folder: the page goes inside it.
     case goInside(UUID)
-    /// A document or a project: its page.
+    /// A document: its page.
     case openPage(UUID)
+    /// A project: the project's page, as Projects opens it, not its document.
+    case openProject(UUID)
     /// A file: the system's default app, by its path in the vault.
     case openFile(String)
     /// A repository: shown where it lives, never opened as buds.
@@ -159,6 +161,7 @@ public struct AreaListing: Hashable, Sendable {
     public static func action(for row: ListingRow) -> ListingAction {
         switch (row.kind, row.target) {
         case (.folder, .bud(let id)): return .goInside(id)
+        case (.project, .bud(let id)): return .openProject(id)
         case (_, .bud(let id)): return .openPage(id)
         case (.repository, .path(let path)): return .reveal(path)
         case (_, .path(let path)): return .openFile(path)

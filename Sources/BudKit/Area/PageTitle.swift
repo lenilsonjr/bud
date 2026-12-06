@@ -118,7 +118,7 @@ struct PageTitle<Below: View>: View {
                 }
                 #endif
                 .onChange(of: naming) { _, now in
-                    if now { selectAllText() } else { commit() }
+                    if now { selectAllInFocusedField() } else { commit() }
                 }
                 .onAppear { naming = true }
         } else {
@@ -152,18 +152,19 @@ struct PageTitle<Below: View>: View {
         onTaken()
         draft = name
     }
+}
 
-    /// Selects the whole name in the field that just took focus, so typing replaces it: on the
-    /// Mac its field editor, once the window has made it the first responder.
-    private func selectAllText() {
-        #if os(macOS)
-        DispatchQueue.main.async {
-            (NSApp.keyWindow?.firstResponder as? NSTextView)?.selectAll(nil)
-        }
-        #elseif os(iOS)
-        UIApplication.shared.sendAction(#selector(UIResponder.selectAll(_:)), to: nil, from: nil, for: nil)
-        #endif
+/// Selects the whole name in the field that just took focus, so typing replaces it: on the Mac
+/// its field editor, once the window has made it the first responder.
+@MainActor
+func selectAllInFocusedField() {
+    #if os(macOS)
+    DispatchQueue.main.async {
+        (NSApp.keyWindow?.firstResponder as? NSTextView)?.selectAll(nil)
     }
+    #elseif os(iOS)
+    UIApplication.shared.sendAction(#selector(UIResponder.selectAll(_:)), to: nil, from: nil, for: nil)
+    #endif
 }
 
 extension PageTitle where Below == EmptyView {

@@ -15,6 +15,8 @@ struct MonthGridView: View {
     let onMove: (DateKey, UUID, Date) -> Void
     /// A bar's body let go some whole days on: the bud and the days.
     var onShift: (UUID, Int) -> Void = { _, _ in }
+    /// The store each item's bud menu writes to; nil for none.
+    var store: BudStore? = nil
     @Environment(\.stillCalendarDrag) private var stillDrag
     /// The end or item in hand and where the pointer is, in the rows' space.
     @State private var inHand: CalendarDrag? = nil
@@ -138,6 +140,7 @@ struct MonthGridView: View {
             }
             ForEach(items) { item in
                 itemRow(item, lifted: false)
+                    .budMenu(ifAny: item.entry, store: store)
                     .opacity(moving?.entry == item.entry ? Self.liftedOpacity : 1)
                     .gesture(lift(item.entry, item.isDue ? DateKey.due : DateKey.when, size: size))
             }

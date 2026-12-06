@@ -83,6 +83,26 @@ final class TodoCardTests: XCTestCase {
         XCTAssertEqual(focus.unfolded, [])
     }
 
+    func testRenameOpensTheCardWithItsTitleAskedForAndKeepsItOpen() {
+        let lookup = TodoLookup(tree())
+        let lines = TodoLine.lines([issue.id, friday.id], in: lookup, unfolded: [])
+        let focus = TodoFocus()
+        focus.toggleOpen(lines[0])
+        focus.rename(lines[1])
+        XCTAssertEqual(focus.open, lines[1].id, "the card open before closes")
+        XCTAssertEqual(focus.card, friday.id)
+        XCTAssertEqual(focus.selected, lines[1].id)
+        XCTAssertEqual(focus.renaming, friday.id)
+        focus.renaming = nil
+        focus.rename(lines[1])
+        XCTAssertEqual(focus.open, lines[1].id, "Rename on the open card leaves it open")
+        focus.goInside(review.id)
+        focus.rename(lines[1])
+        XCTAssertEqual(focus.card, friday.id, "and shows the line's own to-do again")
+        focus.close()
+        XCTAssertNil(focus.renaming, "closing drops the ask")
+    }
+
     func testTheNoteKeepsEveryLineThatIsNotATodoInside() {
         var tree = tree()
         tree.setBody(friday.id, "Warm.\n- [[Review the onboarding flow]]\n- [[Q4 roadmap]]\n- [[Nowhere]]\n- [[Friday focus]]\n```\n- [[Pick a name]]\n```")

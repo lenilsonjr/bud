@@ -26,6 +26,17 @@ struct MoveToPicker: View {
         pick = { [store] parent in store.move(bud.id, under: parent) }
     }
 
+    /// A file of an area's listing, by its path in the vault: it moves into the picked bud's
+    /// folder on disk.
+    init(store: BudStore, file name: String, at path: String) {
+        self.store = store
+        subject = name
+        heading = "Move to…"
+        action = "move here"
+        find = { tree, query in MoveTargets(tree: tree).matching(query, for: UUID()) }
+        pick = { [store] parent in store.moveFile(path, into: parent) }
+    }
+
     /// File, from Left from: the areas only.
     init(store: BudStore, filing bud: Bud) {
         self.store = store
