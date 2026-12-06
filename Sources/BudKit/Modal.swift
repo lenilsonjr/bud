@@ -219,10 +219,13 @@ struct ModalHost: View {
                 if let bud = store.tree.bud(id) { tagPicker(bud) }
             case .emoji(let id):
                 if let bud = store.tree.bud(id) {
-                    AreaEmojiPicker(current: AreaRow(bud).emoji) { picked in
-                        store.pickEmoji(id, picked)
-                        store.modal = nil
-                    }
+                    let kind = store.pageKind(id)
+                    AreaEmojiPicker(
+                        current: AreaRow(bud).emoji, folderIcon: kind == .area || kind == .folder,
+                        choose: { picked in
+                            store.pickEmoji(id, picked)
+                            store.modal = nil
+                        }, cancel: { store.modal = nil })
                 }
             }
         }
