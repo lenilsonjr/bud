@@ -614,6 +614,21 @@ impl Vault {
         // The pictures in the bud's folder moved with it.
         attachments::relocate(&tx, old_dir, new_dir)?;
         tx.commit()?;
+        // A finished chapter names the area it left by path: it follows the area too.
+        let chapters: Vec<(String, Option<String>, String)> = {
+            let mut stmt = conn.prepare(
+                "SELECT path, closed, closed_from FROM buds WHERE closed_from IS NOT NULL",
+            )?;
+            let found = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+            found.collect::<std::result::Result<_, _>>()?
+        };
+        drop(conn);
+        for (path, closed, from) in chapters {
+            if let Some(now) = follow(&from) {
+                // The move has happened: a chapter that cannot be written keeps the old path.
+                let _ = self.set_closed(&path, closed.as_deref(), Some(&now));
+            }
+        }
         Ok(new_path)
     }
 }
