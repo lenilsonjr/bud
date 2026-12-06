@@ -255,3 +255,38 @@ fn a_close_and_the_area_it_left_are_written_read_back_and_removed() {
     let bud = vault.bud("Set up the sender.md").unwrap().unwrap();
     assert_eq!((bud.closed, bud.closed_from), (None, None));
 }
+
+#[test]
+fn a_chapter_follows_the_area_it_left_through_a_rename_and_a_move() {
+    let (mut vault, dir, _index) = vault_with(&[
+        ("Home.md", "The house\n"),
+        ("Home/Paint the fence.md", "---\nstate: open\n---\n"),
+        ("Studio.md", "The studio\n"),
+        ("Move the press.md", "---\nstate: done\n---\n"),
+    ]);
+    vault
+        .set_closed("Move the press.md", Some("2026-11-02"), Some("Home.md"))
+        .unwrap();
+
+    let renamed = vault.rename("Home.md", "House").unwrap();
+    assert_eq!(renamed, "House.md");
+    let bud = vault.bud("Move the press.md").unwrap().unwrap();
+    assert_eq!(bud.closed_from.as_deref(), Some("House.md"));
+    assert_eq!(bud.closed.as_deref(), Some("2026-11-02"));
+    let text = std::fs::read_to_string(dir.path().join("Move the press.md")).unwrap();
+    assert!(text.contains("closed-from: House.md\n"), "{text}");
+
+    let moved = vault.move_to("House.md", Some("Studio.md")).unwrap();
+    assert_eq!(moved, "Studio/House.md");
+    let bud = vault.bud("Move the press.md").unwrap().unwrap();
+    assert_eq!(bud.closed_from.as_deref(), Some("Studio/House.md"));
+
+    // A bud that left no area is untouched.
+    let other = vault.bud("Paint the fence.md");
+    assert!(other.unwrap().is_none());
+    let fence = vault
+        .bud("Studio/House/Paint the fence.md")
+        .unwrap()
+        .unwrap();
+    assert_eq!(fence.closed_from, None);
+}
