@@ -29,9 +29,8 @@ struct ArchivePage: View {
     private func row(_ thread: Bud) -> some View {
         let inside = store.tree.descendants(of: thread.id).count
         let lede = store.tree.lede(of: thread.id)
-        // Neither the area a chapter came from nor the day it closed is recorded yet; the line
-        // and the menu name them once the tree keeps them.
-        let caption = PlaceText.archiveCaption(area: nil, closed: nil, inside: inside, compact: compact)
+        let facts = PlaceText.archiveFacts(of: thread, in: store.tree, calendar: store.calendar)
+        let caption = PlaceText.archiveCaption(area: facts.area, closed: facts.closed, inside: inside, compact: compact)
         return HStack(alignment: .top, spacing: 12) {
             RowMark(bud: thread, onTick: { store.tick(thread.id) })
             VStack(alignment: .leading, spacing: 2) {
@@ -60,7 +59,7 @@ struct ArchivePage: View {
         .rowHairline()
         .contentShape(Rectangle())
         .onTapGesture { store.openAsFile(thread.id) }
-        .contextMenu { ArchiveMenuItems(id: thread.id, area: nil, store: store) }
+        .contextMenu { ArchiveMenuItems(id: thread.id, area: facts.area, store: store) }
     }
 }
 
@@ -92,7 +91,7 @@ struct ArchiveMenuItems: View {
         switch item {
         // Under the Archive's row, the chapter's page, as a tap opens it.
         case .open: store.openAsFile(id)
-        case .reopen: store.tick(id)
+        case .reopen: store.reopenFromArchive(id)
         case .copyLink:
             if let bud = store.tree.bud(id) { Platform.copy(PlaceText.link(to: bud, in: store.tree)) }
         case .bud(let item): budMenu.perform(item)
