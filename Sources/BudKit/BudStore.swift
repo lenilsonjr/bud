@@ -1763,7 +1763,7 @@ public final class BudStore: ObservableObject {
         guard allows(id), !Command.of(id).inPlace else { return false }
         var noted = bud
         switch id {
-        case .goAnywhere, .goAnywhereDesktop: searching = true
+        case .goAnywhere, .goAnywhereDesktop: searching = Command.searching(after: id, from: searching) ?? searching
         case .capture: modal = .capture
         // Capture for the Inbox; elsewhere the page showing the target finishes it from the
         // command noted: Today focuses its add line, an area or a project opens a new card.

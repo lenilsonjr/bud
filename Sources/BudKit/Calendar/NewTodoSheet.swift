@@ -12,6 +12,8 @@ struct NewTodoSheet: View {
     /// The search's last answer, kept while the query and the tree stay as they were, so typing
     /// the name searches nothing.
     @State private var cache = SearchCache()
+    /// The name takes the keyboard as the sheet opens.
+    @FocusState private var naming: Bool
 
     var body: some View {
         let found = cache.found(draft.query, in: store)
@@ -23,6 +25,7 @@ struct NewTodoSheet: View {
                     .textStyle(TextStyle(typeface: .display, size: 22, weight: 500))
                     .foregroundStyle(Theme.text)
                     .accessibilityIdentifier("new-todo-name")
+                    .focused($naming)
                 Text(draft.slotLine(now: store.now, calendar: store.calendar))
                     .textStyle(TextStyle(typeface: .mono, size: 12, weight: 400))
                     .foregroundStyle(Theme.text2)
@@ -65,6 +68,7 @@ struct NewTodoSheet: View {
         .textRole(.body)
         .tint(Theme.leaf)
         .accessibilityIdentifier("new-todo-sheet")
+        .takesKeyboard($naming)
     }
 
     /// The day, the start and the length, as plain controls.

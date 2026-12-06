@@ -116,7 +116,8 @@ struct CommandPalette: View {
         .background(inSheet ? .clear : Theme.raised, in: RoundedRectangle(cornerRadius: Radius.sheet, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Radius.sheet, style: .continuous).stroke(inSheet ? .clear : Theme.line, lineWidth: 1))
         .shadow(color: inSheet ? .clear : Theme.shadowStrong, radius: inSheet ? 0 : 24, y: inSheet ? 0 : 12)
-        .onAppear { typing = true; picked = firstPick(in: rows) }
+        .takesKeyboard($typing)
+        .onAppear { picked = firstPick(in: rows) }
         .onChange(of: query) { _, _ in picked = firstPick(in: self.rows) }
         .onKey(.rowDown) { _ in move(1, in: rows.count); return .handled }
         .onKey(.rowUp) { _ in move(-1, in: rows.count); return .handled }

@@ -85,9 +85,9 @@ struct AddSheet: View {
         }
         .textRole(.body)
         .tint(Theme.leaf)
+        .takesKeyboard($typing)
         .onAppear {
             if case .enrich(let parent) = mode { todo = store.tree.suggestsTodo(under: parent) }
-            typing = true
         }
     }
 
