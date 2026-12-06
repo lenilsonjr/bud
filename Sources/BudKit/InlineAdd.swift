@@ -14,6 +14,47 @@ public struct WaitingLink: Equatable, Sendable {
     public var item: LinkedItem
 }
 
+/// A line that types a to-do: the text, and a pasted GitHub, Linear or ClickUp link with no
+/// title in it, set and waiting for the title typed next. The canvas bar and the day page's
+/// "Add a to-do" line both type through it.
+public struct LinkLine: Equatable, Sendable {
+    public var text = ""
+    public private(set) var waiting: WaitingLink?
+
+    public init() {}
+
+    /// The waiting link's address.
+    public var link: URL? { waiting?.url }
+
+    /// Whether Return has anything to take: a line typed, or a link waiting.
+    public var hasText: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    /// What Return plants: the title and the link it carries. A line that is only a link Bud
+    /// knows, with no title in it, plants nothing yet: the link waits and the line empties for
+    /// its title.
+    public mutating func take() -> (title: String, link: URL?)? {
+        switch InlineAdd.read(text, link: link) {
+        case .plant(let title, let link)?:
+            return (title, link)
+        case .waitForTitle(let found, let item)?:
+            waiting = WaitingLink(url: found, item: item)
+            text = ""
+            return nil
+        case nil:
+            return nil
+        }
+    }
+
+    /// A to-do was planted: the line empties and the link goes with it.
+    public mutating func planted() {
+        text = ""
+        waiting = nil
+    }
+
+    /// Lets go of a waiting link, as the link mark's clear button does.
+    public mutating func dropLink() { waiting = nil }
+}
+
 /// The inline bar on the canvas: where the next line lands, which kind it is, and the way back up
 /// after going down a level. Pure so it tests on its own; the canvas draws it and plants through
 /// the store.
@@ -23,19 +64,24 @@ public struct InlineAdd: Equatable, Sendable {
     /// Whether the next line is a to-do; a note otherwise. A note holds no waiting link, so
     /// switching to one lets the link go.
     public var todo: Bool {
-        didSet { if !todo { waiting = nil } }
+        didSet { if !todo { entry.dropLink() } }
     }
-    public var text: String = ""
+    /// The line being typed and the link waiting for its title.
+    public var entry = LinkLine()
+    public var text: String {
+        get { entry.text }
+        set { entry.text = newValue }
+    }
     /// The bud planted last at this level, the one Tab goes down into.
     public private(set) var last: UUID?
     /// The parents above this level, nearest last, for going back up.
     public private(set) var trail: [UUID] = []
     /// A pasted GitHub, Linear or ClickUp link that carried no title, and what it points at: it
     /// waits for the title typed next and goes on the to-do planted with it.
-    public private(set) var waiting: WaitingLink?
+    public var waiting: WaitingLink? { entry.waiting }
 
     /// The waiting link's address.
-    public var link: URL? { waiting?.url }
+    public var link: URL? { entry.link }
 
     /// Nothing typed and no link waiting: the bar can close without losing anything.
     public var isEmpty: Bool { line == nil && waiting == nil }
@@ -54,8 +100,7 @@ public struct InlineAdd: Equatable, Sendable {
     /// A line was planted: the bar empties and stays on the same level for the next one.
     public mutating func planted(_ id: UUID) {
         last = id
-        text = ""
-        waiting = nil
+        entry.planted()
     }
 
     /// What Return plants: the title and the link it carries. A to-do line that is only a link Bud
@@ -64,20 +109,11 @@ public struct InlineAdd: Equatable, Sendable {
     public mutating func take() -> (title: String, link: URL?)? {
         // A note keeps a link as its text; only a to-do becomes a linked item.
         guard todo else { return line.map { ($0, nil) } }
-        switch Self.read(text, link: link) {
-        case .plant(let title, let link)?:
-            return (title, link)
-        case .waitForTitle(let found, let item)?:
-            waiting = WaitingLink(url: found, item: item)
-            text = ""
-            return nil
-        case nil:
-            return nil
-        }
+        return entry.take()
     }
 
     /// Lets go of a waiting link, as the link mark's clear button does.
-    public mutating func dropLink() { waiting = nil }
+    public mutating func dropLink() { entry.dropLink() }
 
     /// What a line typed in "Add a to-do" makes. A line that is only a GitHub, Linear or ClickUp
     /// link makes a linked item: titled from the link when it carries a title, as a Linear link
@@ -129,39 +165,3 @@ public struct InlineAdd: Equatable, Sendable {
     }
 }
 
-/// The day page's "Add a to-do" line: what is typed and the link waiting for its title. A line
-/// that is only a GitHub, Linear or ClickUp link with no title in it sets the link and empties
-/// for the title, as the canvas bar does.
-public struct DayAddLine: Equatable, Sendable {
-    public var text = ""
-    public private(set) var waiting: WaitingLink?
-
-    public init() {}
-
-    /// The waiting link's address.
-    public var link: URL? { waiting?.url }
-
-    /// What Return plants: the title and the link it carries; nil while there is nothing to plant
-    /// or a link now waits for its title.
-    public mutating func take() -> (title: String, link: URL?)? {
-        switch InlineAdd.read(text, link: link) {
-        case .plant(let title, let link)?:
-            return (title, link)
-        case .waitForTitle(let found, let item)?:
-            waiting = WaitingLink(url: found, item: item)
-            text = ""
-            return nil
-        case nil:
-            return nil
-        }
-    }
-
-    /// A to-do was planted: the line empties and the link goes with it.
-    public mutating func planted() {
-        text = ""
-        waiting = nil
-    }
-
-    /// Lets go of a waiting link, as the link mark's clear button does.
-    public mutating func dropLink() { waiting = nil }
-}

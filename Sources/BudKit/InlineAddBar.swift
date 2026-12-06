@@ -23,6 +23,32 @@ struct InlineAddDraft: View {
     }
 }
 
+/// A line that types a to-do: the pasted link's chip while it waits for a title, then the field.
+/// The canvas bar and the day page's "Add a to-do" line draw it alike; each adds its own keys.
+struct LinkLineField: View {
+    @Binding var line: LinkLine
+    let placeholder: String
+    var focus: FocusState<Bool>.Binding
+    let id: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if let item = line.waiting?.item {
+                // The pasted link, set, while its title is typed.
+                Button { line.dropLink() } label: { LinkedItemChip(item: item, shown: item.shown ?? item.service.name) }
+                    .buttonStyle(.plain)
+                    .help("Remove the link")
+            }
+            TextField(line.link == nil ? placeholder : "Title", text: $line.text)
+                .textFieldStyle(.plain)
+                .textRole(.body)
+                .foregroundStyle(Theme.text)
+                .focused(focus)
+                .accessibilityIdentifier(id)
+        }
+    }
+}
+
 /// The inline bar: a kind switch and one line. Return plants and keeps the bar for the next line,
 /// Tab goes down into the bud just planted, Shift-Tab comes back up, Escape closes.
 struct InlineAddBar: View {
@@ -52,18 +78,7 @@ struct InlineAddBar: View {
             .accessibilityLabel(bar.todo ? "Switch to note" : "Switch to to-do")
             .accessibilityValue(bar.todo ? "To-do" : "Note")
             .accessibilityIdentifier("inline-add-kind")
-            if let item = bar.waiting?.item {
-                // The pasted link, set, while its title is typed.
-                Button { bar.dropLink() } label: { LinkedItemChip(item: item, shown: item.shown ?? item.service.name) }
-                    .buttonStyle(.plain)
-                    .help("Remove the link")
-            }
-            TextField(bar.link == nil ? placeholder : "Title", text: $bar.text)
-                .textFieldStyle(.plain)
-                .textRole(.body)
-                .foregroundStyle(Theme.text)
-                .focused(typing)
-                .accessibilityIdentifier("inline-add-line")
+            LinkLineField(line: $bar.entry, placeholder: placeholder, focus: typing, id: "inline-add-line")
                 .submitLabel(.next)
                 .onSubmit {
                     onSubmit()
