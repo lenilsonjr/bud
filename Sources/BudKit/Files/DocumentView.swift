@@ -21,7 +21,8 @@ struct DocumentView: View {
     @State private var closedAt: Int?
     /// Whether the last edit was typed at the open `[[`, so ↩, ⇥ and the arrows are the picker's.
     @State private var armed = false
-    @FocusState private var bodyFocused: Bool
+    /// Whether the source editor has the keyboard; Done or a drag down the page gives it up.
+    @State private var bodyFocused = false
     /// Whether the title is a field, its name being typed: its keys are the name's own then.
     @State private var naming = false
     @Environment(\.compact) private var compact
@@ -141,30 +142,20 @@ struct DocumentView: View {
 
     // MARK: body
 
-    /// Reading, the body is a page: headings, bullets, bold, links; a click opens the plain
-    /// editor with the source in its place, and the page returns when the editor loses focus
-    /// or Esc is pressed with no picker open.
+    /// Reading, the body is a page: headings, bullets, bold, links; a click opens the source
+    /// editor with the Markdown in its place, styled where it stands, and the page returns when
+    /// the editor loses focus or Esc is pressed with no picker open.
     @ViewBuilder private var bodyEditor: some View {
         if isEditing {
             VStack(alignment: .leading, spacing: 8) {
-                TextEditor(text: $draft)
-                    .textRole(.body)
-                    .foregroundStyle(Theme.text)
-                    .scrollContentBackground(.hidden)
-                    .frame(minHeight: 160)
-                    .focused($bodyFocused)
+                SourceEditor(text: $draft, focused: $bodyFocused, tree: store.tree, onKey: editorKey)
+                    .frame(maxWidth: .infinity, minHeight: SourceEditor.minHeight, alignment: .topLeading)
                     .onAppear { bodyFocused = true }
                     .onChange(of: bodyFocused) { _, now in if !now { editing = false; flush() } }
                     .onChange(of: linkPicker?.query) { _, _ in pick = 0 }
                     #if os(iOS)
                     .scrollDismissesKeyboard(.never)
                     #endif
-                    .onKeyPress(keys: editorKeys) { press in
-                        guard press.modifiers.isEmpty else { return .ignored }
-                        if pickerKey(press.key) { return .handled }
-                        guard press.key == keys.equivalent(.read) else { return .ignored }
-                        return store.perform(.read) ? .handled : .ignored
-                    }
                 #if !os(iOS)
                 if let picker = linkPicker { pickerList(picker) }
                 #endif
@@ -224,6 +215,14 @@ struct DocumentView: View {
         keys.equivalent(.rowUp), keys.equivalent(.rowDown), keys.equivalent(.choose), keys.equivalent(.linkAsTyped),
         keys.equivalent(.close), keys.equivalent(.read),
     ] }
+
+    /// A bare key from the source editor, before it types: the picker's first, then Read.
+    private func editorKey(_ key: KeyEquivalent) -> Bool {
+        guard editorKeys.contains(key) else { return false }
+        if pickerKey(key) { return true }
+        guard key == keys.equivalent(.read) else { return false }
+        return store.perform(.read)
+    }
 
     /// ↑↓ move the pick, ↩ links, ⇥ links with the typed text as its label, Esc closes.
     private func pickerKey(_ key: KeyEquivalent) -> Bool {
