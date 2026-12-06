@@ -39,9 +39,6 @@ extension BudStore {
     /// The shown day's column of the calendar, the day page's right side.
     public var shownDayColumn: DayColumn { dayCached().column }
 
-    /// Today's column of the calendar.
-    public var todayDayColumn: DayColumn { shownStart == nil ? dayCached().column : DayColumn(todayColumn) }
-
     /// The page and the column of the shown day, made again when the tree or the events changed,
     /// or the minute or the day did, since the now line and the day move with them.
     private func dayCached() -> (page: DayPlan, column: DayColumn) {

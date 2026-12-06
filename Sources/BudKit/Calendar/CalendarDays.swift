@@ -337,11 +337,6 @@ extension BudStore {
     }
 
     /// Today in the day page's column: every timed bud and event, whatever the calendar's switches.
-    public var todayColumn: CalendarDays {
-        CalendarDays.day(
-            containing: now, now: now, entries: CalendarEntry.all(in: tree, calendar: calendar, repeating: repeatIndex.todos), state: CalendarState(),
-            events: calendarEvents, calendar: calendar
-        )
-    }
+    public var todayColumn: CalendarDays { dayColumn(on: now) }
 }
 #endif
