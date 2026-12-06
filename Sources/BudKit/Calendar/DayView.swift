@@ -2,22 +2,24 @@
 import SwiftUI
 
 /// The day: the all-day row on top, its spans and dateless-hour buds as chips flowing across
-/// the row; the hours below, from 07:00, with the blocks placed by their minutes and the now
-/// line where the clock is.
+/// the row; below it the day column the rail draws, at full width: the hours from 08 to 20, the
+/// blocks placed by their minutes and the now line where the clock is.
 struct DayView: View {
     let plan: CalendarDays
     /// The store a to-do dropped on the hours, or a block's edge pulled, writes to; nil to read only.
     var store: BudStore? = nil
 
-    /// The board's measures: the hour labels' column, and how wide the blocks keep to so a
-    /// title reads as one line.
+    /// The hour labels' column the week keeps to.
     static let gutter: CGFloat = 64
-    static let blockWidth: CGFloat = 560
 
     var body: some View {
         VStack(spacing: 0) {
             allDay
-            HoursView(plan: plan, gutter: Self.gutter, labelInset: 16, blockWidth: Self.blockWidth, store: store)
+            MaybeScroll {
+                DayColumnView(column: DayColumn(plan), store: store, showsHead: false)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+            }
         }
         .background(Theme.surface)
         .accessibilityIdentifier("calendar-day")

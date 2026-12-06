@@ -11,7 +11,8 @@ struct DayFace: View {
         HStack(spacing: 0) {
             DaySidebar(store: store)
                 .frame(width: DaySidebar.width)
-            page
+            // Every page under the page bar, with the calendar rail at its right when open.
+            PageBar(store: store) { page }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Theme.canvas)
         }

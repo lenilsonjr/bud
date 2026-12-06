@@ -33,6 +33,7 @@ struct DocumentView: View {
     #endif
     @Environment(\.compact) private var compact
     @Environment(\.stillEditing) private var stillEditing
+    @Environment(\.inPageBar) private var inPageBar
 
     /// Whether the editor is open: a click opened it, or a still picture asks for it.
     private var isEditing: Bool { editing || stillEditing }
@@ -115,11 +116,14 @@ struct DocumentView: View {
                 .truncationMode(.head)
                 .foregroundStyle(Theme.text3)
             Spacer()
-            // Reading, how to write; writing, whether the words are on disk yet.
-            Text(isEditing ? (dirty ? "Saving…" : "Saved") : Self.editHint)
-                .textRole(.label)
-                .foregroundStyle(Theme.text3)
-                .accessibilityIdentifier("page-bar-state")
+            // Reading, how to write; writing, whether the words are on disk yet. Under the page
+            // bar it goes in the bar's trailing slot.
+            if !inPageBar {
+                Text(barState)
+                    .textRole(.label)
+                    .foregroundStyle(Theme.text3)
+                    .accessibilityIdentifier("page-bar-state")
+            }
             // The canvas and the panels wait behind the classic views' flag.
             if !store.dayFace {
                 Button {
@@ -135,7 +139,14 @@ struct DocumentView: View {
                 if !compact { SidebarToggle(store: store, side: .right) }
             }
         }
+        .pageBarNotes(barNotes)
     }
+
+    /// Reading, how to write; writing, whether the words are on disk yet.
+    private var barState: String { isEditing ? (dirty ? "Saving…" : "Saved") : Self.editHint }
+
+    /// The state, in the page bar's trailing slot when the page is under one.
+    private var barNotes: [PageBarNote] { inPageBar ? [PageBarNote(text: barState)] : [] }
 
     // MARK: body
 

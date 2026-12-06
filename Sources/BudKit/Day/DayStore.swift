@@ -5,6 +5,7 @@ import Foundation
 /// from the tree once per change. The journal lives with the store's other writes.
 extension BudStore {
     static let pullFromShownKey = "pullFromShown"
+    static let railOpenKey = "railOpen"
 
     /// Midnight today: the `when` a to-do planned for today carries.
     public var today: Date { DayPlan.today(now, calendar: calendar) }
@@ -78,5 +79,41 @@ extension BudStore {
 
     /// Left from's Today: the to-do's `when` becomes today. File is `move`, Drop is `trash`.
     public func planToday(_ id: UUID) { setWhen(id, today) }
+
+    // MARK: The rail
+
+    /// Whether the rail follows the day page's shown day: the window shows the day page.
+    public var railFollowsDayPage: Bool { Rail.showsDayPage(opened: opened, project: project, page: page) }
+
+    /// The day the rail shows: the day page's while it is open, else the rail's own, today
+    /// until stepped.
+    public var railDay: Date { Rail.day(followsDayPage: railFollowsDayPage, shownDay: shownDay, own: railStart, today: today) }
+
+    /// Shows the day `day` falls on in the rail; on the day page the page walks there with it.
+    public func showRailDay(_ day: Date) {
+        if railFollowsDayPage { return showDay(day) }
+        let next = Rail.own(showing: day, today: today, calendar: calendar)
+        if next != railStart { railStart = next }
+    }
+
+    /// Steps the rail `offset` days, as its arrows do.
+    public func stepRail(by offset: Int) { showRailDay(DayPlan.step(railDay, by: offset, calendar: calendar)) }
+
+    /// Back to today in the rail, as its Today does.
+    public func showRailToday() { showRailDay(today) }
+
+    /// The rail's column: the day page's own while it is open, else the rail's day, made again
+    /// when the tree, the events, the minute or the day changes.
+    public var railColumn: DayColumn {
+        if railFollowsDayPage { return shownDayColumn }
+        let minute = Int(now.timeIntervalSinceReferenceDate / 60), day = railDay
+        if let cached = railCache, cached.minute == minute, cached.day == day { return cached.column }
+        let column = DayColumn(dayColumn(on: day))
+        railCache = (minute, day, column)
+        return column
+    }
+
+    /// The day page's Due soon strip, under Left from while the rail is closed.
+    public var dueSoonStrip: [Bud] { Rail.dueSoon(pullFrom.dueSoon, railOpen: railOpen, kind: shownKind) }
 }
 #endif

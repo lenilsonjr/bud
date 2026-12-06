@@ -161,6 +161,37 @@ final class CalendarDragTests: XCTestCase {
         XCTAssertNil(column.slot(atFraction: -0.01, length: nil))
     }
 
+    func testATodoDroppedOnTheRailTakesTheQuarterUnderThePointerForHalfAnHour() throws {
+        let column = DayColumn(CalendarDays.day(containing: now, now: now, entries: [], state: CalendarState(), calendar: calendar))
+        // 15:00 sits seven hours into the twelve the rail draws.
+        let slot = try XCTUnwrap(column.railSlot(atFraction: 7.0 / 12))
+        XCTAssertEqual(slot, HourSlot(day: date(2026, 11, 3), start: 15 * 60, length: 30))
+        XCTAssertEqual(slot.when(calendar: calendar), date(2026, 11, 3, 15))
+        XCTAssertEqual(RailLanding.makeTime(slot).hint(calendar: calendar), "Make time · 15:00, 30 min")
+        XCTAssertNil(column.railSlot(atFraction: 1.2), "Below the hours takes nothing")
+    }
+
+    func testABlockCarriedOffTheRailUnschedulesAndKeepsItsDay() throws {
+        let issue = try issue(in: entries)
+        let timed = CalendarEntry(
+            id: issue.id, title: issue.title, thread: issue.thread, tone: issue.tone, when: date(2026, 11, 3), due: nil,
+            whenAt: date(2026, 11, 3, 14), dueAt: nil, isDone: false, isRoutine: false, length: 60
+        )
+        let column = DayColumn(CalendarDays.day(containing: now, now: now, entries: [timed], state: CalendarState(), calendar: calendar))
+        let entry = try XCTUnwrap(column.entries.first)
+        XCTAssertEqual(column.landing(carrying: entry, by: 60, onRail: true), .move(HourSlot(day: date(2026, 11, 3), start: 15 * 60, length: 60)))
+        XCTAssertNil(RailLanding.move(HourSlot(day: date(2026, 11, 3), start: 0, length: 60)).hint(calendar: calendar), "A move shows its ghost alone")
+        let off = try XCTUnwrap(column.landing(carrying: entry, by: 60, onRail: false))
+        XCTAssertEqual(off, .unschedule(day: date(2026, 11, 3)))
+        XCTAssertEqual(off.hint(calendar: calendar), "Drop to unschedule · stays on Tuesday")
+    }
+
+    func testTheHintSaysALengthInMinutesThenHours() {
+        XCTAssertEqual(RailLanding.length(30), "30 min")
+        XCTAssertEqual(RailLanding.length(60), "1h")
+        XCTAssertEqual(RailLanding.length(90), "1h30")
+    }
+
     func testABlocksBottomEdgeStretchesByTheQuarterAndNeverUnderOne() {
         XCTAssertEqual(HourSlot.stretched(60, by: 32), 90)
         XCTAssertEqual(HourSlot.stretched(60, by: -38), 15)
@@ -490,6 +521,36 @@ final class CalendarDragStoreTests: XCTestCase {
         XCTAssertEqual(store.tree.bud(todo.id)?.when, date(2026, 11, 3, 14))
         let restored = try await vault.text(todo.id.uuidString)
         XCTAssertEqual(restored, before)
+    }
+
+    func testATodoDroppedOnTheRailGetsThatTimeAndHalfAnHour() async throws {
+        let (store, vault) = await loaded()
+        let thread = try XCTUnwrap(store.tree.children(of: rootID).first)
+        let todo = try XCTUnwrap(store.add("Proof the issue", todo: true, under: thread.id))
+        let column = DayColumn(store.dayColumn(on: date(2026, 11, 3)))
+        let slot = try XCTUnwrap(column.railSlot(atFraction: 7.0 / 12))
+        XCTAssertTrue(store.schedule(todo.id, in: slot))
+        await store.settle()
+        XCTAssertEqual(store.tree.bud(todo.id)?.when, date(2026, 11, 3, 15))
+        XCTAssertEqual(store.tree.bud(todo.id)?.length, 30)
+        let saved = try await vault.text(todo.id.uuidString)
+        XCTAssertTrue(saved.contains("length: 30"), saved)
+    }
+
+    func testABlockDroppedOffTheRailLosesItsTimeAndKeepsItsDay() async throws {
+        let (store, _) = await loaded()
+        let thread = try XCTUnwrap(store.tree.children(of: rootID).first)
+        let todo = try XCTUnwrap(store.add("Proof the issue", todo: true, under: thread.id))
+        store.setWhen(todo.id, date(2026, 11, 3, 14))
+        store.setLength(todo.id, 60)
+        await store.settle()
+        let column = DayColumn(store.dayColumn(on: date(2026, 11, 3)))
+        let entry = try XCTUnwrap(column.entries.first { $0.block.entry == todo.id })
+        guard case .unschedule? = column.landing(carrying: entry, by: 0, onRail: false) else { return XCTFail("Off the rail unschedules") }
+        XCTAssertTrue(store.unschedule(todo.id))
+        await store.settle()
+        XCTAssertEqual(store.tree.bud(todo.id)?.when, date(2026, 11, 3))
+        XCTAssertNil(store.tree.bud(todo.id)?.length)
     }
 
     func testDraggingABarsBodyMovesBothDaysAndUndoPutsThemBack() async throws {

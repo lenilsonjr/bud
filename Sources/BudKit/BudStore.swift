@@ -34,6 +34,7 @@ public final class BudStore: ObservableObject {
             calendarState.keep(threads: Set(tree.children(of: rootID).map(\.id) + [inboxID]))
             regroup()
             dayCache = nil
+            railCache = nil
             pullCache = nil
         }
     }
@@ -222,6 +223,7 @@ public final class BudStore: ObservableObject {
             calendarEvents = CalendarEvent.list(in: sources, calendar: calendar)
             calendarEventsByID = Dictionary(calendarEvents.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             dayCache = nil
+            railCache = nil
         }
     }
     /// The events the connected calendars last read, made once per read of the soil. None when no
@@ -259,6 +261,16 @@ public final class BudStore: ObservableObject {
     @Published public internal(set) var shownJournal: [JournalLine] = []
     /// Pull from, its rows' lookup and Find's answers, kept until the tree or the day changes.
     var pullCache: PullFromCache?
+    /// The rail's column for a day the day page does not show, kept until the tree, the events,
+    /// the minute or the day changes.
+    var railCache: (minute: Int, day: Date, column: DayColumn)?
+    /// The day the rail shows on a page other than the day page, when it is not today; nil while
+    /// it shows today.
+    @Published var railStart: Date?
+    /// Whether the calendar rail shows at the right of the page. Kept on this device only.
+    @Published public var railOpen = false {
+        didSet { if railOpen != oldValue { defaults.set(railOpen, forKey: Self.railOpenKey) } }
+    }
     /// Whether the day page shows Pull from beside its list. Kept on this device only.
     @Published public var pullFromShown = false {
         didSet { if pullFromShown != oldValue { defaults.set(pullFromShown, forKey: Self.pullFromShownKey) } }
@@ -436,6 +448,7 @@ public final class BudStore: ObservableObject {
         self.agentApps = agentApps
         self.agentChoice = AgentChoice.read(from: defaults, in: agentApps)
         self.pullFromShown = defaults.bool(forKey: Self.pullFromShownKey)
+        self.railOpen = defaults.bool(forKey: Self.railOpenKey)
         let tree = Self.normalized(tree)
         self.tree = tree
         self.links = LinkGraph(tree)
@@ -1893,6 +1906,7 @@ public final class BudStore: ObservableObject {
         case .newUnderThis: modal = .adding(under: bud ?? page ?? center)
         case .open: guard bud != nil else { return false }
         case .soil: soilFolded.toggle()
+        case .toggleRail: railOpen.toggle()
         case .closeOrReopen: tick(bud ?? center)
         case .back, .nextMatch, .previousMatch, .read: break
         case .undo, .rowDown, .rowUp, .choose, .openInFiles, .close, .nest, .rise, .linkAsTyped,

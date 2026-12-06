@@ -111,7 +111,7 @@ public struct DayPlan {
             .map { SearchHit(id: $0.id, title: $0.text, trail: []) }
     }
 
-    private static func format(_ pattern: String, _ date: Date, _ calendar: Calendar) -> String {
+    static func format(_ pattern: String, _ date: Date, _ calendar: Calendar) -> String {
         DayFormats.shared.string(pattern, date, calendar)
     }
 }
