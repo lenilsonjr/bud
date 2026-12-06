@@ -14,6 +14,8 @@ private struct RowSwipeActions: ViewModifier {
     let dayList: Bool
     @State private var offset: CGFloat = 0
     @State private var settled: CGFloat = 0
+    /// The actions, read from the tree as a swipe starts rather than on every render.
+    @State private var actions: [BudMenuItem] = []
 
     static let actionWidth: CGFloat = 78
 
@@ -31,10 +33,16 @@ private struct RowSwipeActions: ViewModifier {
 
     #if os(iOS)
     private func swiping(_ content: Content) -> some View {
-        let actions = RowSwipe.actions(for: id, in: store.tree, dayList: dayList, today: store.today, calendar: store.calendar)
         let open = CGFloat(actions.count) * Self.actionWidth
         return content
-            .background(Theme.canvas)
+            // The row is clear until it slides, so a drop highlight under it still shows.
+            .background(offset < 0 ? Theme.canvas : Color.clear)
+            // While the actions show, a tap on the row slides it back before the row sees it.
+            .overlay {
+                if settled != 0 {
+                    Color.clear.contentShape(Rectangle()).onTapGesture { close() }
+                }
+            }
             .offset(x: offset)
             .background(alignment: .trailing) {
                 if offset < 0 {
@@ -51,18 +59,24 @@ private struct RowSwipeActions: ViewModifier {
                 DragGesture(minimumDistance: 16)
                     .onChanged { value in
                         guard abs(value.translation.width) > abs(value.translation.height) else { return }
+                        if settled == 0, offset == 0 {
+                            actions = RowSwipe.actions(
+                                for: id, in: store.tree, dayList: dayList, today: store.today, calendar: store.calendar)
+                        }
+                        let open = CGFloat(actions.count) * Self.actionWidth
                         offset = min(0, max(-open - 24, settled + value.translation.width))
                     }
                     .onEnded { value in
+                        let open = CGFloat(actions.count) * Self.actionWidth
                         let horizontal = abs(value.translation.width) > abs(value.translation.height)
                         let target: CGFloat = horizontal && settled + value.translation.width < -open / 2 ? -open : 0
                         withAnimation(.easeOut(duration: 0.2)) { offset = target }
                         settled = target
                     }
             )
-            .onTapGesture { if settled != 0 { close() } }
             .accessibilityActions {
-                ForEach(actions, id: \.self) { action in
+                // Named without walking the tree on each render; one that does not apply does nothing.
+                ForEach(dayList ? [BudMenuItem.archive, .trash] : [.today, .trash], id: \.self) { action in
                     Button(action.label.title) { perform(action) }
                 }
             }
@@ -87,7 +101,8 @@ private struct RowSwipeActions: ViewModifier {
     private func perform(_ action: BudMenuItem) {
         close()
         switch action {
-        case .archive: store.fileInArchive(id)
+        // What a drop on the Archive row does, which turns down a to-do it would not file.
+        case .archive: store.land(id, on: .archive)
         case .today: store.land(id, on: .today)
         case .trash: store.trash(id)
         default: break

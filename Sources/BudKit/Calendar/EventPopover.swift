@@ -110,7 +110,7 @@ private struct EventDetailsPopover: ViewModifier {
     @State private var open = false
 
     func body(content: Content) -> some View {
-        if let eventID, let store, let event = store.calendarEvents.first(where: { $0.id == eventID }) {
+        if let eventID, let store, let event = store.calendarEventsByID[eventID] {
             content
                 .contentShape(Rectangle())
                 .onTapGesture { open = true }

@@ -220,12 +220,15 @@ public final class BudStore: ObservableObject {
     @Published public var sources: [SourceAccount] = [] {
         didSet {
             calendarEvents = CalendarEvent.list(in: sources, calendar: calendar)
+            calendarEventsByID = Dictionary(calendarEvents.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             dayCache = nil
         }
     }
     /// The events the connected calendars last read, made once per read of the soil. None when no
     /// calendar is connected or none could be read: the calendar shows the buds alone.
     public private(set) var calendarEvents: [CalendarEvent] = []
+    /// The same events by id, for a block that names the one it stands for.
+    public private(set) var calendarEventsByID: [String: CalendarEvent] = [:]
     /// Whether the soil is folded into its strip. Kept on this device only.
     @Published public var soilFolded = UserDefaults.standard.bool(forKey: BudStore.soilFoldedKey) {
         didSet { UserDefaults.standard.set(soilFolded, forKey: Self.soilFoldedKey) }
