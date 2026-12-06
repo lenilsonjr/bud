@@ -122,9 +122,10 @@ public struct ViewQuery: Hashable, Sendable {
         self.filters = ViewFilter.normalized(filters)
     }
 
-    /// Whether one to-do answers every chip.
+    /// Whether one to-do answers every chip. An area is never one of the view's to-dos.
     func matches(_ bud: Bud, end: Date) -> Bool {
-        guard bud.isTodo else { return false }
+        // A bud right under the root is an area, whatever it carries: its page is the area's.
+        guard bud.isTodo, bud.parent != rootID else { return false }
         let open = filters.contains(.open), done = filters.contains(.done)
         if open != done {
             if open && bud.state != .open { return false }

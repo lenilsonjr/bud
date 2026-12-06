@@ -65,6 +65,14 @@ final class ViewFilterTests: XCTestCase {
         XCTAssertEqual(titles(ViewQuery([.open, .other("someday")]), tree), [], "a chip from a newer build matches nothing")
     }
 
+    func testAnAreaThatIsAToDoIsNoneOfTheViewsToDos() {
+        let area = Bud(text: "Launch the newsletter", state: .open, order: 0)
+        let step = Bud(text: "Pick a name", state: .open, parent: area.id, order: 0)
+        let tree = Tree(buds: [area, step])
+        XCTAssertEqual(titles(ViewQuery([.open]), tree), ["Pick a name"])
+        XCTAssertEqual(ViewQuery([.open]).groups(in: tree, now: now, calendar: calendar).first?.todos, [step.id])
+    }
+
     func testGroupsFollowTheAreasAndLeaveANestedMatchToItsRow() {
         let (tree, ids) = world()
         let groups = ViewQuery([.open]).groups(in: tree, now: now, calendar: calendar)
