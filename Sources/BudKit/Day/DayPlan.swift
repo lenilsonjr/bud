@@ -1,16 +1,39 @@
 import Foundation
 
-/// What today's page shows, read from the tree once per render: the to-dos whose `when` is
-/// today and no other, and Left from, every open to-do whose `when` is before today.
+/// What a day page shows, read from the tree once per render. Today: the to-dos whose `when` is
+/// today and no other, and Left from, every open to-do whose `when` is before today. A past day:
+/// only the to-dos done that day. A future day: the to-dos whose `when` is that day.
 public struct DayPlan {
+    /// Where the shown day stands against today: what the page offers turns on it.
+    public enum Kind: Equatable, Sendable {
+        case past, today, future
+    }
+
     public let list: [Bud]
     public let leftFrom: [Bud]
+    /// Midnight of the day shown.
+    public let day: Date
+    public let kind: Kind
     public let now: Date
     public let calendar: Calendar
 
+    /// Today's page.
     public init(_ tree: Tree, now: Date, calendar: Calendar = .current) {
-        list = tree.day(on: now, calendar: calendar)
-        leftFrom = tree.leftFrom(on: now, calendar: calendar)
+        self.init(tree, day: now, now: now, calendar: calendar)
+    }
+
+    /// The page of the day `day` falls on, read at the moment `now`. A to-do still open at the
+    /// end of a past day moved on to another, so a past day lists only what was done on it.
+    public init(_ tree: Tree, day: Date, now: Date, calendar: Calendar = .current) {
+        let kind = Self.kind(of: day, now: now, calendar: calendar)
+        let onDay = tree.day(on: day, calendar: calendar)
+        switch kind {
+        case .past: list = onDay.filter(\.isDone)
+        case .today, .future: list = onDay
+        }
+        leftFrom = kind == .today ? tree.leftFrom(on: now, calendar: calendar) : []
+        self.day = calendar.startOfDay(for: day)
+        self.kind = kind
         self.now = now
         self.calendar = calendar
     }
@@ -20,11 +43,57 @@ public struct DayPlan {
         calendar.startOfDay(for: now)
     }
 
-    /// The small line over the weekday, "30 November 2026"; the page draws it in capitals.
-    public var dateLine: String { Self.format("d MMMM yyyy", now, calendar) }
+    /// Where `day` stands against the day `now` falls on.
+    public static func kind(of day: Date, now: Date, calendar: Calendar = .current) -> Kind {
+        let (shown, today) = (calendar.startOfDay(for: day), calendar.startOfDay(for: now))
+        return shown < today ? .past : shown > today ? .future : .today
+    }
+
+    /// Midnight of the day `offset` days from `day`: the day ← and → step to.
+    public static func step(_ day: Date, by offset: Int, calendar: Calendar = .current) -> Date {
+        let start = calendar.startOfDay(for: day)
+        return calendar.startOfDay(for: calendar.date(byAdding: .day, value: offset, to: start) ?? start)
+    }
+
+    /// The small line over the weekday, "30 November 2026", with "Yesterday" or "Tomorrow" after
+    /// it on those days; the page draws it in capitals.
+    public var dateLine: String { Self.dateLine(day, now: now, calendar: calendar) }
+
+    /// The date line of `day` read on the day `now` falls on.
+    public static func dateLine(_ day: Date, now: Date, calendar: Calendar = .current) -> String {
+        let date = format("d MMMM yyyy", day, calendar)
+        let today = calendar.startOfDay(for: now)
+        let shown = calendar.startOfDay(for: day)
+        let offset = calendar.dateComponents([.day], from: today, to: shown).day
+        switch offset {
+        case -1: return "\(date) · Yesterday"
+        case 1: return "\(date) · Tomorrow"
+        default: return date
+        }
+    }
 
     /// The weekday, "Monday".
-    public var weekday: String { Self.format("EEEE", now, calendar) }
+    public var weekday: String { Self.format("EEEE", day, calendar) }
+
+    /// The add line's placeholder: "Add a to-do" today, "Add a to-do for Tuesday" on a future
+    /// day, none on a past one, which takes no new to-do.
+    public var addPrompt: String? {
+        switch kind {
+        case .past: return nil
+        case .today: return "Add a to-do"
+        case .future: return "Add a to-do for \(weekday)"
+        }
+    }
+
+    /// The hint under a future day's add line: what Return does, and where else a to-do comes
+    /// from. None on the other days.
+    public var addHint: (enter: String, pull: String)? {
+        kind == .future ? ("↵ to-do on \(weekday)", "or pull something in from the right") : nil
+    }
+
+    /// Whether the journal takes a line: today only. A future day says it opens on the day.
+    public var journalOpen: Bool { kind == .today }
+    public static let journalNotYet = "Opens on the day."
 
     /// "Left from Sunday" when every line is from yesterday, "Left from earlier" otherwise.
     public var leftFromTitle: String {

@@ -7,7 +7,7 @@ import SwiftUI
 
 /// Pictures of today's page: a blank morning with Left from, and the page in use with its list,
 /// a to-do whose time has passed (drawn plain, never late), the journal and the day's calendar,
-/// then the same page with Pull from open.
+/// then the same page with Pull from open, and yesterday's and tomorrow's pages.
 /// Runs only when `BUD_SNAPSHOT_DIR` is set.
 @MainActor
 final class DayPageSnapshotTests: XCTestCase {
@@ -58,6 +58,21 @@ final class DayPageSnapshotTests: XCTestCase {
         try render(store, folder: folder, name: "pull-from")
         // The iPhone's width: neither the calendar nor Pull from beside the list.
         try render(store, folder: folder, name: "compact", size: CGSize(width: 393, height: 852), compact: true)
+
+        // Yesterday: only what was done that day, read only, with no add line and no Pull from.
+        store.setWhen(todos[5].id, yesterday)
+        store.toggle(todos[5].id)
+        store.stepDay(by: -1)
+        defer { store.showToday() }
+        XCTAssertEqual(store.shownPage.list.map(\.id), [todos[5].id])
+        XCTAssertNil(store.shownPage.addPrompt)
+        try render(store, folder: folder, name: "yesterday")
+
+        // Tomorrow: its to-dos, the line that adds one for it, and Pull from beside them.
+        store.setWhen(todos[3].id, calendar.date(byAdding: .day, value: 1, to: today))
+        store.stepDay(by: 2)
+        XCTAssertEqual(store.shownPage.list.map(\.id), [todos[3].id])
+        try render(store, folder: folder, name: "tomorrow", size: CGSize(width: 1440, height: 860))
     }
 
     private func render(

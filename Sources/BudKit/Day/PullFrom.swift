@@ -63,7 +63,7 @@ final class PullFromCache {
 #if canImport(SwiftUI)
 extension BudStore {
     /// Pull from as the tree has it now, made again when the tree or the day changes. Pulling a
-    /// to-do is `planToday`: its `when` becomes today and its file stays where it is.
+    /// to-do is `pull`: its `when` becomes the shown day and its file stays where it is.
     public var pullFrom: PullFrom { pullCached().pull }
 
     /// The lookup Pull from's rows read, made with it.
@@ -76,6 +76,12 @@ extension BudStore {
         let found = PullFrom.find(query, in: tree)
         cache.found[query] = found
         return found
+    }
+
+    /// Pulls a to-do into the day page's shown day: its `when` becomes that day, or today when
+    /// the page shows a past day, which takes nothing in.
+    public func pull(_ id: UUID) {
+        setWhen(id, shownKind == .past ? today : shownDay)
     }
 
     private func pullCached() -> PullFromCache {

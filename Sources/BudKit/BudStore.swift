@@ -233,8 +233,14 @@ public final class BudStore: ObservableObject {
     public private(set) var journalDate: Date?
     /// Bumped by every journal change made here, so a read one overtook is read again.
     private var journalEdits = 0
-    /// Today's page and day column, kept until the tree, the events or the minute changes.
-    var dayCache: (minute: Int, page: DayPlan, column: DayColumn)?
+    /// The day page's page and day column for one day, kept until the tree, the events, the
+    /// minute or the day changes.
+    var dayCache: (minute: Int, day: Date, page: DayPlan, column: DayColumn)?
+    /// The day the day page shows when it is not today; nil while it shows today, so the page
+    /// moves on with midnight.
+    @Published var shownStart: Date?
+    /// The journal of the shown day when it is not today, earliest first, as the vault last gave it.
+    @Published public internal(set) var shownJournal: [JournalLine] = []
     /// Pull from, its rows' lookup and Find's answers, kept until the tree or the day changes.
     var pullCache: PullFromCache?
     /// Whether the day page shows Pull from beside its list. Kept on this device only.
@@ -808,6 +814,21 @@ public final class BudStore: ObservableObject {
             guard started == journalEdits else { continue }
             (journal, journalDate) = (lines, moment)
             return
+        }
+    }
+
+    /// Reads the shown day's journal when it is a past day; a future day has none yet, and
+    /// today's is `journal`. A read the vault refuses leaves the page empty and says so.
+    public func reloadShownJournal() async {
+        guard let day = shownStart, shownKind == .past else {
+            shownJournal = []
+            return
+        }
+        do {
+            let lines = try await vault.journal(day)
+            if shownStart == day { shownJournal = lines }
+        } catch {
+            toasts.show(Undoable(message: "Couldn't read that day's journal", systemImage: "exclamationmark.triangle"))
         }
     }
 
@@ -1432,6 +1453,8 @@ public final class BudStore: ObservableObject {
         case .today, .projects:
             clearPages()
             surface = .files
+            // Today's row opens on today, whatever day its page last showed.
+            if item == .today { showToday() }
         }
     }
 
@@ -1763,7 +1786,7 @@ public final class BudStore: ObservableObject {
         case .files: return surface == .files
         case .document: return page != nil
         // The sidebar's lists, areas and calendar answer their own keys in place.
-        case .list, .area, .calendar: return true
+        case .day, .list, .area, .calendar: return true
         }
     }
 
@@ -1800,7 +1823,8 @@ public final class BudStore: ObservableObject {
         case .back, .nextMatch, .previousMatch, .read: break
         case .undo, .rowDown, .rowUp, .choose, .openInFiles, .close, .nest, .rise, .linkAsTyped,
              .check, .trash, .closeProject, .preview, .openBelow, .upALevel, .nextCard, .previousCard,
-             .previousRange, .nextRange, .calendarToday, .nextSidebarRow, .previousSidebarRow:
+             .previousRange, .nextRange, .calendarToday, .nextSidebarRow, .previousSidebarRow,
+             .previousDay, .nextDay, .backToToday:
             return false
         }
         performed += 1

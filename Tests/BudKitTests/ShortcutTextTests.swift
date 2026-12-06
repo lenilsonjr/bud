@@ -8,7 +8,7 @@ final class ShortcutTextTests: XCTestCase {
         XCTAssertEqual(ShortcutText.systemWideTitle, "From any app")
         XCTAssertEqual(ShortcutText.systemWideCaption, "On the Mac, with any app in front, whatever the input source.")
         XCTAssertEqual(ShortcutText.takenBySystem, "Another app or the system already answers to this key.")
-        XCTAssertEqual(Command.Scope.allCases.map(ShortcutText.groupTitle), ["Everywhere", "On the canvas", "In Files", "On a page", "In a list", "In an area", "In the calendar"])
+        XCTAssertEqual(Command.Scope.allCases.map(ShortcutText.groupTitle), ["Everywhere", "On the canvas", "In Files", "On a page", "On the day page", "In a list", "In an area", "In the calendar"])
     }
 
     func testTheRecordersWords() {
@@ -62,7 +62,7 @@ final class ShortcutTextTests: XCTestCase {
 
     func testTheSidebarsSheetListsOnlyWhatWorksThere() throws {
         let groups = ShortcutText.groups(dayFace: true)
-        XCTAssertEqual(groups.map(\.title), ["Everywhere", "On a page", "In a list", "In an area", "In the calendar", ShortcutText.systemWideTitle])
+        XCTAssertEqual(groups.map(\.title), ["Everywhere", "On a page", "On the day page", "In a list", "In an area", "In the calendar", ShortcutText.systemWideTitle])
         let everywhere = try XCTUnwrap(groups.first).commands.map(\.id)
         XCTAssertEqual(everywhere, [.goAnywhere, .undo, .shortcuts, .rowDown, .rowUp, .choose, .close, .newTodo, .today, .dayCalendar, .projects, .firstArea, .nextSidebarRow, .previousSidebarRow])
         let keys = groups.flatMap(\.commands)

@@ -1,9 +1,9 @@
 #if canImport(SwiftUI) && !os(tvOS)
 import SwiftUI
 
-/// Pull from, beside today's list: Find at the top, then Due soon, then each area with its next
-/// to-do and the web address saved on it. Today on a row sets its `when` to today; the to-do
-/// stays where it lives.
+/// Pull from, beside the day page's list: Find at the top, then Due soon, then each area with its
+/// next to-do and the web address saved on it. Today on a row sets its `when` to the day the page
+/// shows; the to-do stays where it lives.
 struct PullFromColumn: View {
     @ObservedObject var store: BudStore
     @State private var query = ""
@@ -96,11 +96,12 @@ struct PullFromColumn: View {
                         onOpen: { store.go(to: bud.id, inFiles: false) },
                         onCount: { store.go(to: bud.id, inFiles: false) }
                     )
-                    Button("Today") { store.planToday(bud.id) }
+                    // Into the day the page shows: Today, or the future day's weekday.
+                    Button(store.shownKind == .future ? store.shownPage.weekday : "Today") { store.pull(bud.id) }
                         .buttonStyle(.plain)
                         .textRole(.label)
                         .foregroundStyle(Theme.leaf)
-                        .disabled(bud.when.map { store.calendar.isDate($0, inSameDayAs: store.now) } ?? false)
+                        .disabled(bud.when.map { store.calendar.isDate($0, inSameDayAs: store.shownDay) } ?? false)
                 }
             }
         }

@@ -84,10 +84,10 @@ public struct Command: Hashable, Identifiable, Sendable {
     /// Where a command fires. Everywhere is the window; the canvas and Files are the views with
     /// keys of their own; a document is a bud's own page in Files. On the sidebar's face, a list
     /// is a list of to-dos or of projects, an area the page of an area or a folder, and the
-    /// calendar its own row's page.
+    /// calendar its own row's page; the day is the day page, Today's row.
     public enum Scope: String, CaseIterable, Sendable {
         case everywhere = "Everywhere", canvas = "Canvas", files = "Files", document = "Document"
-        case list = "List", area = "Area", calendar = "Calendar"
+        case day = "Day", list = "List", area = "Area", calendar = "Calendar"
     }
 
     /// Which face of the window a command works on: both, the classic views only, or the
@@ -115,6 +115,7 @@ public struct Command: Hashable, Identifiable, Sendable {
         case check, trash, closeProject
         case preview, openBelow, upALevel, nextCard, previousCard
         case previousRange, nextRange, calendarToday
+        case previousDay, nextDay, backToToday
     }
 
     public let id: ID
@@ -181,6 +182,9 @@ public struct Command: Hashable, Identifiable, Sendable {
         Command(id: .previousRange, name: "Previous", scope: .calendar, key: Key(.leftArrow), inPlace: true, face: .day),
         Command(id: .nextRange, name: "Next", scope: .calendar, key: Key(.rightArrow), inPlace: true, face: .day),
         Command(id: .calendarToday, name: "Today", scope: .calendar, key: Key("t"), inPlace: true, face: .day),
+        Command(id: .previousDay, name: "Previous day", scope: .day, key: Key(.leftArrow), inPlace: true, face: .day),
+        Command(id: .nextDay, name: "Next day", scope: .day, key: Key(.rightArrow), inPlace: true, face: .day),
+        Command(id: .backToToday, name: "Back to today", scope: .day, key: Key("t"), inPlace: true, face: .day),
     ]
 
     /// The rows the Mac answers to from the desktop, with another app in front: the app registers
