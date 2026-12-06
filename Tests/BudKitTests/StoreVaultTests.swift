@@ -867,6 +867,114 @@ final class StoreVaultTests: XCTestCase {
         XCTAssertEqual(store.savedLenses, [], "Back to what the vault holds")
     }
 
+    func testASavedViewReachesTheVaultAndAnotherDeviceOpensIt() async throws {
+        let (mac, vault) = await loaded()
+        XCTAssertNil(mac.saveView("   ", filters: [.open]), "No name")
+        XCTAssertNil(mac.saveView("Nothing", filters: []), "No chips")
+        let view = try XCTUnwrap(mac.saveView(" Waiting on others ", filters: [.tag("waiting"), .open]))
+        XCTAssertEqual(view.name, "Waiting on others")
+        XCTAssertEqual(view.filters, [.open, .tag("waiting")])
+        XCTAssertEqual(mac.savedViews, [view], "Shown at once")
+        XCTAssertEqual(mac.savedView, view.id, "Saving opens it")
+        XCTAssertEqual(mac.toasts.current?.action.message, "Saved Waiting on others")
+        await mac.settle()
+        let stored = try await vault.shared(.views)
+        XCTAssertEqual(stored, [view.id.uuidString: try XCTUnwrap(view.text)])
+        let lenses = try await vault.shared(.lenses)
+        XCTAssertTrue(lenses.isEmpty, "A view is not a lens")
+
+        let phone = BudStore(vault: vault)
+        await phone.reloadViews()
+        XCTAssertEqual(phone.savedViews, [view])
+        phone.open(view: view.id)
+        XCTAssertEqual(phone.savedView, view.id)
+        XCTAssertEqual(phone.surface, .files)
+        XCTAssertNil(phone.page)
+        phone.lens = .today
+        XCTAssertNil(phone.savedView, "A lens takes the page")
+        phone.open(view: view.id)
+        phone.openInbox()
+        XCTAssertNil(phone.savedView, "So does a place")
+        phone.open(view: view.id)
+        phone.openAsFile(try XCTUnwrap(phone.tree.children(of: rootID).first).id)
+        XCTAssertNil(phone.savedView, "So does a page")
+    }
+
+    func testUndoTakesASavedViewBackUnlessItChangedSince() async throws {
+        let (store, vault) = await loaded()
+        let view = try XCTUnwrap(store.saveView("Pinned", filters: [.open, .pinned]))
+        await store.settle()
+        await undo(store) { store.savedViews.isEmpty }
+        XCTAssertEqual(store.savedViews, [])
+        XCTAssertNil(store.savedView, "Its page closes")
+        var stored = try await vault.shared(.views)
+        XCTAssertNil(stored[view.id.uuidString])
+
+        let kept = try XCTUnwrap(store.saveView("Kept", filters: [.open]))
+        let undoSave = store.toasts.current?.action.undo
+        store.editView(kept.id, name: "Renamed")
+        await store.settle()
+        undoSave?()
+        for _ in 0..<20 { await Task.yield() }
+        await store.settle()
+        XCTAssertEqual(store.view(kept.id)?.name, "Renamed", "A view changed since its save stays")
+        stored = try await vault.shared(.views)
+        XCTAssertNotNil(stored[kept.id.uuidString])
+    }
+
+    func testEditingAndDeletingASavedView() async throws {
+        let (store, vault) = await loaded()
+        let view = try XCTUnwrap(store.saveView("Waiting", filters: [.open]))
+        store.editView(view.id, name: "  ")
+        store.editView(view.id, filters: [])
+        XCTAssertEqual(store.view(view.id), view, "No name or no chips leaves it as it was")
+        store.editView(view.id, name: "Waiting on others", filters: [.tag("waiting"), .open])
+        XCTAssertEqual(store.view(view.id)?.name, "Waiting on others")
+        XCTAssertEqual(store.view(view.id)?.filters, [.open, .tag("waiting")])
+        XCTAssertEqual(store.view(view.id)?.saved, view.saved, "Its day stays")
+        await store.settle()
+        var stored = try await vault.shared(.views)
+        XCTAssertEqual(stored[view.id.uuidString], store.view(view.id)?.text)
+
+        let edited = try XCTUnwrap(store.view(view.id))
+        store.open(view: view.id)
+        store.deleteView(view.id)
+        XCTAssertEqual(store.savedViews, [])
+        XCTAssertNil(store.savedView, "The page on a deleted view closes")
+        XCTAssertEqual(store.toasts.current?.action.message, "Deleted Waiting on others")
+        await store.settle()
+        stored = try await vault.shared(.views)
+        XCTAssertTrue(stored.isEmpty)
+        await undo(store) { store.view(view.id) != nil }
+        XCTAssertEqual(store.view(view.id), edited, "Back under the same id, as it was")
+        stored = try await vault.shared(.views)
+        XCTAssertEqual(Set(stored.keys), [view.id.uuidString])
+    }
+
+    func testAViewDeletedOnAnotherDeviceClosesItsPageOnTheNextRead() async throws {
+        let (mac, vault) = await loaded()
+        let view = try XCTUnwrap(mac.saveView("Waiting", filters: [.open]))
+        await mac.settle()
+        let phone = BudStore(vault: vault)
+        await phone.reloadViews()
+        phone.deleteView(view.id)
+        await phone.settle()
+        XCTAssertEqual(mac.savedView, view.id)
+        await mac.reloadViews()
+        XCTAssertEqual(mac.savedViews, [])
+        XCTAssertNil(mac.savedView)
+    }
+
+    func testAViewWriteTheVaultRefusesIsUndoneBeforeSettleReturns() async throws {
+        let (store, vault) = await loaded()
+        await vault.refuseShared(true)
+        XCTAssertNotNil(store.saveView("Pinned", filters: [.open, .pinned]))
+        XCTAssertEqual(store.savedViews.count, 1, "Shown at once")
+        await store.settle()
+        XCTAssertEqual(store.savedViews, [], "Back to what the vault holds")
+        XCTAssertNil(store.savedView, "Its page closes with it")
+    }
+
     func testTheTagRenameToastNamesBudsLensesOrBoth() async throws {
         let (store, _) = await loaded()
         let thread = try XCTUnwrap(store.tree.children(of: rootID).first)
