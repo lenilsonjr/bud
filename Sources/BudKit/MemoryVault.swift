@@ -74,6 +74,8 @@ public actor MemoryVault: Vault {
         if let from = bud.from { keys.append("from: \(from)") }
         if let emoji = bud.emoji { keys.append("emoji: \(emoji)") }
         if let length = bud.length { keys.append("length: \(length)") }
+        if let closed = bud.closed { keys.append("closed: \(DayText.fileDate(closed))") }
+        if let area = bud.closedFrom { keys.append("closed-from: \(area.uuidString)") }
         if !bud.tags.isEmpty { keys.append("tags: [\(bud.tags.joined(separator: ", "))]") }
         return (keys.isEmpty ? "" : "---\n" + keys.joined(separator: "\n") + "\n---\n") + bud.body
     }
@@ -206,6 +208,11 @@ public actor MemoryVault: Vault {
         let id = try known(path)
         if let minutes, !BudLength.isValid(minutes) { throw VaultError.refused("Not a length in minutes: \(minutes)") }
         tree.setLength(id, minutes)
+        save()
+    }
+
+    public func setClosed(_ path: String, _ closed: Date?, from area: String?) async throws {
+        tree.setClosed(try known(path), closed, from: area.map(Bud.id(forPath:)))
         save()
     }
 

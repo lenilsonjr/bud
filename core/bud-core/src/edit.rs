@@ -451,6 +451,20 @@ impl Vault {
         self.set_properties(path, &props)
     }
 
+    /// Set `closed` (`YYYY-MM-DD`) and `closed-from` (an area's path) on one bud: the day it was
+    /// closed into the Archive and the area it left. None or an empty one removes each.
+    pub fn set_closed(
+        &mut self,
+        path: &str,
+        closed: Option<&str>,
+        from: Option<&str>,
+    ) -> Result<()> {
+        let mut props = self.properties_of(path)?;
+        props.closed = closed.filter(|day| !day.is_empty()).map(str::to_string);
+        props.closed_from = from.filter(|p| !p.is_empty()).map(str::to_string);
+        self.set_properties(path, &props)
+    }
+
     fn properties_of(&self, path: &str) -> Result<Properties> {
         let bud = self
             .bud(path)?
@@ -466,6 +480,8 @@ impl Vault {
             from_state: bud.from_state,
             emoji: bud.emoji,
             length: bud.length,
+            closed: bud.closed,
+            closed_from: bud.closed_from,
         })
     }
 

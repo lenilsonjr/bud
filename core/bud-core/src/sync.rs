@@ -29,7 +29,7 @@ use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
-const KEYS: [&str; 10] = [
+const KEYS: [&str; 12] = [
     "state",
     "when",
     "due",
@@ -40,6 +40,8 @@ const KEYS: [&str; 10] = [
     "from-state",
     "emoji",
     "length",
+    "closed",
+    "closed-from",
 ];
 
 /// A middle part longer than this (in characters, both sides multiplied) is replaced in one
@@ -137,7 +139,7 @@ fn flag_of(value: Option<ValueOrContainer>) -> bool {
 }
 
 /// The text of each key as the document keeps it; none means the key is absent.
-fn wanted(props: &Properties) -> [Option<String>; 10] {
+fn wanted(props: &Properties) -> [Option<String>; 12] {
     [
         props.state.map(|s| s.as_str().to_string()),
         props.when.clone(),
@@ -149,6 +151,8 @@ fn wanted(props: &Properties) -> [Option<String>; 10] {
         props.from_state.clone(),
         props.emoji.clone(),
         props.length.map(|n| n.to_string()),
+        props.closed.clone(),
+        props.closed_from.clone(),
     ]
 }
 
@@ -165,6 +169,8 @@ fn props_of(map: &LoroMap) -> Properties {
         from_state: get("from-state"),
         emoji: get("emoji").filter(|e| crate::emoji::is_emoji(e)),
         length: get("length").and_then(|n| frontmatter::length(&n)),
+        closed: get("closed"),
+        closed_from: get("closed-from"),
     }
 }
 
@@ -198,6 +204,15 @@ fn read_doc(doc: &LoroDoc) -> (Properties, frontmatter::Layout) {
                 key.to_string(),
                 format!("{key}: {}\n", frontmatter::scalar(&raw)),
             ));
+        }
+    }
+    // A replica made before a finished chapter kept its close keeps them among the unknown
+    // keys; they move over here, so a file writes each once.
+    for key in ["closed", "closed-from"] {
+        if let Some(i) = layout.extras.iter().position(|(k, _)| k == key) {
+            let read = frontmatter::parse(&layout.extras.remove(i).1);
+            props.closed = props.closed.or(read.closed);
+            props.closed_from = props.closed_from.or(read.closed_from);
         }
     }
     (props, layout)

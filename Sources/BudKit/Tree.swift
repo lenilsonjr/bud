@@ -43,13 +43,21 @@ public struct Bud: Identifiable, Codable, Hashable, Sendable {
     public var emoji: String?
     /// How long it takes, in minutes: its frontmatter `length`.
     public var length: Int?
+    /// The day it was closed into the Archive: its frontmatter `closed`. Nil for a bud that is not
+    /// a finished chapter, or one closed before the day was kept.
+    public var closed: Date?
+    /// The area it left for the Archive: its frontmatter `closed-from`. Nil when it was an area of
+    /// its own.
+    public var closedFrom: UUID?
 
     public init(
         id: UUID = UUID(), text: String, state: BudState? = nil, parent: UUID = rootID, order: Double = 0,
         body: String = "", when: Date? = nil, due: Date? = nil, pinned: Bool = false, created: Date = Date(),
         source: String? = nil, from: String? = nil, fromState: String? = nil, tags: [String] = [],
-        emoji: String? = nil, length: Int? = nil
+        emoji: String? = nil, length: Int? = nil, closed: Date? = nil, closedFrom: UUID? = nil
     ) {
+        self.closed = closed
+        self.closedFrom = closedFrom
         self.emoji = emoji
         self.length = length
         self.source = source
@@ -87,6 +95,8 @@ public struct Bud: Identifiable, Codable, Hashable, Sendable {
         tags = try c.decodeIfPresent([String].self, forKey: .tags) ?? []
         emoji = try c.decodeIfPresent(String.self, forKey: .emoji)
         length = try c.decodeIfPresent(Int.self, forKey: .length)
+        closed = try c.decodeIfPresent(Date.self, forKey: .closed)
+        closedFrom = try c.decodeIfPresent(UUID.self, forKey: .closedFrom)
     }
 
     public var isTodo: Bool { state != nil }
@@ -495,6 +505,13 @@ public struct Tree: Codable, Equatable, Sendable {
         buds[i].length = minutes
     }
 
+    /// The day a finished chapter was closed into the Archive and the area it left; nil clears each.
+    public mutating func setClosed(_ id: UUID, _ closed: Date?, from area: UUID?) {
+        guard let i = buds.firstIndex(where: { $0.id == id }) else { return }
+        buds[i].closed = closed
+        buds[i].closedFrom = area
+    }
+
     public mutating func setPinned(_ id: UUID, _ pinned: Bool) {
         guard let i = buds.firstIndex(where: { $0.id == id }) else { return }
         buds[i].pinned = pinned
@@ -584,6 +601,14 @@ public struct Tree: Codable, Equatable, Sendable {
     /// Finished chapters: the threads under Everything that are closed, in their order.
     public func archived() -> [Bud] {
         children(of: rootID).filter(\.isDone)
+    }
+
+    /// The area a finished chapter left for the Archive, while it is still an area: open at the
+    /// top level. Nil when it was an area of its own, or that area is gone or closed too.
+    public func closedArea(of id: UUID) -> Bud? {
+        guard let chapter = bud(id), chapter.parent == rootID, chapter.isDone, let area = chapter.closedFrom,
+              let bud = bud(area), bud.parent == rootID, !bud.isDone else { return nil }
+        return bud
     }
 
     /// The moment a still picture of the seed world is taken: a Tuesday morning, so "today",

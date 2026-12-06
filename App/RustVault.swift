@@ -66,6 +66,9 @@ final class RustVault: BudKit.Vault {
         try core.setLength(path: path, minutes: minutes.map { UInt32($0) })
     }
     func setFromState(_ path: String, _ state: String?) async throws { try core.setFromState(path: path, state: state) }
+    func setClosed(_ path: String, _ closed: Date?, from area: String?) async throws {
+        try core.setClosed(path: path, closed: closed.map { DayText.fileDate($0) }, from: area)
+    }
 
     func shared(_ map: SharedMap) async throws -> [String: String] {
         let entries: [SharedEntry]
@@ -191,6 +194,12 @@ final class RustVault: BudKit.Vault {
                 NSLog("Bud: \(record.title) did not plant: \(error)")
             }
         }
+        // A finished chapter names the area it left by path, which may plant after it.
+        for record in records where record.closed != nil {
+            guard let path = planted[record.path], let closed = record.closed else { continue }
+            let area = record.closedFrom.flatMap { planted[$0] }
+            try? core.setClosed(path: path, closed: DayText.fileDate(closed), from: area)
+        }
         return planted
     }
 
@@ -287,7 +296,8 @@ final class RustVault: BudKit.Vault {
             path: bud.path, parent: bud.parent, title: bud.title, kind: bud.kind == .todo ? .todo : .note,
             state: bud.state.map { $0 == .done ? .done : .open }, when: bud.when.flatMap(date), due: bud.due.flatMap(date),
             pinned: bud.pinned, created: bud.created.flatMap(date), source: bud.source, from: bud.from, fromState: bud.fromState, body: bud.body,
-            place: place(bud.place), tags: bud.tags, emoji: bud.emoji, length: bud.length.map(Int.init)
+            place: place(bud.place), tags: bud.tags, emoji: bud.emoji, length: bud.length.map(Int.init),
+            closed: bud.closed.flatMap(date), closedFrom: bud.closedFrom
         )
     }
 

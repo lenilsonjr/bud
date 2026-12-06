@@ -177,6 +177,29 @@ fn an_emoji_and_a_length_reach_the_other_replica_and_a_value_that_does_not_read_
 }
 
 #[test]
+fn the_close_of_a_finished_chapter_reaches_the_other_replica_and_a_reopen_clears_it() {
+    let (mut a, mut b) = pair();
+    let path = "Launch the newsletter/Set up the sender.md";
+    a.vault
+        .set_closed(path, Some("2026-11-02"), Some("Launch the newsletter.md"))
+        .unwrap();
+    a.rescan_and_sync();
+    send_doc(&a, &mut b, path);
+    let bud = b.vault.bud(path).unwrap().unwrap();
+    assert_eq!(bud.closed.as_deref(), Some("2026-11-02"));
+    assert_eq!(bud.closed_from.as_deref(), Some("Launch the newsletter.md"));
+    assert!(b.read(path).contains("closed: 2026-11-02\n"));
+    assert_eq!(b.read(path), a.read(path));
+
+    a.vault.set_closed(path, None, None).unwrap();
+    a.rescan_and_sync();
+    send_doc(&a, &mut b, path);
+    let bud = b.vault.bud(path).unwrap().unwrap();
+    assert_eq!((bud.closed, bud.closed_from), (None, None));
+    assert!(!b.read(path).contains("closed"));
+}
+
+#[test]
 fn a_rename_on_one_replica_and_an_edit_on_the_other_end_with_the_edit_under_the_new_name() {
     let (mut a, mut b) = pair();
     let old = "Gift ideas.md";

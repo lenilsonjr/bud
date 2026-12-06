@@ -26,6 +26,12 @@ pub struct Properties {
     /// How long the bud takes, in minutes, as in `90`: from one minute to a week. A value outside
     /// that, or not a whole number, reads as none.
     pub length: Option<u32>,
+    /// The day the bud was closed into the Archive, as in `2026-11-02`. None for a bud that is
+    /// not a finished chapter.
+    pub closed: Option<String>,
+    /// The path of the area a finished chapter left when it was closed into the Archive, as in
+    /// `Home.md`. None when it was an area of its own or came from no area.
+    pub closed_from: Option<String>,
 }
 
 /// Split a file into its frontmatter YAML (without the `---` fences) and its body.
@@ -84,6 +90,8 @@ pub fn parse(yaml: &str) -> Properties {
         from_state: text("from-state"),
         emoji: text("emoji").filter(|e| crate::emoji::is_emoji(e)),
         length: text("length").and_then(|n| length(&n)),
+        closed: text("closed"),
+        closed_from: text("closed-from"),
     }
 }
 
@@ -214,7 +222,7 @@ pub fn write_layout(text: &str, layout: &Layout) -> String {
 }
 
 /// The keys this module writes, in the order new ones are appended.
-const KEYS: [&str; 10] = [
+const KEYS: [&str; 12] = [
     "state",
     "when",
     "due",
@@ -225,10 +233,12 @@ const KEYS: [&str; 10] = [
     "from-state",
     "emoji",
     "length",
+    "closed",
+    "closed-from",
 ];
 
 /// The text of each key as it is written; none means the key is absent.
-fn wanted(props: &Properties) -> [Option<String>; 10] {
+fn wanted(props: &Properties) -> [Option<String>; 12] {
     [
         props.state.map(|s| s.as_str().to_string()),
         props.when.as_deref().map(scalar),
@@ -240,6 +250,8 @@ fn wanted(props: &Properties) -> [Option<String>; 10] {
         props.from_state.as_deref().map(scalar),
         props.emoji.as_deref().map(bare),
         props.length.map(|n| n.to_string()),
+        props.closed.as_deref().map(scalar),
+        props.closed_from.as_deref().map(scalar),
     ]
 }
 
@@ -345,14 +357,16 @@ fn unchanged(key: usize, chunk: &str, current: &Properties) -> bool {
         6 => existing.from == current.from,
         7 => existing.from_state == current.from_state,
         8 => existing.emoji == current.emoji,
-        _ => existing.length == current.length,
+        9 => existing.length == current.length,
+        10 => existing.closed == current.closed,
+        _ => existing.closed_from == current.closed_from,
     }
 }
 
 fn edit_block(
     yaml: &str,
     current: &Properties,
-    wanted: &[Option<String>; 10],
+    wanted: &[Option<String>; 12],
     eol: &str,
 ) -> String {
     let mut out = String::with_capacity(yaml.len() + 64);
@@ -418,6 +432,8 @@ mod tests {
             from_state: None,
             emoji: None,
             length: None,
+            closed: None,
+            closed_from: None,
         }
     }
 
@@ -599,6 +615,8 @@ mod tests {
                 from_state: None,
                 emoji: None,
                 length: None,
+                closed: None,
+                closed_from: None,
             }
         );
     }
@@ -697,6 +715,8 @@ mod tests {
             state: Some(State::Open),
             emoji: Some("🚀".into()),
             length: Some(90),
+            closed: None,
+            closed_from: None,
             ..Default::default()
         };
         let out = write("Body\n", &props);

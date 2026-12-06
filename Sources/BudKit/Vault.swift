@@ -38,13 +38,19 @@ public struct BudRecord: Codable, Hashable, Sendable {
     public var emoji: String?
     /// How long it takes, in minutes: its frontmatter `length`.
     public var length: Int?
+    /// The day it was closed into the Archive: its frontmatter `closed`.
+    public var closed: Date?
+    /// The path of the area it left for the Archive: its frontmatter `closed-from`.
+    public var closedFrom: String?
 
     public init(
         path: String, parent: String? = nil, title: String, kind: BudKind = .note, state: BudState? = nil,
         when: Date? = nil, due: Date? = nil, pinned: Bool = false, created: Date? = nil, source: String? = nil,
         from: String? = nil, fromState: String? = nil, body: String = "", place: BudPlace = .everything, tags: [String] = [],
-        emoji: String? = nil, length: Int? = nil
+        emoji: String? = nil, length: Int? = nil, closed: Date? = nil, closedFrom: String? = nil
     ) {
+        self.closed = closed
+        self.closedFrom = closedFrom
         self.emoji = emoji
         self.length = length
         self.from = from
@@ -248,6 +254,9 @@ public protocol Vault: Sendable {
     /// How long the bud takes, in minutes; nil clears it. A length `BudLength.isValid` refuses is
     /// refused and the old one kept.
     func setLength(_ path: String, _ minutes: Int?) async throws
+    /// The day a finished chapter was closed into the Archive and the path of the area it left;
+    /// nil clears each.
+    func setClosed(_ path: String, _ closed: Date?, from area: String?) async throws
     /// Returns the new path.
     func rename(_ path: String, to title: String) async throws -> String
     /// Gives the bud and its branch a new parent, last among its children; nil is the top level.

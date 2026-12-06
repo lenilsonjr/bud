@@ -96,6 +96,10 @@ pub struct BudRecord {
     pub emoji: Option<String>,
     /// How long it takes, in minutes.
     pub length: Option<u32>,
+    /// The day it was closed into the Archive, as in `2026-11-02`.
+    pub closed: Option<String>,
+    /// The path of the area it left for the Archive.
+    pub closed_from: Option<String>,
     pub body: String,
     pub place: BudPlace,
     /// The tags of its frontmatter list; the `#tags` in its body are read from the body.
@@ -847,6 +851,19 @@ impl Vault {
         Ok(self.core().set_emoji(&path, emoji.as_deref())?)
     }
 
+    /// The day the bud was closed into the Archive (`YYYY-MM-DD`) and the path of the area it
+    /// left; none clears each.
+    pub fn set_closed(
+        &self,
+        path: String,
+        closed: Option<String>,
+        from: Option<String>,
+    ) -> Result<()> {
+        Ok(self
+            .core()
+            .set_closed(&path, closed.as_deref(), from.as_deref())?)
+    }
+
     /// How long the bud takes, in minutes, up to [`max_length_minutes`]; none clears it. A
     /// length outside that is refused.
     pub fn set_length(&self, path: String, minutes: Option<u32>) -> Result<()> {
@@ -1335,6 +1352,8 @@ impl From<bud_core::Bud> for BudRecord {
             from_state: bud.from_state,
             emoji: bud.emoji,
             length: bud.length,
+            closed: bud.closed,
+            closed_from: bud.closed_from,
             body: bud.body,
             place: bud.place.into(),
             tags: bud.tags,

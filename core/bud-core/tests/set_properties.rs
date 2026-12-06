@@ -62,6 +62,8 @@ fn the_row_follows_every_property() {
         from_state: None,
         emoji: Some("🚀".into()),
         length: Some(90),
+        closed: None,
+        closed_from: None,
     };
     vault.set_properties("Note.md", &props).unwrap();
     let bud = vault.bud("Note.md").unwrap().unwrap();
@@ -227,4 +229,29 @@ fn a_length_and_a_timed_when_are_kept() {
     );
     vault.set_length("Call.md", None).unwrap();
     assert_eq!(vault.bud("Call.md").unwrap().unwrap().length, None);
+}
+
+#[test]
+fn a_close_and_the_area_it_left_are_written_read_back_and_removed() {
+    let (mut vault, dir, _index) = vault_with(&[("Set up the sender.md", SOURCE)]);
+    vault
+        .set_closed(
+            "Set up the sender.md",
+            Some("2026-11-02"),
+            Some("Launch the newsletter.md"),
+        )
+        .unwrap();
+    let text = std::fs::read_to_string(dir.path().join("Set up the sender.md")).unwrap();
+    assert!(text.contains("closed: 2026-11-02\nclosed-from: Launch the newsletter.md\n---\n"));
+    let bud = vault.bud("Set up the sender.md").unwrap().unwrap();
+    assert_eq!(bud.closed.as_deref(), Some("2026-11-02"));
+    assert_eq!(bud.closed_from.as_deref(), Some("Launch the newsletter.md"));
+
+    vault
+        .set_closed("Set up the sender.md", None, Some(""))
+        .unwrap();
+    let text = std::fs::read_to_string(dir.path().join("Set up the sender.md")).unwrap();
+    assert_eq!(text, SOURCE, "the file is back as it was");
+    let bud = vault.bud("Set up the sender.md").unwrap().unwrap();
+    assert_eq!((bud.closed, bud.closed_from), (None, None));
 }
