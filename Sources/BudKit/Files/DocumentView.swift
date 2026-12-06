@@ -40,10 +40,12 @@ struct DocumentView: View {
 
     var body: some View {
         if let bud = store.tree.bud(id) {
+            // Read once per render: the banner, the bar's end and the body all ask.
+            let chapter = ClosedChapter(id: id, in: store.tree, calendar: store.calendar)
             MaybeScroll {
                 VStack(alignment: .leading, spacing: 20) {
-                    docBar(bud)
-                    if let chapter = closedChapter { closedBanner(chapter) }
+                    docBar(bud, chapter: chapter)
+                    if let chapter { closedBanner(chapter) }
                     VStack(alignment: .leading, spacing: 10) {
                         let row = AreaRow(bud)
                         PageTitle(
@@ -54,7 +56,7 @@ struct DocumentView: View {
                             FromMark(from: from)
                         }
                     }
-                    bodyEditor
+                    bodyEditor(chapter)
                     Backlinks(id: id, store: store)
                     // The words first, then the panels; on a phone there is no sidebar for them.
                     if compact { PhonePanelStack(store: store) }
@@ -108,7 +110,7 @@ struct DocumentView: View {
 
     // MARK: page bar
 
-    private func docBar(_ bud: Bud) -> some View {
+    private func docBar(_ bud: Bud, chapter: ClosedChapter?) -> some View {
         HStack(spacing: 12) {
             if !compact && !store.dayFace { SidebarToggle(store: store, side: .left) }
             Text(store.tree.filePath(of: id))
@@ -120,7 +122,7 @@ struct DocumentView: View {
             // Reading, how to write; writing, whether the words are on disk yet. Under the page
             // bar it goes in the bar's trailing slot.
             if !inPageBar {
-                Text(barState)
+                Text(barState(chapter))
                     .textRole(.label)
                     .foregroundStyle(Theme.text3)
                     .accessibilityIdentifier("page-bar-state")
@@ -140,20 +142,17 @@ struct DocumentView: View {
                 if !compact { SidebarToggle(store: store, side: .right) }
             }
         }
-        .pageBarNotes(barNotes)
+        .pageBarNotes(barNotes(chapter))
     }
 
     /// Reading, how to write; writing, whether the words are on disk yet. A finished chapter
     /// says the day it closed: it opens to editing only once reopened.
-    private var barState: String {
-        if let chapter = closedChapter, !isEditing { return chapter.barNote }
+    private func barState(_ chapter: ClosedChapter?) -> String {
+        if let chapter, !isEditing { return chapter.barNote }
         return isEditing ? (dirty ? "Saving…" : "Saved") : Self.editHint
     }
 
     // MARK: finished chapter
-
-    /// What the page shows while it is a finished chapter in the Archive; nil otherwise.
-    private var closedChapter: ClosedChapter? { ClosedChapter(id: id, in: store.tree, calendar: store.calendar) }
 
     /// Above the title: the archive mark, the day it closed and the button that reopens it in the
     /// area it left, as the Archive row's menu does.
@@ -184,14 +183,17 @@ struct DocumentView: View {
     }
 
     /// The state, in the page bar's trailing slot when the page is under one.
-    private var barNotes: [PageBarNote] { inPageBar ? [PageBarNote(text: barState)] : [] }
+    private func barNotes(_ chapter: ClosedChapter?) -> [PageBarNote] {
+        inPageBar ? [PageBarNote(text: barState(chapter))] : []
+    }
 
     // MARK: body
 
     /// Reading, the body is a page: headings, bullets, bold, links; a click opens the source
     /// editor with the Markdown in its place, styled where it stands, and the page returns when
     /// the editor loses focus or Esc is pressed with no picker open.
-    @ViewBuilder private var bodyEditor: some View {
+    /// A finished chapter reads as it was: no editor, and an empty body invites nothing.
+    @ViewBuilder private func bodyEditor(_ chapter: ClosedChapter?) -> some View {
         if isEditing {
             VStack(alignment: .leading, spacing: 8) {
                 SourceEditor(
@@ -214,8 +216,10 @@ struct DocumentView: View {
         } else {
             Group {
                 if draft.isEmpty {
-                    Text(Self.emptyBody)
-                        .foregroundStyle(Theme.text3)
+                    if chapter == nil {
+                        Text(Self.emptyBody)
+                            .foregroundStyle(Theme.text3)
+                    }
                 } else {
                     RenderedBody(source: draft, tree: store.tree) { store.center = $0 }
                 }
@@ -224,7 +228,7 @@ struct DocumentView: View {
             .frame(maxWidth: .infinity, minHeight: 80, alignment: .topLeading)
             .contentShape(Rectangle())
             // Beside the links in the text, not over them: a click on a link opens its bud.
-            .simultaneousGesture(TapGesture().onEnded { if closedChapter == nil { editing = true } })
+            .simultaneousGesture(TapGesture().onEnded { if chapter == nil { editing = true } })
         }
     }
 

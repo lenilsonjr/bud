@@ -223,9 +223,8 @@ public struct ClosedChapter: Equatable, Sendable {
     public let area: UUID?
 
     public init?(id: UUID, in tree: Tree, calendar: Calendar = .current) {
-        guard let chapter = tree.bud(id), chapter.parent == rootID, chapter.isDone, tree.place(of: id) == .archive else {
-            return nil
-        }
+        // A closed thread at the top level is the Archive's.
+        guard let chapter = tree.bud(id), chapter.parent == rootID, chapter.isDone else { return nil }
         let area = tree.closedArea(of: id)
         let day = chapter.closed.map { DayText.short($0, calendar: calendar) }
         line = day.map { "Closed on \($0)." } ?? "Closed."
