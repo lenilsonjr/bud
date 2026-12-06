@@ -5,7 +5,13 @@ public enum TypedTodo: Equatable, Sendable {
     /// A to-do with this title, and the link it holds when it is a linked item.
     case plant(title: String, link: URL?)
     /// A known link with no title in it: the link is set and the cursor waits in the title.
-    case waitForTitle(link: URL)
+    case waitForTitle(link: URL, item: LinkedItem)
+}
+
+/// A link waiting in the bar for its title, kept with what it points at so it is read once.
+public struct WaitingLink: Equatable, Sendable {
+    public var url: URL
+    public var item: LinkedItem
 }
 
 /// The inline bar on the canvas: where the next line lands, which kind it is, and the way back up
@@ -14,16 +20,25 @@ public enum TypedTodo: Equatable, Sendable {
 public struct InlineAdd: Equatable, Sendable {
     /// The bud the next line plants under.
     public private(set) var parent: UUID
-    /// Whether the next line is a to-do; a note otherwise.
-    public var todo: Bool
+    /// Whether the next line is a to-do; a note otherwise. A note holds no waiting link, so
+    /// switching to one lets the link go.
+    public var todo: Bool {
+        didSet { if !todo { waiting = nil } }
+    }
     public var text: String = ""
     /// The bud planted last at this level, the one Tab goes down into.
     public private(set) var last: UUID?
     /// The parents above this level, nearest last, for going back up.
     public private(set) var trail: [UUID] = []
-    /// A pasted GitHub, Linear or ClickUp link that carried no title: it waits for the title
-    /// typed next and goes on the to-do planted with it.
-    public private(set) var link: URL?
+    /// A pasted GitHub, Linear or ClickUp link that carried no title, and what it points at: it
+    /// waits for the title typed next and goes on the to-do planted with it.
+    public private(set) var waiting: WaitingLink?
+
+    /// The waiting link's address.
+    public var link: URL? { waiting?.url }
+
+    /// Nothing typed and no link waiting: the bar can close without losing anything.
+    public var isEmpty: Bool { line == nil && waiting == nil }
 
     public init(under parent: UUID, todo: Bool) {
         self.parent = parent
@@ -40,7 +55,7 @@ public struct InlineAdd: Equatable, Sendable {
     public mutating func planted(_ id: UUID) {
         last = id
         text = ""
-        link = nil
+        waiting = nil
     }
 
     /// What Return plants: the title and the link it carries. A to-do line that is only a link Bud
@@ -52,8 +67,8 @@ public struct InlineAdd: Equatable, Sendable {
         switch Self.read(text, link: link) {
         case .plant(let title, let link)?:
             return (title, link)
-        case .waitForTitle(let found)?:
-            link = found
+        case .waitForTitle(let found, let item)?:
+            waiting = WaitingLink(url: found, item: item)
             text = ""
             return nil
         case nil:
@@ -62,7 +77,7 @@ public struct InlineAdd: Equatable, Sendable {
     }
 
     /// Lets go of a waiting link, as the link mark's clear button does.
-    public mutating func dropLink() { link = nil }
+    public mutating func dropLink() { waiting = nil }
 
     /// What a line typed in "Add a to-do" makes. A line that is only a GitHub, Linear or ClickUp
     /// link makes a linked item: titled from the link when it carries a title, as a Linear link
@@ -70,9 +85,10 @@ public struct InlineAdd: Equatable, Sendable {
     public static func read(_ text: String, link pending: URL?) -> TypedTodo? {
         let line = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !line.isEmpty else { return nil }
-        if let url = TodoLink.url(from: line), let item = LinkParser.parse(url) {
+        // A list on a service is not an item: it plants as any other line.
+        if let url = TodoLink.url(from: line), let item = LinkParser.parse(url), item.kind != .list {
             if let title = item.title { return .plant(title: title, link: url) }
-            return .waitForTitle(link: url)
+            return .waitForTitle(link: url, item: item)
         }
         return .plant(title: line, link: pending)
     }

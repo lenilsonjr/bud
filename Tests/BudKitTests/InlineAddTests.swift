@@ -83,7 +83,14 @@ final class InlineAddLinkTests: XCTestCase {
         XCTAssertEqual(InlineAdd.read("https://example.org/drafts/7", link: nil), .plant(title: "https://example.org/drafts/7", link: nil))
         XCTAssertEqual(InlineAdd.read("Write the welcome email", link: nil), .plant(title: "Write the welcome email", link: nil))
         XCTAssertNil(InlineAdd.read("   ", link: nil))
-        XCTAssertEqual(InlineAdd.read("app.clickup.com/t/86b1xq7rd", link: nil), .waitForTitle(link: URL(string: "https://app.clickup.com/t/86b1xq7rd")!), "typed without its scheme")
+        XCTAssertEqual(
+            InlineAdd.read("app.clickup.com/t/86b1xq7rd", link: nil),
+            .waitForTitle(link: URL(string: "https://app.clickup.com/t/86b1xq7rd")!, item: LinkedItem(service: .clickup, kind: .task, id: "86b1xq7rd")),
+            "typed without its scheme")
+        XCTAssertEqual(
+            InlineAdd.read("https://github.com/fieldnotes/press/pulls", link: nil),
+            .plant(title: "https://github.com/fieldnotes/press/pulls", link: nil),
+            "a list is not an item: it plants as before")
         var note = InlineAdd(under: rootID, todo: false)
         note.text = "https://github.com/fieldnotes/press/pull/482"
         XCTAssertEqual(note.take()?.title, "https://github.com/fieldnotes/press/pull/482", "a note keeps the link as its text")
@@ -97,6 +104,20 @@ final class InlineAddLinkTests: XCTestCase {
         bar.dropLink()
         bar.text = "Quote the sponsor slot"
         XCTAssertNil(bar.take()?.link)
+    }
+
+    func testAWaitingLinkKeepsTheBarOpenAndANoteLetsItGo() {
+        var bar = InlineAdd(under: rootID, todo: true)
+        XCTAssertTrue(bar.isEmpty)
+        bar.text = "https://github.com/fieldnotes/press/issues/17"
+        _ = bar.take()
+        XCTAssertFalse(bar.isEmpty, "a link waiting for its title is not an empty bar")
+        XCTAssertEqual(bar.waiting?.item.shown, "#17", "the item is read once and kept")
+        bar.todo = false
+        XCTAssertNil(bar.link, "a note holds no waiting link")
+        XCTAssertTrue(bar.isEmpty)
+        bar.text = "A thought about the archive"
+        XCTAssertEqual(bar.take()?.link, nil)
     }
 }
 
