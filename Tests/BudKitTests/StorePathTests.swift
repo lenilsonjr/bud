@@ -125,6 +125,11 @@ private actor FolderVault: Vault {
     func setFromState(_ path: String, _ state: String?) async throws { records[try file(path)].fromState = state }
     func setEmoji(_ path: String, _ emoji: String?) async throws { records[try file(path)].emoji = emoji }
     func setLength(_ path: String, _ minutes: Int?) async throws { records[try file(path)].length = minutes }
+    func setClosed(_ path: String, _ closed: Date?, from area: String?) async throws {
+        let i = try file(path)
+        records[i].closed = closed
+        records[i].closedFrom = area
+    }
     private var maps: [SharedMap: [String: String]] = [:]
     func shared(_ map: SharedMap) async throws -> [String: String] { maps[map] ?? [:] }
     func setShared(_ map: SharedMap, _ key: String, _ value: String?) async throws { maps[map, default: [:]][key] = value }

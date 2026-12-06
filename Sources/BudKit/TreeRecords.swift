@@ -77,7 +77,8 @@ extension Tree {
             path: bud.path, parent: bud.parent == rootID ? nil : bud.parent.uuidString, title: bud.text,
             kind: bud.isTodo ? .todo : .note, state: bud.state, when: bud.when, due: bud.due,
             pinned: bud.pinned, created: bud.created, source: bud.source, from: bud.from, fromState: bud.fromState, body: bud.body, place: place,
-            tags: bud.tags, emoji: bud.emoji, length: bud.length
+            tags: bud.tags, emoji: bud.emoji, length: bud.length, closed: bud.closed,
+            closedFrom: bud.closedFrom.map(path(of:))
         )
     }
 
@@ -118,7 +119,8 @@ extension Tree {
                 body: record.body, when: record.when, due: record.due, pinned: record.pinned,
                 created: record.created ?? Date(timeIntervalSince1970: 0), source: record.source,
                 from: record.from, fromState: record.fromState, tags: record.tags,
-                emoji: record.emoji, length: record.length
+                emoji: record.emoji, length: record.length, closed: record.closed,
+                closedFrom: record.closedFrom.map(id)
             )
         }
         var counters: [Bool: [UUID: Double]] = [false: [:], true: [:]]

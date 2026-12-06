@@ -20,7 +20,11 @@ CREATE TABLE IF NOT EXISTS buds (
     -- `emoji:`: one emoji shown before the bud's name.
     emoji     TEXT,
     -- `length:`: how long the bud takes, in minutes.
-    length    INTEGER
+    length    INTEGER,
+    -- `closed:`: the day the bud was closed into the Archive.
+    closed    TEXT,
+    -- `closed-from:`: the path of the area it left for the Archive.
+    closed_from TEXT
 );
 CREATE INDEX IF NOT EXISTS buds_parent ON buds(parent);
 CREATE INDEX IF NOT EXISTS buds_planted_from ON buds(planted_from);

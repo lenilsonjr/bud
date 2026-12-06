@@ -62,7 +62,7 @@ pub use tags::{TagCount, TagEdit, TagOrigin};
 pub use watch::{VaultListener, Watch};
 
 const SCHEMA: &str = include_str!("schema.sql");
-const SCHEMA_VERSION: i64 = 10;
+const SCHEMA_VERSION: i64 = 11;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -197,6 +197,10 @@ pub struct Bud {
     pub emoji: Option<String>,
     /// `length:`: how long it takes, in minutes.
     pub length: Option<u32>,
+    /// `closed:`: the day it was closed into the Archive, as in `2026-11-02`.
+    pub closed: Option<String>,
+    /// `closed-from:`: the path of the area it left for the Archive.
+    pub closed_from: Option<String>,
     pub body: String,
     pub mtime: i64,
     pub place: Place,
@@ -534,15 +538,16 @@ fn insert_row(
     conn.execute(
         "INSERT INTO buds
          (path, parent, title, kind, state, when_date, due, pinned, created, source, body, mtime, place,
-          planted_from, from_state, emoji, length)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+          planted_from, from_state, emoji, length, closed, closed_from)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)
          ON CONFLICT(path) DO UPDATE SET
             parent = excluded.parent, title = excluded.title, kind = excluded.kind,
             state = excluded.state, when_date = excluded.when_date, due = excluded.due,
             pinned = excluded.pinned, created = excluded.created, source = excluded.source,
             body = excluded.body, mtime = excluded.mtime, place = excluded.place,
             planted_from = excluded.planted_from, from_state = excluded.from_state,
-            emoji = excluded.emoji, length = excluded.length",
+            emoji = excluded.emoji, length = excluded.length,
+            closed = excluded.closed, closed_from = excluded.closed_from",
         params![
             row.path,
             row.parent,
@@ -561,6 +566,8 @@ fn insert_row(
             props.from_state,
             props.emoji,
             props.length,
+            props.closed,
+            props.closed_from,
         ],
     )?;
     links::relink(conn, row.path, body)?;
@@ -569,7 +576,8 @@ fn insert_row(
 
 pub(crate) const SELECT: &str = "SELECT path, parent, title, kind, state, when_date, due, pinned, created, source, body, mtime, place,
     (SELECT group_concat(tag, char(31) ORDER BY position) FROM bud_tags
-     WHERE bud_tags.source = buds.rowid AND origin = 'frontmatter'), planted_from, from_state, emoji, length FROM buds";
+     WHERE bud_tags.source = buds.rowid AND origin = 'frontmatter'), planted_from, from_state, emoji, length,
+    closed, closed_from FROM buds";
 const ORDER: &str = "ORDER BY created IS NULL, created, title COLLATE NOCASE";
 
 pub(crate) fn read_bud(row: &SqlRow<'_>) -> rusqlite::Result<Bud> {
@@ -593,6 +601,8 @@ pub(crate) fn read_bud(row: &SqlRow<'_>) -> rusqlite::Result<Bud> {
         from_state: row.get(15)?,
         emoji: row.get(16)?,
         length: row.get(17)?,
+        closed: row.get(18)?,
+        closed_from: row.get(19)?,
         body: row.get(10)?,
         mtime: row.get(11)?,
         place: Place::parse(&place).unwrap_or(Place::Everything),
