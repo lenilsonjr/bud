@@ -40,6 +40,9 @@ struct PageTitle<Below: View>: View {
     /// The name as it is typed over, while the title is a field; nil while it is not.
     @State private var draft: String?
     @State private var pickingEmoji = false
+    /// Whether the picker just closed through a pick or Escape, so the name field takes the
+    /// keyboard back with its insertion point where it was. A click elsewhere leaves it false.
+    @State private var returnFocus = false
 
     var body: some View {
         HStack(alignment: .center, spacing: spacing) {
@@ -50,10 +53,10 @@ struct PageTitle<Below: View>: View {
             }
         }
         .popover(isPresented: $pickingEmoji) {
-            AreaEmojiPicker(current: emoji) { picked in
+            AreaEmojiPicker(current: emoji, folderIcon: isLarge, choose: { picked in
                 onPickEmoji(picked)
-                pickingEmoji = false
-            }
+                closePicker()
+            }, cancel: { closePicker() })
             #if os(iOS)
             .presentationCompactAdaptation(.popover)
             #endif
@@ -64,9 +67,18 @@ struct PageTitle<Below: View>: View {
         .onDisappear { editing?.wrappedValue = false }
     }
 
-    private var spacing: CGFloat {
-        if case .large = slot { return 18 }
-        return 12
+    private var spacing: CGFloat { isLarge ? 18 : 12 }
+
+    /// An area's or a folder's slot, which falls back to the folder icon.
+    private var isLarge: Bool {
+        if case .large = slot { return true }
+        return false
+    }
+
+    /// Closes the picker after a pick or Escape, giving the name field the keyboard back.
+    private func closePicker() {
+        returnFocus = draft != nil
+        pickingEmoji = false
     }
 
     @ViewBuilder private var emojiSlot: some View {
@@ -103,6 +115,8 @@ struct PageTitle<Below: View>: View {
         if draft != nil {
             NameField(
                 text: Binding(get: { draft ?? "" }, set: { draft = $0 }), role: role, color: color,
+                // The name stays in edit while the emoji is picked beside it.
+                holdsOnBlur: pickingEmoji, refocus: $returnFocus,
                 onCommit: commit, onCancel: { draft = nil })
         } else {
             Text(name)
@@ -145,10 +159,18 @@ struct NameField: View {
     @Binding var text: String
     var role: TextRole
     var color: Color = Theme.text
+    /// While true, losing the keyboard keeps the field open, as while a picker beside it is up;
+    /// when it turns false with the field still unfocused and no `refocus` asked, it commits.
+    var holdsOnBlur = false
+    /// Set to ask the field to take the keyboard back with the insertion point where it was;
+    /// the field clears it once it has the keyboard, whichever happens first.
+    var refocus: Binding<Bool>? = nil
     let onCommit: () -> Void
     let onCancel: () -> Void
 
     @FocusState private var focused: Bool
+    /// The name as the field opened, so a return to a name already typed over keeps it.
+    @State private var original: String?
 
     var body: some View {
         TextField("Name", text: $text)
@@ -167,9 +189,28 @@ struct NameField: View {
             }
             #endif
             .onChange(of: focused) { _, now in
-                if now { selectAllInFocusedField() } else { onCommit() }
+                if now {
+                    if refocus?.wrappedValue == true {
+                        refocus?.wrappedValue = false
+                    } else if text == original {
+                        selectAllInFocusedField()
+                    }
+                } else if !holdsOnBlur {
+                    onCommit()
+                }
             }
-            .onAppear { focused = true }
+            .onChange(of: refocus?.wrappedValue ?? false) { _, now in
+                guard now else { return }
+                if focused { refocus?.wrappedValue = false } else { focused = true }
+            }
+            .onChange(of: holdsOnBlur) { _, now in
+                // Let go by a click elsewhere: leaving the field renames.
+                if !now, !focused, refocus?.wrappedValue != true { onCommit() }
+            }
+            .onAppear {
+                original = text
+                focused = true
+            }
             .onDisappear(perform: onCommit)
     }
 }

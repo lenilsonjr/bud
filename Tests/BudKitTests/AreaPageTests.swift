@@ -202,5 +202,19 @@ final class AreaPageTests: XCTestCase {
         XCTAssertEqual(store.tree.bud(routines.id)?.text, "Routines")
         XCTAssertNil(store.tree.bud(routines.id).map(AreaRow.init)?.emoji)
     }
+
+    func testUseTheFolderIconClearsTheEmojiThroughPickEmoji() async throws {
+        let (store, vault) = await loaded()
+        let routines = try area("Routines", in: store)
+        store.pickEmoji(routines.id, "🌿")
+        await store.settle()
+        // The picker's last row chooses nil, which the page hands to pickEmoji.
+        store.pickEmoji(routines.id, nil)
+        await store.settle()
+        XCTAssertNil(store.tree.bud(routines.id)?.emoji)
+        XCTAssertEqual(store.tree.bud(routines.id)?.text, "Routines")
+        let record = try await vault.snapshot().first { $0.path == routines.id.uuidString }
+        XCTAssertNil(record?.emoji)
+    }
 }
 #endif

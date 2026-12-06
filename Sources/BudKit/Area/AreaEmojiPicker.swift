@@ -1,46 +1,129 @@
 #if canImport(SwiftUI) && !os(tvOS)
 import SwiftUI
 
-/// The emoji an area or a folder wears before its name: one typed or pasted, or one of a few
-/// to pick from, and Remove emoji when it has one. Anything that is not one emoji is ignored.
+/// The emoji a page wears before its name: a search by name and keyword, the last twelve chosen,
+/// and the grid by group. An area or a folder clears it with "Use the folder icon", a document or
+/// a project with "Remove the emoji". Return in the search picks the first match, and one emoji
+/// typed or pasted there is picked at once; Escape closes the picker.
 struct AreaEmojiPicker: View {
     let current: String?
+    /// Whether the page falls back to the folder icon with no emoji: an area or a folder.
+    var folderIcon = false
     let choose: (String?) -> Void
+    /// Closes the picker with nothing chosen: Escape.
+    var cancel: () -> Void = {}
 
-    @State private var typed = ""
+    @State private var query = ""
+    @State private var recent = RecentEmoji().list
+    @FocusState private var searching: Bool
 
-    static let offered = [
-        "🌱", "🌿", "🌳", "🌻", "🏡", "💼", "📚", "📝", "🎨", "🎵", "🎬", "📷",
-        "✈️", "🏃", "🍳", "💡", "🔧", "💻", "📈", "💰", "❤️", "⭐️", "🎯", "📦",
-    ]
+    private static let columns = Array(repeating: GridItem(.fixed(32), spacing: 2), count: 8)
 
     var body: some View {
-        TodoPickerPanel(title: "Emoji") {
-            TextField("Type or paste one emoji", text: $typed)
-                .textFieldStyle(.roundedBorder)
-                .padding(.horizontal, 8)
-                .padding(.bottom, 6)
-                .onSubmit { if BudEmoji.isOne(typed) { choose(typed) } }
-                .onChange(of: typed) { _, now in if BudEmoji.isOne(now) { choose(now) } }
-            LazyVGrid(columns: Array(repeating: GridItem(.fixed(30), spacing: 2), count: 7), spacing: 2) {
-                ForEach(Self.offered, id: \.self) { emoji in
-                    Button { choose(emoji) } label: {
-                        Text(emoji)
-                            .font(Theme.font(TextStyle(typeface: .display, size: 20, weight: 400)))
-                            .frame(width: 30, height: 30)
-                            .background(emoji == current ? Theme.leafFill : .clear, in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
-                            .contentShape(Rectangle())
+        VStack(alignment: .leading, spacing: 6) {
+            search
+            ScrollView {
+                VStack(alignment: .leading, spacing: 6) {
+                    if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        if !recent.isEmpty { section("Recent", recent.map(EmojiTable.entry)) }
+                        ForEach(EmojiTable.byGroup) { group in
+                            section(group.group, group.entries)
+                        }
+                    } else {
+                        let found = EmojiTable.search(query)
+                        if found.isEmpty {
+                            Text("No emoji found")
+                                .textRole(.body)
+                                .foregroundStyle(Theme.text3)
+                                .padding(.horizontal, 4)
+                                .padding(.vertical, 8)
+                        } else {
+                            grid(found)
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(emoji)
                 }
             }
-            .padding(.horizontal, 4)
-            if current != nil {
-                TodoPickerLine(icon: "xmark", title: "Remove emoji") { choose(nil) }
-                    .padding(.top, 4)
+            .frame(height: 240)
+            Rectangle().fill(Theme.line).frame(height: 1)
+            HStack(spacing: 8) {
+                if current != nil {
+                    if folderIcon {
+                        TodoPickerLine(icon: "folder", title: "Use the folder icon") { pick(nil) }
+                            .fixedSize()
+                    } else {
+                        TodoPickerLine(icon: "xmark", title: "Remove the emoji") { pick(nil) }
+                            .fixedSize()
+                    }
+                }
+                Spacer(minLength: 4)
+                Text("↵ save").textRole(.mono).foregroundStyle(Theme.text3)
+                Text("Esc cancel").textRole(.mono).foregroundStyle(Theme.text3)
+            }
+            .frame(minHeight: 30)
+        }
+        .padding(10)
+        .frame(width: 8 * 34 + 20, alignment: .leading)
+        .onAppear { searching = true }
+    }
+
+    private var search: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").foregroundStyle(Theme.text3)
+            TextField("Search emoji", text: $query)
+                .textFieldStyle(.plain)
+                .textRole(.body)
+                .focused($searching)
+                .onSubmit { if let emoji = EmojiTable.pick(for: query) { pick(emoji) } }
+                .onChange(of: query) { _, now in
+                    // One emoji typed or pasted is the pick, as the emoji keyboard gives it.
+                    let typed = now.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if BudEmoji.isOne(typed) { pick(typed) }
+                }
+                #if os(macOS)
+                .onExitCommand { cancel() }
+                #else
+                .onKeyPress(.escape) {
+                    cancel()
+                    return .handled
+                }
+                #endif
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radius.sm, style: .continuous).strokeBorder(Theme.line))
+    }
+
+    private func section(_ title: String, _ entries: [EmojiTable.Entry]) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .textRole(.eyebrow)
+                .foregroundStyle(Theme.text3)
+                .padding(.horizontal, 2)
+            grid(entries)
+        }
+    }
+
+    private func grid(_ entries: [EmojiTable.Entry]) -> some View {
+        LazyVGrid(columns: Self.columns, alignment: .leading, spacing: 2) {
+            ForEach(entries, id: \.emoji) { entry in
+                Button { pick(entry.emoji) } label: {
+                    Text(entry.emoji)
+                        .font(Theme.font(TextStyle(typeface: .display, size: 20, weight: 400)))
+                        .frame(width: 32, height: 32)
+                        .background(entry.emoji == current ? Theme.leafFill : .clear, in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(entry.name)
             }
         }
+    }
+
+    /// Chooses an emoji, noting it among the recent ones, or nil for no emoji.
+    private func pick(_ emoji: String?) {
+        if let emoji { RecentEmoji().note(emoji) }
+        choose(emoji)
     }
 }
 #endif
