@@ -216,5 +216,27 @@ final class ClosedChapterStoreTests: XCTestCase {
         XCTAssertNil(back.closed)
         XCTAssertNil(back.closedFrom)
     }
+
+    func testATickReopensAChapterInItsAreaAndUndoingAMoveKeepsItsClose() async throws {
+        let store = BudStore(vault: MemoryVault(tree: Tree.seed()))
+        await store.reload()
+        let area = try XCTUnwrap(store.tree.children(of: rootID).first { !$0.isDone })
+        let todo = try XCTUnwrap(store.add("Book the van", todo: true, under: area.id))
+        store.archive(todo.id, cascade: false)
+        await store.settle()
+        let day = store.tree.bud(todo.id)?.closed
+
+        store.move(todo.id, under: area.id)
+        XCTAssertNil(store.tree.bud(todo.id)?.closed)
+        store.move(todo.id, under: rootID)
+        await store.settle()
+        XCTAssertEqual(store.tree.bud(todo.id)?.closed, day)
+        XCTAssertEqual(store.tree.bud(todo.id)?.closedFrom, area.id)
+
+        store.tick(todo.id)
+        await store.settle()
+        XCTAssertEqual(store.tree.bud(todo.id)?.parent, area.id, "Reopened in its area")
+        XCTAssertEqual(store.tree.bud(todo.id)?.isDone, false)
+    }
 }
 #endif

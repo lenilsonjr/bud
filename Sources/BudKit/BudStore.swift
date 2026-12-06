@@ -22,6 +22,10 @@ public enum Place: String, CaseIterable, Sendable {
 /// Every mutation goes to the vault and reloads from it; the layout is recomputed once per change, not per frame.
 @MainActor
 public final class BudStore: ObservableObject {
+    /// The closes finished chapters gave up when reopened or moved off the top level, for the
+    /// Undo that brings them back.
+    private var chapterCloses = ChapterCloses()
+
     @Published public private(set) var tree: Tree {
         didSet {
             treeGeneration += 1
@@ -1013,21 +1017,28 @@ public final class BudStore: ObservableObject {
     @discardableResult
     private func put(_ id: UUID, under parent: UUID) -> Bool {
         var moved = false
-        var leaves = false
+        var close: ChapterCloses.Close?
+        let fresh = ChapterCloses.Close(closed: today, area: area(of: id))
         commit { tree in
+            let wasAtTop = tree.bud(id)?.parent == rootID
             moved = tree.move(id, under: parent)
-            // Off the top level a bud is no finished chapter: its close goes with it.
-            if moved, parent != rootID, let bud = tree.bud(id), bud.closed != nil || bud.closedFrom != nil {
-                tree.setClosed(id, nil, from: nil)
-                leaves = true
+            guard moved, let bud = tree.bud(id) else { return }
+            // Off the top level a bud is no finished chapter: its close is kept for the way back.
+            // A done bud that comes to the top level is one, with the close it had, if any.
+            var changed = false
+            if parent != rootID {
+                changed = chapterCloses.lift(id, in: &tree)
+            } else if !wasAtTop, bud.isDone {
+                changed = chapterCloses.land(id, in: &tree, fresh: fresh)
             }
+            if changed, let now = tree.bud(id) { close = ChapterCloses.Close(closed: now.closed, area: now.closedFrom) }
         }
         guard moved else { return false }
-        let clears = leaves
+        let closeNow = close
         write { [self] _ in
             let up = parentPath(parent)
             try await relocate(id) { try await $0.move($1, to: up) }
-            if clears { try await writeClosed(id, nil, from: nil) }
+            if let closeNow { try await writeClosed(id, closeNow.closed, from: closeNow.area) }
         }
         return true
     }
@@ -1176,21 +1187,22 @@ public final class BudStore: ObservableObject {
     }
 
     /// Sets the state of each bud, here and in the vault. A thread at the top level that closes
-    /// is a finished chapter: it keeps the day, `day` or today, and `area`, the area it left; one
-    /// that reopens drops both.
-    private func set(_ state: BudState, on ids: [UUID], closedFrom area: UUID? = nil, closedOn day: Date? = nil) {
+    /// is a finished chapter: it gets back the close a reopen took off it, or keeps the one it
+    /// carries, else today and no area; `filed`, from Archive, gives it a new close. One that
+    /// reopens gives its close up, kept for the Undo that closes it again.
+    private func set(_ state: BudState, on ids: [UUID], filed: ChapterCloses.Close? = nil) {
         var chapters: [(id: UUID, closed: Date?, area: UUID?)] = []
-        let today = self.today
+        let fresh = filed ?? ChapterCloses.Close(closed: today, area: nil)
         commit { tree in
             for id in ids {
                 guard let i = tree.buds.firstIndex(where: { $0.id == id }), let was = tree.buds[i].state else { continue }
                 tree.buds[i].state = state
                 guard tree.buds[i].parent == rootID, was != state else { continue }
-                let closed = state == .done ? (day ?? today) : nil
-                let from = state == .done ? area : nil
-                guard tree.buds[i].closed != closed || tree.buds[i].closedFrom != from else { continue }
-                tree.setClosed(id, closed, from: from)
-                chapters.append((id: id, closed: closed, area: from))
+                let changed = state == .done
+                    ? chapterCloses.land(id, in: &tree, fresh: fresh, renew: filed != nil)
+                    : chapterCloses.lift(id, in: &tree)
+                guard changed, let bud = tree.bud(id) else { continue }
+                chapters.append((id: id, closed: bud.closed, area: bud.closedFrom))
             }
         }
         let closes = chapters
@@ -1214,20 +1226,25 @@ public final class BudStore: ObservableObject {
         return top
     }
 
+    /// Whether a bud is a finished chapter: a closed thread at the top level, in the Archive.
+    public func isFinishedChapter(_ id: UUID) -> Bool {
+        guard let bud = tree.bud(id) else { return false }
+        return bud.isDone && bud.parent == rootID
+    }
+
     /// Reopens a finished chapter in the area it left, when that area is still open; else at the
-    /// top level, where it is an area again. Undo closes it again on the day it had.
+    /// top level, where it is an area again. Every reopen of a chapter comes here. Undo closes it
+    /// again with the close it had.
     public func reopenFromArchive(_ id: UUID) {
-        guard let bud = tree.bud(id), bud.isDone, bud.parent == rootID else { return }
+        guard let bud = tree.bud(id), isFinishedChapter(id) else { return }
         let area = tree.closedArea(of: id)
-        let day = bud.closed
-        let from = bud.closedFrom
         set(.open, on: [id])
         if let area { put(id, under: area.id) }
         toasts.show(Undoable(message: area.map { "Reopened \(bud.text) in \(AreaRow($0).name)" } ?? "Reopened \(bud.text)") {
             [weak self] in
             Task { @MainActor in
                 if area != nil { self?.put(id, under: rootID) }
-                self?.set(.done, on: [id], closedFrom: from, closedOn: day)
+                self?.set(.done, on: [id])
             }
         })
     }
@@ -1237,7 +1254,9 @@ public final class BudStore: ObservableObject {
     /// dialog, since closing never cascades on its own.
     public func tick(_ id: UUID) {
         guard let bud = tree.bud(id), bud.isTodo else { return }
-        if bud.isDone {
+        if isFinishedChapter(id) {
+            reopenFromArchive(id)
+        } else if bud.isDone {
             set(.open, on: [id])
         } else if tree.openCount(under: id) > 0 {
             modal = .closeBranch(id: id)
@@ -1264,6 +1283,7 @@ public final class BudStore: ObservableObject {
 
     public func toggle(_ id: UUID) {
         guard let state = tree.bud(id)?.state else { return }
+        if isFinishedChapter(id) { return reopenFromArchive(id) }
         set(state == .done ? .open : .done, on: [id])
     }
 
@@ -2806,6 +2826,11 @@ extension BudStore {
             tick(id)
             return tree.bud(id)?.isDone == true
         case .reopen:
+            // A finished chapter reopens in its area, with its own toast and Undo.
+            if isFinishedChapter(id) {
+                reopenFromArchive(id)
+                return true
+            }
             tick(id)
             toasts.show(Undoable(message: "Reopened \(bud.text)") { [weak self] in
                 Task { @MainActor in self?.set(.done, on: [id]) }
@@ -2834,17 +2859,13 @@ extension BudStore {
     public func archive(_ id: UUID, cascade: Bool) {
         guard let bud = tree.bud(id) else { return }
         let from = bud.parent
-        let left = area(of: id)
+        let filed = ChapterCloses.Close(closed: today, area: area(of: id))
+        // A done bud brought to the top level is filed by the move, with its area.
         if from != rootID { guard put(id, under: rootID) else { return } }
         var closed = tree
         let changed = closed.close(id, cascade: cascade)
-        if !changed.isEmpty { set(.done, on: changed, closedFrom: left) }
-        if !changed.contains(id) {
-            // Already closed: it is filed now, on today.
-            let today = self.today
-            commit { $0.setClosed(id, today, from: left) }
-            write { [self] _ in try await writeClosed(id, today, from: left) }
-        }
+        // A chapter already in the Archive keeps its close: nothing is written for Undo to take back.
+        if !changed.isEmpty { set(.done, on: changed, filed: filed) }
         toasts.show(Undoable(message: "Archived \(bud.text)") { [weak self] in
             Task { @MainActor in
                 self?.set(.open, on: changed)
