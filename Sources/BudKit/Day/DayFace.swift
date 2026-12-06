@@ -84,6 +84,9 @@ struct DayFace: View {
 struct DaySidebar: View {
     @ObservedObject var store: BudStore
     @Environment(\.goAnywhere) private var goAnywhere
+    #if os(macOS)
+    @Environment(\.openSettings) private var openSettingsWindow
+    #endif
 
     static let width: CGFloat = 240
 
@@ -100,9 +103,14 @@ struct DaySidebar: View {
                 .padding(.horizontal, 10)
             }
             ForEach(items.filter { $0 == .archive }, id: \.self) { item in
-                rowView(item)
-                    .padding(.horizontal, 10)
-                    .padding(.bottom, 14)
+                HStack(spacing: 4) {
+                    rowView(item)
+                    #if os(macOS)
+                    headerButton("Settings", glyph: "gearshape", ground: true, action: openSettings)
+                    #endif
+                }
+                .padding(.horizontal, 10)
+                .padding(.bottom, 14)
             }
         }
         .frame(maxHeight: .infinity, alignment: .top)
@@ -122,7 +130,7 @@ struct DaySidebar: View {
             // The gap between the views and the areas.
             row("Projects", glyph: "target", item: item).padding(.bottom, 16)
         case .area(let id):
-            if let bud = store.tree.bud(id) { areaRow(AreaRow(bud)) }
+            if let bud = store.tree.bud(id) { AreaSidebarRow(area: AreaRow(bud), store: store) }
         case .archive:
             row("Archive", glyph: "archivebox", item: item, quiet: true)
                 .budDropTarget { store.land($0, on: .archive) }
@@ -141,7 +149,7 @@ struct DaySidebar: View {
             Spacer()
             headerButton("Go anywhere", glyph: "magnifyingglass", action: goAnywhere)
             #if os(iOS)
-            headerButton("Settings", glyph: "gearshape") { store.modal = .settings }
+            headerButton("Settings", glyph: "gearshape", action: openSettings)
             headerButton("Capture", glyph: "plus") { store.perform(.capture) }
             #endif
         }
@@ -154,16 +162,29 @@ struct DaySidebar: View {
         #endif
     }
 
-    private func headerButton(_ name: String, glyph: String, action: @escaping () -> Void) -> some View {
+    /// A glyph button in the sidebar's colours; `ground` gives it a soft square under it, as the
+    /// gear at the Archive row's end has.
+    private func headerButton(_ name: String, glyph: String, ground: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: glyph)
                 .foregroundStyle(Theme.hubMeta)
                 .frame(width: 28, height: 28)
+                .background(ground ? Theme.hubInk.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .help(name)
         .accessibilityLabel(name)
+    }
+
+    /// Settings: on the Mac the Settings window, as Command-comma opens it, from the gear at the
+    /// Archive row's end; on the iPhone and the iPad the card, from the gear in the header.
+    private func openSettings() {
+        #if os(macOS)
+        openSettingsWindow()
+        #else
+        store.openSettings()
+        #endif
     }
 
     /// Room for the window's controls above the mark, on the Mac.
@@ -173,32 +194,6 @@ struct DaySidebar: View {
         #else
         return 16
         #endif
-    }
-
-    private func areaRow(_ area: AreaRow) -> some View {
-        let selected = store.opened == .area(area.id)
-        return Button { store.show(.area(area.id)) } label: {
-            HStack(spacing: 10) {
-                Group {
-                    if let emoji = area.emoji {
-                        Text(emoji)
-                    } else {
-                        Image(systemName: "folder")
-                            .foregroundStyle(Theme.hubMeta)
-                    }
-                }
-                .frame(width: 18)
-                Text(area.name)
-                    .textRole(.body)
-                    .foregroundStyle(Theme.hubInk)
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-            }
-            .rowFrame(selected: selected)
-        }
-        .buttonStyle(.plain)
-        .budMenu(area.id, store: store, onRename: { store.rename(page: area.id) })
-        .budDropTarget { store.land($0, on: .into(area.id)) }
     }
 
     /// Adds an area under the root and opens its page with its name field focused.
@@ -234,12 +229,66 @@ struct DaySidebar: View {
     }
 }
 
+/// An area's row in the sidebar. While a to-do is dragged over it, it draws in the accent and a
+/// hint under it names where the drop moves the to-do.
+private struct AreaSidebarRow: View {
+    let area: AreaRow
+    @ObservedObject var store: BudStore
+    @State private var targeted = false
+
+    var body: some View {
+        let selected = store.opened == .area(area.id)
+        Button { store.show(.area(area.id)) } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 10) {
+                    Group {
+                        if let emoji = area.emoji {
+                            Text(emoji)
+                        } else {
+                            Image(systemName: "folder")
+                                .foregroundStyle(targeted ? Theme.onLeaf : Theme.hubMeta)
+                        }
+                    }
+                    .frame(width: 18)
+                    Text(area.name)
+                        .textRole(.body)
+                        .foregroundStyle(targeted ? Theme.onLeaf : Theme.hubInk)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                if targeted { hint }
+            }
+            .rowFrame(selected: selected, targeted: targeted)
+        }
+        .buttonStyle(.plain)
+        .budMenu(area.id, store: store, onRename: { store.rename(page: area.id) })
+        .budDrop(onTarget: { targeted = $0 }) { store.land($0, on: .into(area.id)) }
+    }
+
+    /// A second line while a to-do hovers: "Move to", then the area's emoji and name.
+    private var hint: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "arrow.turn.down.right").imageScale(.small)
+            Text("Move to \(area.emoji.map { $0 + " " } ?? "")\(area.name)")
+                .textRole(.label)
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
+        .foregroundStyle(Theme.onLeaf)
+        .padding(.leading, 28)
+        .allowsHitTesting(false)
+    }
+}
+
 private extension View {
-    /// A sidebar row's padding and, when open, its lit ground.
-    func rowFrame(selected: Bool) -> some View {
+    /// A sidebar row's padding and, when open, its lit ground; while a to-do hovers to drop on
+    /// it, the accent in place of either.
+    func rowFrame(selected: Bool, targeted: Bool = false) -> some View {
         padding(.horizontal, 8)
             .padding(.vertical, 6)
-            .background(selected ? Theme.hubInk.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
+            .background(
+                targeted ? Theme.leaf : selected ? Theme.hubInk.opacity(0.12) : .clear,
+                in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
             .contentShape(Rectangle())
     }
 }
