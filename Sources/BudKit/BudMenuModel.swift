@@ -13,6 +13,8 @@ public enum BudMenuItem: Hashable, Sendable {
     case today
     /// A to-do with a time on its `when`: the time comes off, the day stays.
     case unschedule
+    /// A to-do's block on the hours: the same time, the next day.
+    case moveToTomorrow
     case makeTodo
     case addInside
     case moveEarlier
@@ -39,10 +41,12 @@ public struct BudMenuPlace: Hashable, Sendable {
     public var tags: Bool
     /// Keep as template, where the menu offered it before the day face's rows had one.
     public var template: Bool
+    /// A to-do's block on a calendar's hours, which offers Move to tomorrow.
+    public var block: Bool
 
     public init(
         dayFace: Bool, inFiles: Bool = true, renamesInPlace: Bool = false, reorder: Bool = false, tags: Bool = true,
-        template: Bool = true
+        template: Bool = true, block: Bool = false
     ) {
         self.dayFace = dayFace
         self.inFiles = inFiles
@@ -50,12 +54,13 @@ public struct BudMenuPlace: Hashable, Sendable {
         self.reorder = reorder
         self.tags = tags
         self.template = template
+        self.block = block
     }
 }
 
 /// The items of the bud menu for one bud, told from the tree alone, so every row that carries
 /// the menu draws the same list in the same order: Open, Rename, the emoji, then what changes
-/// its state (Close or Reopen, Today, Unschedule, Make a to-do), then Add inside, Move to and
+/// its state (Close or Reopen, Today, Unschedule, Move to tomorrow on a block, Make a to-do), then Add inside, Move to and
 /// Tag, then Archive, and Trash last. An item that does not apply is left out.
 public enum BudMenuModel {
     /// `kind` is what the bud opens as (`BudStore.pageKind`): a folder, a document or a project
@@ -74,6 +79,7 @@ public enum BudMenuModel {
         if bud.isTodo { items.append(bud.isDone ? .reopen : .close) }
         if BudDrag.offersToday(id, in: tree, today: today, calendar: calendar) { items.append(.today) }
         if isTimed(bud, calendar: calendar) { items.append(.unschedule) }
+        if place.block, bud.isTodo, bud.when != nil { items.append(.moveToTomorrow) }
         if !bud.isTodo { items.append(.makeTodo) }
         items.append(.addInside)
         if place.reorder {
@@ -103,11 +109,42 @@ public enum BudMenuModel {
         }
     }
 
+    /// The command whose key an item shows beside it, on the day face where the lists answer
+    /// to those keys: Open is the list's Choose (↩), Trash its Move to the Trash (⌘⌫). The menu
+    /// reads the key from the device's layout, so a recorded key shows as recorded.
+    public static func command(for item: BudMenuItem, dayFace: Bool) -> Command.ID? {
+        guard dayFace else { return nil }
+        switch item {
+        case .open: return .choose
+        case .trash: return .trash
+        default: return nil
+        }
+    }
+
     /// A to-do on the hours: its `when` has a time, or it has a length, as a block at midnight
     /// does. Unschedule takes the time and the length off.
     static func isTimed(_ bud: Bud, calendar: Calendar) -> Bool {
         guard bud.isTodo, let when = bud.when else { return false }
         return CalendarDays.isTimed(when, calendar: calendar) || bud.length != nil
+    }
+}
+
+/// What swiping a to-do's row to the left offers on iPhone: in a day list Archive, in an area's
+/// list Today, then Trash. The first is drawn in the accent, Trash in the danger tone. An action
+/// that would change nothing for the to-do is left out, as the bud menu leaves it out.
+public enum RowSwipe {
+    public static func actions(
+        for id: UUID, in tree: Tree, dayList: Bool, today: Date, calendar: Calendar
+    ) -> [BudMenuItem] {
+        guard id != rootID, tree.bud(id) != nil else { return [] }
+        let first: BudMenuItem?
+        if dayList {
+            let files = BudDrag.action(for: id, on: .archive, in: tree, today: today, calendar: calendar) == .archive
+            first = files ? .archive : nil
+        } else {
+            first = BudDrag.offersToday(id, in: tree, today: today, calendar: calendar) ? .today : nil
+        }
+        return (first.map { [$0] } ?? []) + [.trash]
     }
 }
 
@@ -167,6 +204,7 @@ extension BudMenuItem {
         case .reopen: return MenuLabel(title: "Reopen", symbol: "circle")
         case .today: return MenuLabel(title: "Today", symbol: "sun.max")
         case .unschedule: return MenuLabel(title: "Unschedule", symbol: "clock.badge.xmark")
+        case .moveToTomorrow: return MenuLabel(title: "Move to tomorrow", symbol: "calendar.badge.clock")
         case .makeTodo: return MenuLabel(title: "Make a to-do", symbol: "checkmark.square")
         case .addInside: return MenuLabel(title: "Add inside…", symbol: "plus")
         case .moveEarlier: return MenuLabel(title: "Move earlier", symbol: "arrow.backward")

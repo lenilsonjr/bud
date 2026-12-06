@@ -198,7 +198,8 @@ final class XMLNode: @unchecked Sendable {
     }
 }
 
-/// Just enough iCalendar to read events: the uid, summary, start, location and status.
+/// Just enough iCalendar to read events: the uid, summary, start, location and status, and for
+/// the event's details its link, how many people it invites and its description.
 enum ICS {
     struct Event: Equatable {
         var uid: String
@@ -209,11 +210,20 @@ enum ICS {
         var end: Date?
         var location: String?
         var cancelled: Bool
+        /// Its URL: a meeting link, or the event's page.
+        var url: URL? = nil
+        /// How many ATTENDEE lines it has: the person reading it among them.
+        var attendees = 0
+        /// Its DESCRIPTION, line breaks kept.
+        var notes: String? = nil
 
-        /// One occurrence is one item: a repeat carries its occurrence in the id.
+        /// One occurrence is one item: a repeat carries its occurrence in the id. With no URL of
+        /// its own, a location that is a web address is its link.
         var item: SourceItem {
             let id = recurrence.map { "\(uid)/\($0)" } ?? uid
-            return SourceItem(id: id, title: summary, detail: location, date: start, end: end, cancelled: cancelled)
+            return SourceItem(
+                id: id, title: summary, detail: location, date: start, end: end, cancelled: cancelled,
+                url: url ?? location.flatMap(ICS.webAddress), attendees: attendees == 0 ? nil : attendees, notes: notes)
         }
     }
 
@@ -250,6 +260,11 @@ enum ICS {
             case "RECURRENCE-ID": current?.recurrence = value
             case "SUMMARY": if !value.isEmpty { current?.summary = unescape(value) }
             case "LOCATION": current?.location = value.isEmpty ? nil : unescape(value)
+            case "URL": current?.url = webAddress(value)
+            case "ATTENDEE": current?.attendees += 1
+            case "DESCRIPTION":
+                let notes = unescape(value, keepingLines: true).trimmingCharacters(in: .whitespacesAndNewlines)
+                current?.notes = notes.isEmpty ? nil : notes
             case "STATUS": current?.cancelled = value.uppercased() == "CANCELLED"
             case "DTSTART":
                 current?.start = date(value, params: params)
@@ -331,9 +346,19 @@ enum ICS {
         return number.isEmpty ? (Int(sign * days), sign * total) : nil
     }
 
-    static func unescape(_ value: String) -> String {
-        value.replacingOccurrences(of: "\\n", with: " ")
-            .replacingOccurrences(of: "\\N", with: " ")
+    /// A web address, http or https, from a value; nil for anything else.
+    static func webAddress(_ value: String) -> URL? {
+        let trimmed = value.trimmingCharacters(in: .whitespaces)
+        guard let url = URL(string: trimmed), let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http",
+              url.host != nil else { return nil }
+        return url
+    }
+
+    /// Text with its escapes read: a line break becomes a space, or stays one with `keepingLines`.
+    static func unescape(_ value: String, keepingLines: Bool = false) -> String {
+        let lineBreak = keepingLines ? "\n" : " "
+        return value.replacingOccurrences(of: "\\n", with: lineBreak)
+            .replacingOccurrences(of: "\\N", with: lineBreak)
             .replacingOccurrences(of: "\\,", with: ",")
             .replacingOccurrences(of: "\\;", with: ";")
             .replacingOccurrences(of: "\\\\", with: "\\")

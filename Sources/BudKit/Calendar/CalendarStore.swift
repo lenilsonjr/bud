@@ -84,6 +84,25 @@ extension BudStore {
         })
     }
 
+    /// Move to tomorrow, from a block's menu: the same time of day, the day after the block's, and Undo puts
+    /// it back. A timed due that ends the block goes with it. A bud with no `when` changes
+    /// nothing; false then.
+    @discardableResult
+    public func moveToTomorrow(_ id: UUID) -> Bool {
+        guard let bud = tree.bud(id), bud.isTodo, let oldWhen = bud.when else { return false }
+        let oldDue = bud.due
+        let new = DateKey.tomorrow(when: oldWhen, due: oldDue, calendar: calendar)
+        setWhen(id, new.when)
+        if new.due != oldDue { setDue(id, new.due) }
+        toasts.show(Undoable(message: "Moved \(bud.text) to \(DayText.short(new.when, calendar: calendar))", systemImage: "calendar") { [weak self] in
+            Task { @MainActor in
+                self?.setWhen(id, oldWhen)
+                if new.due != oldDue { self?.setDue(id, oldDue) }
+            }
+        })
+        return true
+    }
+
     /// Whether a block's body drags in the hours: a to-do placed by its own timed `when`;
     /// never an event or a due moment.
     func carries(_ block: CalendarDays.Block) -> Bool {

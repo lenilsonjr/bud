@@ -60,6 +60,37 @@ final class BudMenuModelTests: XCTestCase {
         XCTAssertEqual(BudDrag.action(for: midnight.id, on: .today, in: tree(), today: today, calendar: utc), .unschedule)
     }
 
+    func testABlockOnTheHoursOffersMoveToTomorrowBetweenUnscheduleAndMoveTo() {
+        let block = BudMenuPlace(dayFace: true, template: false, block: true)
+        XCTAssertEqual(
+            items(interview, kind: .document, at: block),
+            [.open, .rename, .close, .unschedule, .moveToTomorrow, .addInside, .moveTo, .tag, .archive, .trash])
+        XCTAssertFalse(items(interview, kind: .document).contains(.moveToTomorrow), "a row in a list is no block")
+        XCTAssertFalse(items(issues, kind: .folder, at: block).contains(.moveToTomorrow), "a note has no day to move")
+    }
+
+    func testTheMenuShowsTheListsKeysForOpenAndTrashOnTheDayFace() {
+        XCTAssertEqual(BudMenuModel.command(for: .open, dayFace: true), .choose)
+        XCTAssertEqual(BudMenuModel.command(for: .trash, dayFace: true), .trash)
+        XCTAssertEqual(Command.of(.choose).key.label, "↩")
+        XCTAssertEqual(Command.of(.trash).key.label, "⌘⌫")
+        for item in [BudMenuItem.rename, .chooseEmoji, .today, .unschedule, .moveTo, .tag, .archive] {
+            XCTAssertNil(BudMenuModel.command(for: item, dayFace: true), "\(item)")
+        }
+        XCTAssertNil(BudMenuModel.command(for: .trash, dayFace: false), "the classic face's lists have no such key")
+    }
+
+    func testSwipingARowOffersArchiveInADayListAndTodayInAnArea() {
+        func swipe(_ bud: Bud, dayList: Bool) -> [BudMenuItem] {
+            RowSwipe.actions(for: bud.id, in: tree(), dayList: dayList, today: today, calendar: utc)
+        }
+        XCTAssertEqual(swipe(draft, dayList: true), [.archive, .trash])
+        XCTAssertEqual(swipe(draft, dayList: false), [.today, .trash])
+        XCTAssertEqual(swipe(interview, dayList: false), [.trash], "a to-do already on today's hours has no Today to take")
+        XCTAssertEqual(swipe(finished, dayList: true), [.trash], "a finished chapter is archived already")
+        XCTAssertEqual(RowSwipe.actions(for: rootID, in: tree(), dayList: true, today: today, calendar: utc), [])
+    }
+
     func testAFolderWithAnEmoji() {
         XCTAssertEqual(
             items(issues, kind: .folder),
@@ -120,10 +151,13 @@ final class BudMenuModelTests: XCTestCase {
 
     func testEveryBudGetsItsItemsInTheOneOrder() {
         let order: [BudMenuItem] = [
-            .open, .openAsFile, .rename, .chooseEmoji, .removeEmoji, .close, .reopen, .today, .unschedule, .makeTodo,
+            .open, .openAsFile, .rename, .chooseEmoji, .removeEmoji, .close, .reopen, .today, .unschedule, .moveToTomorrow, .makeTodo,
             .addInside, .moveEarlier, .moveLater, .moveTo, .tag, .keepAsTemplate, .archive, .trash,
         ]
-        let places = [day, BudMenuPlace(dayFace: false, inFiles: false, renamesInPlace: true, reorder: true)]
+        let places = [
+            day, BudMenuPlace(dayFace: false, inFiles: false, renamesInPlace: true, reorder: true),
+            BudMenuPlace(dayFace: true, template: false, block: true),
+        ]
         for bud in tree().buds {
             for kind in [PageKind.area, .folder, .project, .document] {
                 for place in places {

@@ -61,6 +61,10 @@ public struct SourceItem: Hashable, Codable, Sendable, Identifiable {
     /// Calendar: the event was cancelled. The soil leaves it out; a bud planted from it says so.
     public var cancelled: Bool
     public var url: URL?
+    /// Calendar: how many people it invites, the person reading it among them; nil for none.
+    public var attendees: Int?
+    /// Calendar: the event's description.
+    public var notes: String?
 
     /// Why a GitHub item is in front of you, most pressing first.
     public enum Role: Int, Codable, Sendable, Comparable {
@@ -71,7 +75,8 @@ public struct SourceItem: Hashable, Codable, Sendable, Identifiable {
 
     public init(
         id: String, title: String, detail: String? = nil, date: Date? = nil, end: Date? = nil, unread: Bool = false,
-        role: Role? = nil, priority: Int? = nil, todo: Bool = false, cancelled: Bool = false, url: URL? = nil
+        role: Role? = nil, priority: Int? = nil, todo: Bool = false, cancelled: Bool = false, url: URL? = nil,
+        attendees: Int? = nil, notes: String? = nil
     ) {
         self.cancelled = cancelled
         self.id = id
@@ -84,6 +89,8 @@ public struct SourceItem: Hashable, Codable, Sendable, Identifiable {
         self.priority = priority
         self.todo = todo
         self.url = url
+        self.attendees = attendees
+        self.notes = notes
     }
 }
 

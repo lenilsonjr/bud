@@ -4,7 +4,8 @@ import SwiftUI
 /// The one menu for a bud, the system's own: a long press on touch and TV, a right click or
 /// control click on the Mac. Its items and their order are `BudMenuModel.items`: Open (and Open
 /// as file on the classic face, away from Files), Rename…, Choose an emoji… and Remove the emoji
-/// (the day face, for a bud with a page), Close or Reopen, Today, Unschedule, Make a to-do, Add
+/// (the day face, for a bud with a page), Close or Reopen, Today, Unschedule, Move to tomorrow (a
+/// to-do's block on the hours), Make a to-do, Add
 /// inside…, Move earlier and Move later where the surface shows every sibling (the canvas and
 /// the TV row), Move to…, Tag… (not on TV), Keep as template, Archive, then Trash. The hub
 /// (Everything) has no menu.
@@ -24,6 +25,8 @@ struct BudMenu: ViewModifier {
     var onRename: (() -> Void)? = nil
     /// Offers Keep as template: where the menu offered it before the day face's rows had one.
     var template = true
+    /// A to-do's block on the hours, which offers Move to tomorrow.
+    var block = false
 
     func body(content: Content) -> some View {
         if id == rootID {
@@ -55,7 +58,7 @@ struct BudMenu: ViewModifier {
             .contextMenu {
                 BudMenuItems(
                     id: id, store: store, onAdd: onAdd, onOpen: onOpen, reorder: reorder, onRename: onRename,
-                    template: template, onMove: { store.modal = .moveTo(id: id) }, onTag: { store.modal = .tag(id: id) },
+                    template: template, block: block, onMove: { store.modal = .moveTo(id: id) }, onTag: { store.modal = .tag(id: id) },
                     onEmoji: { store.modal = .emoji(id: id) }
                 )
             }
@@ -117,6 +120,7 @@ struct BudMenuItems: View {
     var reorder = false
     var onRename: (() -> Void)? = nil
     var template = true
+    var block = false
     let onMove: () -> Void
     var onTag: (() -> Void)? = nil
     var onEmoji: (() -> Void)? = nil
@@ -124,10 +128,12 @@ struct BudMenuItems: View {
     var body: some View {
         let place = BudMenuPlace(
             dayFace: store.dayFace, inFiles: store.surface == .files, renamesInPlace: onRename != nil, reorder: reorder,
-            tags: onTag != nil, template: template)
+            tags: onTag != nil, template: template, block: block)
         let items = BudMenuModel.items(
             for: id, in: store.tree, kind: store.pageKind(id), at: place, today: store.today, calendar: store.calendar)
-        MenuButtons(items: items, perform: perform)
+        MenuButtons(items: items, perform: perform) { item in
+            BudMenuModel.command(for: item, dayFace: store.dayFace).map { store.keys.key(for: $0) }
+        }
     }
 
     private func perform(_ item: BudMenuItem) {
@@ -145,6 +151,7 @@ struct BudMenuItems: View {
         case .today: store.land(id, on: .today)
         // What dragging a block off the hours does.
         case .unschedule: store.unschedule(id)
+        case .moveToTomorrow: store.moveToTomorrow(id)
         case .makeTodo: store.makeTodo(id)
         case .addInside:
             if let onAdd { onAdd() } else { store.modal = .add(parent: id) }
@@ -164,18 +171,33 @@ struct BudMenuItems: View {
 #if !os(tvOS)
 /// A menu's buttons from the shared table: each item's words and symbol, Trash in the
 /// destructive role, and a line before the group `MenuLayout` sets apart. The bud menu and a
-/// file's menu both draw through it.
+/// file's menu both draw through it. On the Mac an item with a key shows it at the right; the
+/// key works there only while the menu is open, as the list answers to it on its own.
 struct MenuButtons<Item: MenuLabeled>: View {
     let items: [Item]
     let perform: (Item) -> Void
+    var shortcut: (Item) -> Key? = { _ in nil }
 
     var body: some View {
         ForEach(MenuLayout.rows(items), id: \.item) { row in
             if row.dividerBefore { Divider() }
-            Button(row.item.label.title, systemImage: row.item.label.symbol, role: row.item.destructive ? .destructive : nil) {
-                perform(row.item)
-            }
+            button(row.item)
         }
+    }
+
+    @ViewBuilder private func button(_ item: Item) -> some View {
+        let plain = Button(item.label.title, systemImage: item.label.symbol, role: item.destructive ? .destructive : nil) {
+            perform(item)
+        }
+        #if os(macOS)
+        if let key = shortcut(item) {
+            plain.keyboardShortcut(key.shortcut)
+        } else {
+            plain
+        }
+        #else
+        plain
+        #endif
     }
 }
 #endif
@@ -184,16 +206,18 @@ extension View {
     /// Attaches the bud menu for `id`. See `BudMenu`.
     func budMenu(
         _ id: UUID, store: BudStore, onAdd: (() -> Void)? = nil, onOpen: (() -> Void)? = nil, reorder: Bool = false,
-        onRename: (() -> Void)? = nil, template: Bool = true
+        onRename: (() -> Void)? = nil, template: Bool = true, block: Bool = false
     ) -> some View {
         modifier(BudMenu(
-            id: id, store: store, onAdd: onAdd, onOpen: onOpen, reorder: reorder, onRename: onRename, template: template))
+            id: id, store: store, onAdd: onAdd, onOpen: onOpen, reorder: reorder, onRename: onRename, template: template,
+            block: block))
     }
 
     /// The bud menu where a row may carry no bud, or a surface no store: a calendar's event, a
-    /// picture's read-only column. Nothing is attached then.
-    func budMenu(ifAny id: UUID?, store: BudStore?) -> some View {
-        modifier(MaybeBudMenu(id: id, store: store))
+    /// picture's read-only column. Nothing is attached then. `block` says the row is a to-do's
+    /// block on the hours, which offers Move to tomorrow.
+    func budMenu(ifAny id: UUID?, store: BudStore?, block: Bool = false) -> some View {
+        modifier(MaybeBudMenu(id: id, store: store, block: block))
     }
 }
 /// `budMenu(ifAny:store:)`: the day face's menu, without Keep as template, when there is a bud
@@ -201,10 +225,11 @@ extension View {
 private struct MaybeBudMenu: ViewModifier {
     let id: UUID?
     let store: BudStore?
+    var block = false
 
     func body(content: Content) -> some View {
         if let id, let store {
-            content.budMenu(id, store: store, template: false)
+            content.budMenu(id, store: store, template: false, block: block)
         } else {
             content
         }
