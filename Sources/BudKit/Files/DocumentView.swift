@@ -43,6 +43,7 @@ struct DocumentView: View {
             MaybeScroll {
                 VStack(alignment: .leading, spacing: 20) {
                     docBar(bud)
+                    if let chapter = closedChapter { closedBanner(chapter) }
                     VStack(alignment: .leading, spacing: 10) {
                         let row = AreaRow(bud)
                         PageTitle(
@@ -142,8 +143,45 @@ struct DocumentView: View {
         .pageBarNotes(barNotes)
     }
 
-    /// Reading, how to write; writing, whether the words are on disk yet.
-    private var barState: String { isEditing ? (dirty ? "Saving…" : "Saved") : Self.editHint }
+    /// Reading, how to write; writing, whether the words are on disk yet. A finished chapter
+    /// says the day it closed: it opens to editing only once reopened.
+    private var barState: String {
+        if let chapter = closedChapter, !isEditing { return chapter.barNote }
+        return isEditing ? (dirty ? "Saving…" : "Saved") : Self.editHint
+    }
+
+    // MARK: finished chapter
+
+    /// What the page shows while it is a finished chapter in the Archive; nil otherwise.
+    private var closedChapter: ClosedChapter? { ClosedChapter(id: id, in: store.tree, calendar: store.calendar) }
+
+    /// Above the title: the archive mark, the day it closed and the button that reopens it in the
+    /// area it left, as the Archive row's menu does.
+    private func closedBanner(_ chapter: ClosedChapter) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "archivebox")
+                .foregroundStyle(Theme.text3)
+            Text(chapter.line)
+                .textRole(.body)
+                .foregroundStyle(Theme.text2)
+            Spacer(minLength: 8)
+            Button {
+                store.reopenFromArchive(id)
+            } label: {
+                Label(chapter.button, systemImage: "arrow.counterclockwise")
+                    .textRole(.label)
+                    .foregroundStyle(Theme.onLeaf)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(Theme.leafFill, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("reopen-chapter")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+    }
 
     /// The state, in the page bar's trailing slot when the page is under one.
     private var barNotes: [PageBarNote] { inPageBar ? [PageBarNote(text: barState)] : [] }
@@ -186,7 +224,7 @@ struct DocumentView: View {
             .frame(maxWidth: .infinity, minHeight: 80, alignment: .topLeading)
             .contentShape(Rectangle())
             // Beside the links in the text, not over them: a click on a link opens its bud.
-            .simultaneousGesture(TapGesture().onEnded { editing = true })
+            .simultaneousGesture(TapGesture().onEnded { if closedChapter == nil { editing = true } })
         }
     }
 

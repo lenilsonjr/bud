@@ -82,6 +82,12 @@ public enum PlaceText {
         return parts.joined(separator: " · ")
     }
 
+    /// The area a finished chapter's line and menu name, and the day it closed as rows write it;
+    /// each nil when the tree does not keep it.
+    public static func archiveFacts(of chapter: Bud, in tree: Tree, calendar: Calendar = .current) -> (area: String?, closed: String?) {
+        (tree.closedArea(of: chapter.id).map { AreaRow($0).name }, chapter.closed.map { DayText.short($0, calendar: calendar) })
+    }
+
     /// The link a bud is written as in a body, `[[Title]]`, or its path when the title is shared.
     public static func link(to bud: Bud, in tree: Tree) -> String {
         "[[\(LinkPicker.target(for: bud, in: tree))]]"
@@ -200,5 +206,31 @@ extension ArchiveMenuItem: MenuLabeled {
         case .bud(let item): return item == .moveTo ? .moveTo : nil
         case .trash: return .trash
         }
+    }
+}
+
+/// What a finished chapter's page shows while it sits in the Archive: above the title the day it
+/// closed and a button that reopens it in the area it left, and at the page bar's end the day
+/// again. A page that is not a finished chapter has none.
+public struct ClosedChapter: Equatable, Sendable {
+    /// "Closed on 2 Nov.", or "Closed." for one closed before the day was kept.
+    public let line: String
+    /// "Reopen in Home", or "Reopen" when the area it left is not an open area.
+    public let button: String
+    /// "Closed 2 Nov" at the page bar's end, in place of the hint to edit.
+    public let barNote: String
+    /// The area it goes back to, when there is one.
+    public let area: UUID?
+
+    public init?(id: UUID, in tree: Tree, calendar: Calendar = .current) {
+        guard let chapter = tree.bud(id), chapter.parent == rootID, chapter.isDone, tree.place(of: id) == .archive else {
+            return nil
+        }
+        let area = tree.closedArea(of: id)
+        let day = chapter.closed.map { DayText.short($0, calendar: calendar) }
+        line = day.map { "Closed on \($0)." } ?? "Closed."
+        button = area.map { "Reopen in \(AreaRow($0).name)" } ?? "Reopen"
+        barNote = day.map { "Closed \($0)" } ?? "Closed"
+        self.area = area?.id
     }
 }
