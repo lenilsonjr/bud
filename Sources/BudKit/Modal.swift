@@ -28,6 +28,11 @@ enum Modal: Hashable, Identifiable {
     case connectGitHub
     /// The keyboard shortcuts sheet: every command and its key, from the help button or its key.
     case shortcuts
+    /// The bud menu's Move to…, Tag… and Choose an emoji…: one presenter for every row that
+    /// carries the menu.
+    case moveTo(id: UUID)
+    case tag(id: UUID)
+    case emoji(id: UUID)
 
     static let settingsID = UUID(uuidString: "00000000-0000-0000-0000-00000000000F")!
     static let emptyTrashID = UUID(uuidString: "00000000-0000-0000-0000-00000000000E")!
@@ -63,6 +68,7 @@ enum Modal: Hashable, Identifiable {
         case .connectLinear: return Self.connectLinearID
         case .connectGitHub: return Self.connectGitHubID
         case .shortcuts: return Self.shortcutsID
+        case .moveTo(let id), .tag(let id), .emoji(let id): return id
         }
     }
 
@@ -169,6 +175,25 @@ struct ModalHost: View {
             case .connectGitHub:
                 ConnectTokenSheet(sources: .shared, kind: .github, close: { store.modal = .settings })
             case .shortcuts: ShortcutSheet(layout: store.keys, close: { store.modal = nil }, dayFace: store.dayFace)
+            case .moveTo(let id):
+                if let bud = store.tree.bud(id) {
+                    MoveToPicker(store: store, bud: bud).closing { store.modal = nil }
+                }
+            case .tag(let id):
+                if let bud = store.tree.bud(id) {
+                    TagPicker(carried: bud.allTags, counts: store.tree.tagCounts()) { tag in
+                        store.addTag(id, tag)
+                        store.modal = nil
+                    }
+                    .closing { store.modal = nil }
+                }
+            case .emoji(let id):
+                if let bud = store.tree.bud(id) {
+                    AreaEmojiPicker(current: AreaRow(bud).emoji) { picked in
+                        store.pickEmoji(id, picked)
+                        store.modal = nil
+                    }
+                }
             }
         }
         .modalCard(maxHeight: height)

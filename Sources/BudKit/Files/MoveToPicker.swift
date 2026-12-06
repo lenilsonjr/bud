@@ -13,6 +13,8 @@ struct MoveToPicker: View {
     let find: @MainActor (Tree, String) -> [SearchHit]
     let pick: @MainActor (UUID) -> Void
     @Environment(\.dismiss) private var dismiss
+    /// How it goes away where it is no sheet, as on the window's modal card; nil dismisses.
+    private var close: (() -> Void)?
     @State private var query = ""
     @State private var picked = 0
     @FocusState private var typing: Bool
@@ -116,7 +118,7 @@ struct MoveToPicker: View {
                 .onChange(of: picked) { _, now in proxy.scrollTo(now) }
             }
             HStack {
-                Button("Cancel") { dismiss() }
+                Button("Cancel") { leave() }
                     .keyboardShortcut(.cancelAction)
                 Spacer()
                 Text("↵ \(action) · ↑↓ pick · esc cancel")
@@ -165,7 +167,18 @@ struct MoveToPicker: View {
     private func go(_ targets: [SearchHit]) {
         guard targets.indices.contains(picked) else { return }
         pick(targets[picked].id)
-        dismiss()
+        leave()
+    }
+
+    private func leave() {
+        if let close { close() } else { dismiss() }
+    }
+
+    /// The picker shown on the window's modal card, which `close` takes away.
+    func closing(_ close: @escaping () -> Void) -> MoveToPicker {
+        var picker = self
+        picker.close = close
+        return picker
     }
 }
 #endif

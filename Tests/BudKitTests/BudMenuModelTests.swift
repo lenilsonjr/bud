@@ -156,4 +156,14 @@ final class BudMenuModelTests: XCTestCase {
         let folder = ListingRow(target: .bud(UUID()), kind: .folder, name: "Issues", kindText: "Folder", count: nil, modified: nil)
         XCTAssertEqual(FileMenuModel.items(for: folder, mac: true), [])
     }
+
+    func testTheTwoMenusShareTheirWords() {
+        XCTAssertEqual(FileMenuItem.open.label, BudMenuItem.open.label)
+        XCTAssertEqual(FileMenuItem.rename.label, BudMenuItem.rename.label)
+        XCTAssertEqual(FileMenuItem.moveTo.label, BudMenuItem.moveTo.label)
+        XCTAssertEqual(FileMenuItem.trash.label, BudMenuItem.trash.label)
+        XCTAssertEqual(BudMenuItem.rename.label.title, "Rename…")
+        XCTAssertTrue(BudMenuItem.trash.destructive)
+        XCTAssertFalse(BudMenuItem.archive.destructive)
+    }
 }

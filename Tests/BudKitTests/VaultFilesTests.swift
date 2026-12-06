@@ -30,6 +30,24 @@ final class VaultFilesTests: XCTestCase {
         XCTAssertNil(VaultFiles.renamed("Newsletter/Masthead.pdf", to: ".hidden"))
     }
 
+    func testADotInsideANameIsNoExtension() {
+        XCTAssertEqual(VaultFiles.renamed("Newsletter/Masthead.pdf", to: "Issue 2.5"), "Issue 2.5.pdf")
+        XCTAssertEqual(VaultFiles.renamed("Newsletter/Masthead.pdf", to: "Logo.PDF"), "Logo.PDF", "its own, in any case")
+        XCTAssertEqual(VaultFiles.renamed("Newsletter/Notes", to: "v1.2"), "v1.2", "a file with no extension takes the name as typed")
+        XCTAssertThrowsError(try VaultFiles.checked("Newsletter/Masthead.pdf", to: "Masthead.pdf")) { error in
+            XCTAssertEqual(error as? VaultFiles.Failure, .sameName)
+        }
+        XCTAssertThrowsError(try VaultFiles.checked("Newsletter/Masthead.pdf", to: " ")) { error in
+            XCTAssertEqual(error as? VaultFiles.Failure, .badName)
+        }
+    }
+
+    func testARenameThatChangesOnlyTheCaseIsNoClash() throws {
+        let new = try VaultFiles.rename("Newsletter/Masthead.pdf", to: "masthead", in: root)
+        XCTAssertEqual(new, "Newsletter/masthead.pdf")
+        XCTAssertTrue(exists("Newsletter/masthead.pdf"))
+    }
+
     func testRenameAndPutBack() throws {
         let new = try VaultFiles.rename("Newsletter/Masthead.pdf", to: "Logo", in: root)
         XCTAssertEqual(new, "Newsletter/Logo.pdf")

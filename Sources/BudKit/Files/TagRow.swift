@@ -83,6 +83,8 @@ struct TagPicker: View {
     @State private var pick = 0
     @FocusState private var focused: Bool
     @Environment(\.dismiss) private var dismiss
+    /// How it goes away where it is no sheet, as on the window's modal card; nil dismisses.
+    private var close: (() -> Void)?
 
     init(carried: [String], counts: [TagCount], query: String = "", choose: @escaping (String) -> Void) {
         self.carried = carried
@@ -128,8 +130,18 @@ struct TagPicker: View {
         .onChange(of: query) { _, _ in pick = 0 }
         .onKey(.rowUp) { _ in pick = max(0, pick - 1); return .handled }
         .onKey(.rowDown) { _ in pick = max(0, min(rows.count - 1, pick + 1)); return .handled }
-        .onKey(.close) { _ in dismiss(); return .handled }
+        .onKey(.close) { _ in
+            if let close { close() } else { dismiss() }
+            return .handled
+        }
         .accessibilityIdentifier("tag-picker")
+    }
+
+    /// The picker shown on the window's modal card, which `close` takes away.
+    func closing(_ close: @escaping () -> Void) -> TagPicker {
+        var picker = self
+        picker.close = close
+        return picker
     }
 
     private func take(_ row: TagChoices.Row) {
