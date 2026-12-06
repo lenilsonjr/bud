@@ -16,8 +16,10 @@ struct DayView: View {
         VStack(spacing: 0) {
             allDay
             MaybeScroll {
-                DayColumnView(column: DayColumn(plan), store: store, showsHead: false)
-                    .padding(.horizontal, 16)
+                // The labels start where the all-day row's do, the blocks where its chips do.
+                DayColumnView(column: DayColumn(plan, tree: store?.tree), store: store, showsHead: false, gutter: AllDayRow.chipLeft - 16)
+                    .padding(.leading, 16)
+                    .padding(.trailing, 16)
                     .padding(.vertical, 12)
             }
         }

@@ -1862,6 +1862,7 @@ public final class BudStore: ObservableObject {
         // Each face has its own rows: the classic views are behind the flag, and the sidebar's
         // keys have no sidebar to act on there.
         guard Command.of(id).face.works(onDay: dayFace) else { return false }
+        guard !(Self.isPhone && Command.notOnPhone.contains(id)) else { return false }
         switch id {
         case .newUnderThis: return surface == .canvas || page != nil
         case .closeOrReopen: return page.flatMap { tree.bud($0) }?.isTodo == true

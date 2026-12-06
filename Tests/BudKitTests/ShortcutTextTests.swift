@@ -60,6 +60,14 @@ final class ShortcutTextTests: XCTestCase {
         XCTAssertEqual(ShortcutText.halves([]).0, [])
     }
 
+    func testThePhoneSheetLeavesOutTheRail() throws {
+        let mac = try XCTUnwrap(ShortcutText.groups(dayFace: true).first).commands.map(\.id)
+        let phone = try XCTUnwrap(ShortcutText.groups(dayFace: true, phone: true).first).commands.map(\.id)
+        XCTAssertTrue(mac.contains(.toggleRail))
+        XCTAssertFalse(phone.contains(.toggleRail), "The iPhone has no rail yet")
+        XCTAssertEqual(phone, mac.filter { $0 != .toggleRail })
+    }
+
     func testTheSidebarsSheetListsOnlyWhatWorksThere() throws {
         let groups = ShortcutText.groups(dayFace: true)
         XCTAssertEqual(groups.map(\.title), ["Everywhere", "On a page", "On the day page", "In a list", "In an area", "In the calendar", ShortcutText.systemWideTitle])

@@ -83,12 +83,30 @@ final class DayPageTests: XCTestCase {
         world.tree.setDue(world.yesterday.id, day(9))
         world.tree.setDue(world.done.id, day(1))
         let due = world.tree.dueSoon(on: now, calendar: calendar)
-        let strip = Rail.dueSoon(due, railOpen: false, kind: .today)
+        let strip = Rail.dueSoon(due, railOpen: false, pullFromShown: false, kind: .today, onPage: [])
         XCTAssertTrue(strip.contains { $0.id == world.today.id })
         XCTAssertTrue(strip.contains { $0.id == world.tomorrow.id }, "Seven days on is still soon")
         XCTAssertFalse(strip.contains { $0.id == world.yesterday.id }, "Nine days on is not")
         XCTAssertFalse(strip.contains { $0.id == world.done.id }, "A done to-do is not due")
-        XCTAssertEqual(Rail.dueSoon(due, railOpen: false, kind: .future).map(\.id), strip.map(\.id))
+        XCTAssertEqual(Rail.dueSoon(due, railOpen: false, pullFromShown: false, kind: .future, onPage: []).map(\.id), strip.map(\.id))
+    }
+
+    func testDueSoonLeavesOutWhatThePageAlreadyHolds() {
+        var world = planned()
+        world.tree.setDue(world.today.id, day(2))
+        world.tree.setDue(world.tomorrow.id, day(3))
+        let due = world.tree.dueSoon(on: now, calendar: calendar)
+        let plan = DayPlan(world.tree, now: now, calendar: calendar)
+        let onPage = Set(plan.list.map(\.id) + plan.leftFrom.map(\.id))
+        let strip = Rail.dueSoon(due, railOpen: false, pullFromShown: false, kind: .today, onPage: onPage)
+        XCTAssertFalse(strip.contains { $0.id == world.today.id }, "Already on today's list")
+        XCTAssertTrue(strip.contains { $0.id == world.tomorrow.id })
+    }
+
+    func testTheRailLiesOverAPageThatWouldLoseItsRoom() {
+        XCTAssertTrue(Rail.fitsBeside(pageWidth: 1200))
+        XCTAssertTrue(Rail.fitsBeside(pageWidth: Rail.pageMinWidth + Rail.width))
+        XCTAssertFalse(Rail.fitsBeside(pageWidth: 768), "An iPad in portrait beside the sidebar")
     }
 
     func testDueSoonIsAbsentWhileTheRailIsOpenAndOnAPastDay() {
@@ -96,9 +114,10 @@ final class DayPageTests: XCTestCase {
         world.tree.setDue(world.today.id, day(2))
         let due = world.tree.dueSoon(on: now, calendar: calendar)
         XCTAssertFalse(due.isEmpty)
-        XCTAssertEqual(Rail.dueSoon(due, railOpen: true, kind: .today), [])
-        XCTAssertEqual(Rail.dueSoon(due, railOpen: false, kind: .past), [])
-        XCTAssertEqual(Rail.dueSoon([], railOpen: false, kind: .today), [], "Nothing due, no strip")
+        XCTAssertEqual(Rail.dueSoon(due, railOpen: true, pullFromShown: false, kind: .today, onPage: []), [])
+        XCTAssertEqual(Rail.dueSoon(due, railOpen: false, pullFromShown: false, kind: .past, onPage: []), [])
+        XCTAssertEqual(Rail.dueSoon(due, railOpen: false, pullFromShown: true, kind: .today, onPage: []), [], "Pull from has its own Due soon")
+        XCTAssertEqual(Rail.dueSoon([], railOpen: false, pullFromShown: false, kind: .today, onPage: []), [], "Nothing due, no strip")
     }
 
     // MARK: The rail
@@ -283,10 +302,14 @@ final class DayPageStoreVaultTests: XCTestCase {
 
     func testDueSoonGoesWhileTheRailIsOpen() async throws {
         let (store, _) = try await loaded()
-        let todo = try XCTUnwrap(store.tree.walk(under: rootID).first { $0.isTodo && $0.state == .open })
+        let listed = Set(store.shownPage.list.map(\.id) + store.shownPage.leftFrom.map(\.id))
+        let todo = try XCTUnwrap(store.tree.walk(under: rootID).first { $0.isTodo && $0.state == .open && !listed.contains($0.id) })
         store.setDue(todo.id, store.calendar.date(byAdding: .day, value: 2, to: store.today))
         store.railOpen = false
         XCTAssertTrue(store.dueSoonStrip.contains { $0.id == todo.id })
+        store.pullFromShown = true
+        XCTAssertEqual(store.dueSoonStrip, [], "Pull from shows its own")
+        store.pullFromShown = false
         store.railOpen = true
         XCTAssertEqual(store.dueSoonStrip, [])
     }

@@ -9,6 +9,13 @@ public enum Rail {
     /// The coordinate space of the page and the rail together, where what leaves the rail is
     /// drawn.
     public static let pageSpace = "page-with-rail"
+    /// The narrowest a page may get beside the rail; narrower, the rail lies over the page.
+    public static let pageMinWidth: CGFloat = 520
+
+    /// Whether the rail fits beside a page `width` wide, leaving the page its room.
+    public static func fitsBeside(pageWidth width: CGFloat) -> Bool {
+        width >= pageMinWidth + Self.width
+    }
 
     /// Whether the window shows the day page: Today's row, or an area's row before it has a
     /// page of its own, with no project over either.
@@ -34,10 +41,12 @@ public enum Rail {
         return start == today ? nil : start
     }
 
-    /// The day page's Due soon strip: the open to-dos due within seven days, none while the rail
-    /// is open beside the page or on a past day, which is read only.
-    public static func dueSoon(_ dueSoon: [Bud], railOpen: Bool, kind: DayPlan.Kind) -> [Bud] {
-        railOpen || kind == .past ? [] : dueSoon
+    /// The day page's Due soon strip: the open to-dos due within seven days that the page does
+    /// not already list or carry in Left from (`onPage`). None while the rail or Pull from, which
+    /// has its own Due soon, is open, or on a past day, which is read only.
+    public static func dueSoon(_ dueSoon: [Bud], railOpen: Bool, pullFromShown: Bool, kind: DayPlan.Kind, onPage: Set<UUID>) -> [Bud] {
+        guard !railOpen, !pullFromShown, kind != .past else { return [] }
+        return dueSoon.filter { !onPage.contains($0.id) }
     }
 
     /// The page bar toggle's day, "Mon 30".
@@ -96,15 +105,16 @@ public enum RailLanding: Hashable, Sendable {
 }
 
 extension HourSlot {
-    /// The length a to-do dropped on the rail takes: half an hour.
+    /// The length a to-do with none of its own takes when it is dropped on the rail.
     public static let railLength = 30
 }
 
 extension DayColumn {
     /// The slot a to-do dropped `fraction` of the way down the rail lands in: the quarter hour
-    /// under the pointer, half an hour long. Nil outside the hours.
-    public func railSlot(atFraction fraction: Double) -> HourSlot? {
-        slot(atFraction: fraction, length: HourSlot.railLength)
+    /// under the pointer, its own length, or half an hour when it has none. Nil outside the
+    /// hours.
+    public func railSlot(atFraction fraction: Double, length: Int?) -> HourSlot? {
+        slot(atFraction: fraction, length: length ?? HourSlot.railLength)
     }
 
     /// Where a block's body carried `minutes` down the rail lands: another slot while the

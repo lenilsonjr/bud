@@ -161,14 +161,15 @@ final class CalendarDragTests: XCTestCase {
         XCTAssertNil(column.slot(atFraction: -0.01, length: nil))
     }
 
-    func testATodoDroppedOnTheRailTakesTheQuarterUnderThePointerForHalfAnHour() throws {
+    func testATodoDroppedOnTheRailTakesTheQuarterUnderThePointerAndHalfAnHourWithNoLength() throws {
         let column = DayColumn(CalendarDays.day(containing: now, now: now, entries: [], state: CalendarState(), calendar: calendar))
         // 15:00 sits seven hours into the twelve the rail draws.
-        let slot = try XCTUnwrap(column.railSlot(atFraction: 7.0 / 12))
+        let slot = try XCTUnwrap(column.railSlot(atFraction: 7.0 / 12, length: nil))
         XCTAssertEqual(slot, HourSlot(day: date(2026, 11, 3), start: 15 * 60, length: 30))
+        XCTAssertEqual(column.railSlot(atFraction: 7.0 / 12, length: 90)?.length, 90, "A to-do keeps its own length")
         XCTAssertEqual(slot.when(calendar: calendar), date(2026, 11, 3, 15))
         XCTAssertEqual(RailLanding.makeTime(slot).hint(calendar: calendar), "Make time · 15:00, 30 min")
-        XCTAssertNil(column.railSlot(atFraction: 1.2), "Below the hours takes nothing")
+        XCTAssertNil(column.railSlot(atFraction: 1.2, length: nil), "Below the hours takes nothing")
     }
 
     func testABlockCarriedOffTheRailUnschedulesAndKeepsItsDay() throws {
@@ -528,7 +529,7 @@ final class CalendarDragStoreTests: XCTestCase {
         let thread = try XCTUnwrap(store.tree.children(of: rootID).first)
         let todo = try XCTUnwrap(store.add("Proof the issue", todo: true, under: thread.id))
         let column = DayColumn(store.dayColumn(on: date(2026, 11, 3)))
-        let slot = try XCTUnwrap(column.railSlot(atFraction: 7.0 / 12))
+        let slot = try XCTUnwrap(column.railSlot(atFraction: 7.0 / 12, length: store.tree.bud(todo.id)?.length))
         XCTAssertTrue(store.schedule(todo.id, in: slot))
         await store.settle()
         XCTAssertEqual(store.tree.bud(todo.id)?.when, date(2026, 11, 3, 15))
