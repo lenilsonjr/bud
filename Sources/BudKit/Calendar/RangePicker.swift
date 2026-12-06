@@ -62,15 +62,13 @@ struct RangePicker: View {
                     .help(preset.range.title(calendar: store.calendar))
                 }
             }
-            HStack(spacing: 8) {
-                Spacer(minLength: 8)
-                Button(pick.showLine) {
-                    if let range = pick.range { show(range) }
-                }
-                .buttonStyle(.budPrimary)
-                .disabled(pick.range == nil)
-                .accessibilityIdentifier("range-show")
+            Button(pick.showLine) {
+                if let range = pick.range { show(range) }
             }
+            .buttonStyle(.budPrimary)
+            .disabled(pick.range == nil)
+            .accessibilityIdentifier("range-show")
+            .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .padding(16)
         .frame(width: Self.width)

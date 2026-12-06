@@ -61,14 +61,13 @@ public enum ShortcutText {
         return "\(key(.choose)) center on canvas · \(key(.openInFiles)) open in Files · \(move)"
     }
 
-    /// One group of rows: a title, a caption under it when the group needs one, and the commands.
+    /// One group of rows: a title and the commands.
     public struct Group: Equatable, Sendable {
         public var title: String
-        public var caption: String?
         public var commands: [Command]
 
         /// The lines the group takes on the sheet, the title counted, so two columns can share them.
-        var height: Int { commands.count + 1 + (caption == nil ? 0 : 1) }
+        var height: Int { commands.count + 1 }
     }
 
     /// The groups in the sheet's order: each scope with its rows from the table that work on the
@@ -79,10 +78,10 @@ public enum ShortcutText {
         for scope in Command.Scope.allCases {
             let commands = Command.all(in: scope, dayFace: dayFace)
                 .filter { !Command.systemWide.contains($0.id) && !(phone && Command.notOnPhone.contains($0.id)) }
-            if !commands.isEmpty { groups.append(Group(title: groupTitle(scope), caption: nil, commands: commands)) }
+            if !commands.isEmpty { groups.append(Group(title: groupTitle(scope), commands: commands)) }
         }
         let systemWide = Command.systemWide.map(Command.of)
-        if !systemWide.isEmpty { groups.append(Group(title: systemWideTitle, caption: nil, commands: systemWide)) }
+        if !systemWide.isEmpty { groups.append(Group(title: systemWideTitle, commands: systemWide)) }
         return groups
     }
 

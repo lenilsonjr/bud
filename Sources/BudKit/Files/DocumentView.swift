@@ -121,8 +121,8 @@ struct DocumentView: View {
             Spacer()
             // Reading, how to write; writing, whether the words are on disk yet. Under the page
             // bar it goes in the bar's trailing slot.
-            if !inPageBar {
-                Text(barState(chapter))
+            if !inPageBar, let state = barState(chapter) {
+                Text(state)
                     .textRole(.label)
                     .foregroundStyle(Theme.text3)
                     .accessibilityIdentifier("page-bar-state")
@@ -146,10 +146,12 @@ struct DocumentView: View {
     }
 
     /// Reading, how to write; writing, whether the words are on disk yet. A finished chapter
-    /// says the day it closed: it opens to editing only once reopened.
-    private func barState(_ chapter: ClosedChapter?) -> String {
-        if let chapter, !isEditing { return chapter.barNote }
-        return isEditing ? (dirty ? "Saving…" : "Saved") : Self.editHint
+    /// says the day it closed: it opens to editing only once reopened. Nil when there is
+    /// nothing to say.
+    private func barState(_ chapter: ClosedChapter?) -> String? {
+        let state: String
+        if let chapter, !isEditing { state = chapter.barNote } else { state = isEditing ? (dirty ? "Saving…" : "Saved") : Self.editHint }
+        return state.isEmpty ? nil : state
     }
 
     // MARK: finished chapter
@@ -184,7 +186,8 @@ struct DocumentView: View {
 
     /// The state, in the page bar's trailing slot when the page is under one.
     private func barNotes(_ chapter: ClosedChapter?) -> [PageBarNote] {
-        inPageBar ? [PageBarNote(text: barState(chapter))] : []
+        guard inPageBar, let state = barState(chapter) else { return [] }
+        return [PageBarNote(text: state)]
     }
 
     // MARK: body
@@ -233,7 +236,11 @@ struct DocumentView: View {
     }
 
     static let emptyBody = "Nothing written yet."
-    static let editHint = ""
+    #if os(iOS)
+    static let editHint = "Tap to edit"
+    #else
+    static let editHint = "Click to edit"
+    #endif
 
     // MARK: link picker
 

@@ -39,11 +39,9 @@ struct ShortcutSheet: View {
         let halves = ShortcutText.halves(groups)
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 16) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(ShortcutText.title)
-                        .textRole(.heading)
-                        .foregroundStyle(Theme.text)
-                }
+                Text(ShortcutText.title)
+                    .textRole(.heading)
+                    .foregroundStyle(Theme.text)
                 Spacer()
                 #if os(macOS)
                 Keycap(layout.key(for: .close))
@@ -139,19 +137,12 @@ struct ShortcutSheet: View {
     private func column(_ groups: [ShortcutText.Group]) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             ForEach(groups, id: \.title) { group in
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(group.title.uppercased())
-                        .textRole(.eyebrow)
-                        .foregroundStyle(Theme.text3)
-                    if let caption = group.caption {
-                        Text(caption)
-                            .textRole(.caption)
-                            .foregroundStyle(Theme.text3)
-                    }
-                }
-                .padding(.horizontal, 10)
-                .padding(.top, 14)
-                .padding(.bottom, 6)
+                Text(group.title.uppercased())
+                    .textRole(.eyebrow)
+                    .foregroundStyle(Theme.text3)
+                    .padding(.horizontal, 10)
+                    .padding(.top, 14)
+                    .padding(.bottom, 6)
                 ForEach(group.commands) { command in
                     row(command)
                 }

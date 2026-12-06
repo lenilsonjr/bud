@@ -29,7 +29,6 @@ final class ShortcutTextTests: XCTestCase {
         XCTAssertEqual(last.title, ShortcutText.systemWideTitle)
         XCTAssertEqual(last.commands.map(\.id), [.capture, .goAnywhereDesktop])
         XCTAssertEqual(groups.dropLast().map(\.title), ["Everywhere", "On the canvas", "On a page"], "Files has no rows yet, so no group")
-        XCTAssertTrue(groups.allSatisfy { $0.caption == nil })
     }
 
     func testEveryRowOfTheTableIsOnTheSheetOfItsFaceOnce() {
@@ -51,7 +50,7 @@ final class ShortcutTextTests: XCTestCase {
         XCTAssertEqual(left + right, groups)
         XCTAssertEqual(left.map(\.title), ["Everywhere"])
         XCTAssertEqual(right.map(\.title), ["On the canvas", "On a page", ShortcutText.systemWideTitle])
-        let one = [ShortcutText.Group(title: "A", caption: nil, commands: [Command.of(.undo)])]
+        let one = [ShortcutText.Group(title: "A", commands: [Command.of(.undo)])]
         XCTAssertEqual(ShortcutText.halves(one).0, one)
         XCTAssertEqual(ShortcutText.halves(one).1, [])
         XCTAssertEqual(ShortcutText.halves([]).0, [])

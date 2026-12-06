@@ -78,7 +78,7 @@ public struct CalendarEvent: Hashable, Identifiable, Sendable {
 /// when it is, its link, who is invited and its description. Read only: the calendar it came
 /// from is where it changes.
 public struct EventDetails: Hashable, Sendable {
-    /// "Work · from your calendar".
+    /// The calendar's name, "Work"; "Calendar" when it has none.
     public let source: String
     public let title: String
     /// "Monday 30 November, 16:00–17:00"; an all-day event its day, or its first and last.

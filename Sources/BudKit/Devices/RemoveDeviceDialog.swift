@@ -47,7 +47,7 @@ struct RemoveDeviceDialog: View {
 /// The kit dialog: a 24 pt display title, a 13 pt body, the choices and the actions on the right.
 struct DialogBody<Choices: View, Actions: View>: View {
     let title: String
-    let text: String
+    var text: String? = nil
     @ViewBuilder let choices: () -> Choices
     @ViewBuilder let actions: () -> Actions
 
@@ -59,7 +59,7 @@ struct DialogBody<Choices: View, Actions: View>: View {
             Text(title)
                 .textStyle(Self.titleStyle)
                 .foregroundStyle(Theme.text)
-            if !text.isEmpty {
+            if let text {
                 Text(text)
                     .textStyle(Self.bodyStyle)
                     .lineSpacing(13 * 0.5)

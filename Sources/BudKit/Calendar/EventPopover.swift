@@ -44,14 +44,12 @@ struct EventPopover: View {
                 if let notes = details.notes { line("doc.plaintext", notes) }
             }
             Theme.line.frame(height: 1)
-            HStack(spacing: 8) {
-                Spacer(minLength: 8)
-                Button(action: openCalendar) {
-                    Label("Open in Calendar", systemImage: "arrow.up.right")
-                        .labelStyle(TrailingIcon())
-                }
-                .buttonStyle(.budSecondary)
+            Button(action: openCalendar) {
+                Label("Open in Calendar", systemImage: "arrow.up.right")
+                    .labelStyle(TrailingIcon())
             }
+            .buttonStyle(.budSecondary)
+            .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .padding(16)
         .frame(width: 320, alignment: .leading)
