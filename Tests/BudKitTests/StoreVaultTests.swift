@@ -884,6 +884,7 @@ final class StoreVaultTests: XCTestCase {
         XCTAssertTrue(lenses.isEmpty, "A view is not a lens")
 
         let phone = BudStore(vault: vault)
+        await phone.reload()
         await phone.reloadViews()
         XCTAssertEqual(phone.savedViews, [view])
         phone.open(view: view.id)
