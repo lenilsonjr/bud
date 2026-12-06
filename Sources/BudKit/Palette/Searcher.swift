@@ -95,7 +95,7 @@ public struct PaletteEntry: Hashable, Sendable {
 
     public let target: Target
     public let title: String
-    /// "5 to file", "every open to-do", "#waiting", "Area › Folder"; nil for none.
+    /// "5 to file", "14 open", "#waiting", "Area › Folder"; nil for none.
     public let detail: String?
 
     public init(target: Target, title: String, detail: String?) {
@@ -118,7 +118,7 @@ public struct PaletteSection: Hashable, Sendable {
 }
 
 /// What Go anywhere lists before anything is typed: the places, with how much the Inbox has
-/// to file and the Trash holds; the views; the saved views, each with its chips; and the pages
+/// to file and the Trash holds; the views, with how many to-dos are open; the saved views, each with its chips; and the pages
 /// opened lately, newest first, with the crumb above each. A group with nothing in it is left
 /// out.
 public enum PaletteGroups {
@@ -134,9 +134,11 @@ public enum PaletteGroups {
             PaletteEntry(target: .destination(.archive), title: Destination.archive.rawValue, detail: nil),
             PaletteEntry(target: .destination(.trash), title: Destination.trash.rawValue, detail: trash == 0 ? nil : "\(trash)"),
         ]
+        // Open to-dos alone ask nothing of the day, so any moment counts them.
+        let open = ViewQuery(ViewFilter.opening).todos(in: tree, now: Date()).count
         let lenses: [PaletteEntry] = [
             PaletteEntry(target: .destination(.today), title: Destination.today.rawValue, detail: nil),
-            PaletteEntry(target: .destination(.todos), title: Destination.todos.rawValue, detail: "every open to-do"),
+            PaletteEntry(target: .destination(.todos), title: Destination.todos.rawValue, detail: open == 0 ? nil : "\(open) open"),
             PaletteEntry(target: .destination(.pinned), title: Destination.pinned.rawValue, detail: nil),
         ]
         let saved = views.map { PaletteEntry(target: .savedView($0.id), title: $0.name, detail: $0.summary) }

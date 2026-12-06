@@ -152,9 +152,7 @@ struct FilesPage: View {
 
     @ViewBuilder private var page: some View {
         Group {
-            if store.lens == .todos {
-                TodosView(store: store)
-            } else if let lens = store.lens {
+            if let lens = store.lens {
                 LensPage(store: store, lens: lens)
             } else if let id = store.savedView, let view = store.view(id) {
                 SavedViewPage(store: store, view: view)

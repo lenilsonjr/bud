@@ -7,7 +7,9 @@ extension SearcherTests {
         let letter = Bud(text: "Newsletter", order: 0, emoji: "📰")
         let handbook = Bud(text: "Handbook", parent: letter.id, order: 0)
         let roles = Bud(text: "Who does what", parent: handbook.id, order: 0)
-        var tree = Tree(buds: [letter, handbook, roles])
+        let open = (0..<2).map { Bud(text: "Step \($0)", state: .open, parent: handbook.id, order: Double($0 + 1)) }
+        let done = Bud(text: "Done step", state: .done, parent: handbook.id, order: 9)
+        var tree = Tree(buds: [letter, handbook, roles, done] + open)
         for n in 1...5 { _ = tree.add("Capture \(n)", todo: false, under: inboxID) }
         for n in 1...4 {
             let gone = tree.add("Scrap \(n)", todo: false, under: letter.id)
@@ -25,7 +27,7 @@ extension SearcherTests {
         XCTAssertEqual(sections[0].entries.map(\.title), ["Inbox", "Everything", "Archive", "Trash"])
         XCTAssertEqual(sections[0].entries.map(\.detail), ["5 to file", nil, nil, "4"])
         XCTAssertEqual(sections[1].entries.map(\.title), ["Today", "To-dos", "Pinned"])
-        XCTAssertEqual(sections[1].entries.map(\.detail), [nil, "every open to-do", nil])
+        XCTAssertEqual(sections[1].entries.map(\.detail), [nil, "2 open", nil])
         XCTAssertEqual(sections[2].entries.map(\.title), ["Waiting on others", "From GitHub"])
         XCTAssertEqual(sections[2].entries.map(\.detail), ["#waiting", "from github"])
         XCTAssertEqual(sections[2].entries.first?.target, .savedView(waiting.id))
