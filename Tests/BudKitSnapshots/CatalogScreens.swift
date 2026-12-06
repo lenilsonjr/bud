@@ -119,6 +119,19 @@ enum Catalog {
             Screen(surface: "files", state: "today", shots: Shot.both([.mac])) { store in
                 store.open(.today)
             },
+            Screen(surface: "files", state: "everything", shots: Shot.light([.mac])) { store in
+                let thread = try newsletter(in: store)
+                store.everythingOpen = [thread.id]
+                store.go(.destination(.everything), inFiles: true)
+            },
+            Screen(surface: "files", state: "todos", shots: Shot.light([.mac])) { store in
+                store.open(.todos)
+            },
+            Screen(surface: "files", state: "saved-view", shots: Shot.light([.mac])) { store in
+                for bud in store.tree.walk(under: rootID).filter({ $0.state == .open }).prefix(3) { store.addTag(bud.id, "waiting") }
+                store.saveView("Waiting on others", filters: [.open, .tag("waiting")])
+                store.toasts.dismiss()
+            },
             Screen(surface: "files", state: "inbox", shots: Shot.light([.mac, .phone])) { store in
                 store.openInbox()
             },
