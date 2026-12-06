@@ -166,6 +166,16 @@ final class DayKeysTests: XCTestCase {
         focus.letGo(lines[2], in: Array(lines.prefix(1)) + [lines[2]])
         XCTAssertEqual(focus.selected, lines[0].id, "The last line gives it to the one before")
     }
+
+    func testAListTakesNoKeysWhileItsPageTitleIsTyped() {
+        let line = UUID()
+        XCTAssertTrue(DayKeys.listTakesKeys(.appearing, takesKeys: true, paused: false))
+        XCTAssertFalse(DayKeys.listTakesKeys(.appearing, takesKeys: false, paused: false))
+        XCTAssertTrue(DayKeys.listTakesKeys(.ringed(line), takesKeys: false, paused: false))
+        XCTAssertFalse(DayKeys.listTakesKeys(.ringed(nil), takesKeys: true, paused: false))
+        XCTAssertFalse(DayKeys.listTakesKeys(.appearing, takesKeys: true, paused: true))
+        XCTAssertFalse(DayKeys.listTakesKeys(.ringed(line), takesKeys: true, paused: true), "a sync that rings a line keeps off")
+    }
 }
 
 #if canImport(SwiftUI)

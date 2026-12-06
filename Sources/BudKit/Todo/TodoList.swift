@@ -120,7 +120,7 @@ public struct TodoCardPart: Hashable, Sendable, Identifiable {
             case .when: return TodoCardPart(kind: kind, value: TodoText.when(bud.when, length: bud.length, now: now, calendar: calendar))
             case .deadline: return TodoCardPart(kind: kind, value: bud.due.map { TodoText.day($0, now: now, calendar: calendar) })
             case .tags: return TodoCardPart(kind: kind, value: row.tags.isEmpty ? nil : row.tags.joined(separator: " "))
-            case .area: return TodoCardPart(kind: kind, value: row.area.map { [$0.emoji, $0.name].compactMap { $0 }.joined(separator: " ") })
+            case .area: return TodoCardPart(kind: kind, value: row.area.map(\.shown))
             case .link: return TodoCardPart(kind: kind, value: row.host)
             case .repeats: return TodoCardPart(kind: kind, value: repeats.map(TodoRepeat.text))
             }

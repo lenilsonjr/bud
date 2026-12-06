@@ -48,7 +48,6 @@ struct AreaPage: View {
     @FocusState private var focused: Bool
     /// Whether the title is a field, its name being typed.
     @State private var naming = false
-    @State private var pickingEmoji = false
 
     var body: some View {
         let model = store.areaListing(id, contents: contents, describe: Self.describe)
@@ -136,31 +135,11 @@ struct AreaPage: View {
                 }
             }
             HStack(alignment: .center, spacing: 18) {
-                Button { pickingEmoji = true } label: {
-                    Group {
-                        if let emoji = row?.emoji {
-                            Text(emoji).font(Theme.font(TextStyle(typeface: .display, size: 44, weight: 400)))
-                        } else {
-                            Image(systemName: "folder").font(Theme.font(TextStyle(typeface: .display, size: 36, weight: 400))).foregroundStyle(Theme.text2)
-                        }
-                    }
-                    .frame(width: 56)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("Choose an emoji")
-                .accessibilityLabel("Emoji")
-                .popover(isPresented: $pickingEmoji) {
-                    AreaEmojiPicker(current: row?.emoji) { emoji in
-                        store.pickEmoji(id, emoji)
-                        pickingEmoji = false
-                    }
-                    #if os(iOS)
-                    .presentationCompactAdaptation(.popover)
-                    #endif
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    PageTitle(id: id, store: store, name: row?.name ?? "", editing: $naming)
+                PageTitle(
+                    name: row?.name ?? "", emoji: row?.emoji, slot: .large(placeholder: "folder"),
+                    asked: store.naming == id, editing: $naming, onTaken: { store.naming = nil },
+                    onRename: { store.rename(id, to: $0) }, onPickEmoji: { store.pickEmoji(id, $0) }
+                ) {
                     Text(shownPath).textRole(.mono).foregroundStyle(Theme.text3).lineLimit(1).truncationMode(.middle)
                 }
                 if !compact {

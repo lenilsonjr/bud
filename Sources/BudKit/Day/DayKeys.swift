@@ -4,6 +4,24 @@ import Foundation
 /// open, where ⌥↑ and ⌥↓ step the sidebar, where ⌘N makes a to-do, and what a key does in a
 /// list of to-dos, on an area's page and in the calendar. The views only forward the key.
 public enum DayKeys {
+    /// What may give a list of to-dos the keyboard: the list showing, or a line ringed from
+    /// outside (nil when the ring is cleared).
+    public enum ListKeyCause: Equatable, Sendable {
+        case appearing
+        case ringed(UUID?)
+    }
+
+    /// Whether a list of to-dos takes the keyboard for `cause`: on showing only when its page's
+    /// list is its own, on a ring from outside always; never while `paused`, as while its page's
+    /// title is typed, so a sync that rings a line cannot end the rename.
+    public static func listTakesKeys(_ cause: ListKeyCause, takesKeys: Bool, paused: Bool) -> Bool {
+        guard !paused else { return false }
+        switch cause {
+        case .appearing: return takesKeys
+        case .ringed(let line): return line != nil
+        }
+    }
+
     /// The row ⌘ and a number open: 1 Today, 2 Calendar, 3 Projects, then from 4 the areas in
     /// the sidebar's order, up to 9. Nil past the last area.
     public static func row(number: Int, in items: [SidebarItem]) -> SidebarItem? {

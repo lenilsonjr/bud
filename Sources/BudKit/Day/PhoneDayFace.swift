@@ -85,10 +85,11 @@ struct PhoneDayFace: View {
             switch route {
             case .row(.area(let id)):
                 AreaPage(id: id, store: store).id(id)
-            case .bud(let id) where store.isFolder(id):
-                AreaPage(id: id, store: store).id(id)
             case .bud(let id):
-                DocumentView(id: id, store: store).id(id)
+                switch store.pageKind(id) {
+                case .area, .folder: AreaPage(id: id, store: store).id(id)
+                case .project, .document, nil: DocumentView(id: id, store: store).id(id)
+                }
             default:
                 DayFace(store: store).page
             }

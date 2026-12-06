@@ -189,10 +189,10 @@ struct ProjectPage: View {
                     }
                     HStack(spacing: 12) {
                         TodoCheckbox(done: parts.done) { store.toggle(id) }
-                        if let emoji = parts.emoji { Text(emoji).textRole(.display) }
                         PageTitle(
-                            id: id, store: store, name: parts.title, color: parts.done ? Theme.text3 : Theme.text,
-                            lineLimit: nil, editing: $naming)
+                            name: parts.title, emoji: parts.emoji, color: parts.done ? Theme.text3 : Theme.text,
+                            lineLimit: nil, asked: store.naming == id, editing: $naming, onTaken: { store.naming = nil },
+                            onRename: { store.rename(id, to: $0) }, onPickEmoji: { store.pickEmoji(id, $0) })
                     }
                     .padding(.top, 24)
                     HStack(spacing: 12) {
@@ -206,7 +206,8 @@ struct ProjectPage: View {
                     Group {
                         switch view {
                         case .page:
-                            TodoList(store: store, focus: focus, ids: parts.inside, takesKeys: true)
+                            // While the title is typed the list takes no keys, so it cannot end the rename.
+                            TodoList(store: store, focus: focus, ids: parts.inside, takesKeys: true, paused: naming)
                         case .board:
                             ProjectBoard(id: id, lookup: lookup, now: store.now, onCheck: { store.toggle($0) }) { bud, done in
                                 store.land(bud, on: .board(project: id, done: done))
@@ -229,7 +230,7 @@ struct ProjectPage: View {
                 .frame(maxWidth: .infinity, alignment: .topLeading)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .focusable()
+            .focusable(!naming)
             .focused($pageKeys)
             .focusEffectDisabled()
             .onDayKeys({ naming ? nil : DayKeys.listAction(for: $0, in: keys) }) { action in

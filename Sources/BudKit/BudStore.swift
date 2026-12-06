@@ -1002,12 +1002,8 @@ public final class BudStore: ObservableObject {
         return area
     }
 
-    /// Opens an area's page with its name field focused: the page takes `naming` when it shows.
-    public func rename(area id: UUID) {
-        rename(page: id)
-    }
-
-    /// What `id` opens as, from the tree and what the vault read of it.
+    /// What `id` opens as, from the tree and what the vault read of it: the one rule the pages
+    /// route by.
     public func pageKind(_ id: UUID) -> PageKind? {
         PageKind.of(id, in: tree, isFolder: isFolder, isProject: isProject)
     }
@@ -1440,7 +1436,9 @@ public final class BudStore: ObservableObject {
     }
 
     /// Opens the page of the to-do `id` with to-dos inside, over the row open now. Every list
-    /// that opens such a to-do comes here; any other bud opens as its document.
+    /// that opens such a to-do comes here; any other bud opens as its document. An area with
+    /// to-dos inside is a project here too, as Projects lists it, though its own page is the
+    /// area's: `isProject` is the same test `pageKind` makes, only asked first.
     public func openProject(_ id: UUID) {
         guard tree.bud(id) != nil else { return }
         guard isProject(id) else { return openAsFile(id) }

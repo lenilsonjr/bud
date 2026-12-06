@@ -29,6 +29,7 @@ final class PageKindTests: XCTestCase {
 
     func testAFolderOpensItsListing() throws {
         XCTAssertEqual(try kind("Design notes", folders: ["Design notes"]), .folder)
+        XCTAssertEqual(try kind("Pick a name", folders: ["Pick a name"]), .folder, "a folder lists what it holds, to-dos or not")
     }
 
     func testAnythingElseIsADocument() throws {

@@ -54,12 +54,15 @@ struct DayFace: View {
         case .area(let area):
             // The center's page: the area or a folder inside it lists what it holds; a document
             // or a project inside it is its page.
-            if let id = store.page, id == area || store.isFolder(id) {
-                AreaPage(id: id, store: store)
-                    .id(id)
-            } else if let id = store.page {
-                DocumentView(id: id, store: store)
-                    .id(id)
+            if let id = store.page {
+                switch store.pageKind(id) {
+                case .area, .folder:
+                    AreaPage(id: id, store: store)
+                        .id(id)
+                case .project, .document, nil:
+                    DocumentView(id: id, store: store)
+                        .id(id)
+                }
             } else {
                 DayPage(store: store)
             }
@@ -194,7 +197,7 @@ struct DaySidebar: View {
             .rowFrame(selected: selected)
         }
         .buttonStyle(.plain)
-        .budMenu(area.id, store: store, onRename: { store.rename(area: area.id) })
+        .budMenu(area.id, store: store, onRename: { store.rename(page: area.id) })
         .budDropTarget { store.land($0, on: .into(area.id)) }
     }
 

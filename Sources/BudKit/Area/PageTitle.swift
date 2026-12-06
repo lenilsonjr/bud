@@ -6,76 +6,150 @@ import AppKit
 import UIKit
 #endif
 
-/// A page's title, or the field it becomes on a click or a tap: Return (Done on the iPhone) or
-/// leaving it renames through `BudStore.rename(_:to:)`, Escape leaves the name as it was. It
-/// opens by itself when the store asks for it with `naming`: a new area or document, or Rename…
-/// from a menu. Areas, folders, documents and projects all draw their title with it.
-struct PageTitle: View {
-    let id: UUID
-    @ObservedObject var store: BudStore
-    /// The name shown, and the text the field starts from.
+/// A page's emoji and title. The title is a field on a click or a tap: Return (Done on the
+/// iPhone) or leaving it renames, Escape leaves the name as it was. It opens by itself when the
+/// page is asked for its name: a new area or document, or Rename… from a menu. The emoji sits
+/// outside the field, so the field edits the name alone; the slot sets or clears it. Areas,
+/// folders, documents and projects all draw their title with it.
+struct PageTitle<Below: View>: View {
+    /// How the emoji is drawn beside the name.
+    enum Slot {
+        /// An area's or a folder's: a wide slot, with `placeholder`'s symbol while it has none.
+        case large(placeholder: String)
+        /// A document's or a project's: the emoji in the title's own size, and none drawn while
+        /// it has none; the title's menu chooses one then.
+        case inline
+    }
+
     let name: String
+    let emoji: String?
+    var slot: Slot = .inline
     var role: TextRole = .display
     var color: Color = Theme.text
     var lineLimit: Int? = 1
+    /// Whether the page is asked to open the field now; `onTaken` clears the ask.
+    let asked: Bool
     /// Whether the field is open, so the page keeps its own keys off while the name is typed.
-    @Binding var editing: Bool
+    var editing: Binding<Bool>?
+    let onTaken: () -> Void
+    let onRename: (String) -> Void
+    let onPickEmoji: (String?) -> Void
+    /// What sits under the name, as an area's path.
+    @ViewBuilder var below: () -> Below
 
     /// The name as it is typed over, while the title is a field; nil while it is not.
     @State private var draft: String?
     @FocusState private var naming: Bool
+    @State private var pickingEmoji = false
 
     var body: some View {
-        // A container, not a Group, so the modifiers below see the field come and go.
-        VStack(alignment: .leading, spacing: 0) {
-            if draft != nil {
-                TextField("Name", text: Binding(get: { draft ?? "" }, set: { draft = $0 }))
-                    .textFieldStyle(.plain)
-                    .textRole(role)
-                    .foregroundStyle(color)
-                    .focused($naming)
-                    .onSubmit { commit() }
-                    #if os(macOS)
-                    .onExitCommand { draft = nil }
-                    #else
-                    .submitLabel(.done)
-                    .onKeyPress(.escape) {
-                        draft = nil
-                        return .handled
-                    }
-                    #endif
-                    .onChange(of: naming) { _, now in
-                        if now { selectAllText() } else { commit() }
-                    }
-                    .onAppear { naming = true }
-            } else {
-                Text(name)
-                    .textRole(role)
-                    .foregroundStyle(color)
-                    .lineLimit(lineLimit)
-                    .contentShape(Rectangle())
-                    .onTapGesture { draft = name }
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityHint("Renames it")
-                    .accessibilityAction { draft = name }
+        HStack(alignment: .center, spacing: spacing) {
+            emojiSlot
+            VStack(alignment: .leading, spacing: 2) {
+                title
+                below()
             }
         }
+        .popover(isPresented: $pickingEmoji) {
+            AreaEmojiPicker(current: emoji) { picked in
+                onPickEmoji(picked)
+                pickingEmoji = false
+            }
+            #if os(iOS)
+            .presentationCompactAdaptation(.popover)
+            #endif
+        }
         .onAppear { take() }
-        .onChange(of: store.naming) { _, _ in take() }
-        .onChange(of: draft != nil) { _, now in editing = now }
-        .onDisappear { editing = false }
+        .onChange(of: asked) { _, _ in take() }
+        .onChange(of: draft != nil) { _, now in editing?.wrappedValue = now }
+        .onDisappear { editing?.wrappedValue = false }
+    }
+
+    private var spacing: CGFloat {
+        if case .large = slot { return 18 }
+        return 12
+    }
+
+    @ViewBuilder private var emojiSlot: some View {
+        switch slot {
+        case .large(let placeholder):
+            Button { pickingEmoji = true } label: {
+                Group {
+                    if let emoji {
+                        Text(emoji).font(Theme.font(TextStyle(typeface: .display, size: 44, weight: 400)))
+                    } else {
+                        Image(systemName: placeholder).font(Theme.font(TextStyle(typeface: .display, size: 36, weight: 400))).foregroundStyle(Theme.text2)
+                    }
+                }
+                .frame(width: 56)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Choose an emoji")
+            .accessibilityLabel("Emoji")
+        case .inline:
+            if let emoji {
+                Button { pickingEmoji = true } label: {
+                    Text(emoji).textRole(role)
+                }
+                .buttonStyle(.plain)
+                .help("Choose an emoji")
+                .accessibilityLabel("Emoji")
+            }
+        }
+    }
+
+    /// The name, or the field it becomes.
+    @ViewBuilder private var title: some View {
+        if draft != nil {
+            TextField("Name", text: Binding(get: { draft ?? "" }, set: { draft = $0 }))
+                .textFieldStyle(.plain)
+                .textRole(role)
+                .foregroundStyle(color)
+                .focused($naming)
+                .onSubmit { commit() }
+                #if os(macOS)
+                .onExitCommand { draft = nil }
+                #else
+                .submitLabel(.done)
+                .onKeyPress(.escape) {
+                    draft = nil
+                    return .handled
+                }
+                #endif
+                .onChange(of: naming) { _, now in
+                    if now { selectAllText() } else { commit() }
+                }
+                .onAppear { naming = true }
+        } else {
+            Text(name)
+                .textRole(role)
+                .foregroundStyle(color)
+                .lineLimit(lineLimit)
+                .contentShape(Rectangle())
+                .onTapGesture { draft = name }
+                .contextMenu {
+                    Button("Rename") { draft = name }
+                    Button("Choose an emoji…") { pickingEmoji = true }
+                    if emoji != nil { Button("Remove the emoji") { onPickEmoji(nil) } }
+                }
+                .accessibilityAddTraits(.isButton)
+                .accessibilityHint("Renames it")
+                .accessibilityAction { draft = name }
+                .accessibilityAction(named: "Choose an emoji") { pickingEmoji = true }
+        }
     }
 
     private func commit() {
         guard let text = draft else { return }
         draft = nil
-        store.rename(id, to: text)
+        onRename(text)
     }
 
-    /// Opens the field when the store asks for it, and clears the ask.
+    /// Opens the field when the page is asked for it, and clears the ask.
     private func take() {
-        guard store.naming == id else { return }
-        store.naming = nil
+        guard asked else { return }
+        onTaken()
         draft = name
     }
 
@@ -89,6 +163,19 @@ struct PageTitle: View {
         #elseif os(iOS)
         UIApplication.shared.sendAction(#selector(UIResponder.selectAll(_:)), to: nil, from: nil, for: nil)
         #endif
+    }
+}
+
+extension PageTitle where Below == EmptyView {
+    /// A title with nothing under it.
+    init(
+        name: String, emoji: String?, slot: Slot = .inline, role: TextRole = .display, color: Color = Theme.text,
+        lineLimit: Int? = 1, asked: Bool, editing: Binding<Bool>? = nil, onTaken: @escaping () -> Void,
+        onRename: @escaping (String) -> Void, onPickEmoji: @escaping (String?) -> Void
+    ) {
+        self.init(
+            name: name, emoji: emoji, slot: slot, role: role, color: color, lineLimit: lineLimit, asked: asked,
+            editing: editing, onTaken: onTaken, onRename: onRename, onPickEmoji: onPickEmoji, below: { EmptyView() })
     }
 }
 #endif

@@ -133,7 +133,7 @@ public struct ProjectPageParts: Hashable, Sendable {
         let above = tree.ancestors(of: id).reversed().filter { $0 != rootID && $0 != inboxID }
         let names = above.compactMap(tree.bud).enumerated().map { index, bud -> String in
             let row = AreaRow(bud)
-            return index == 0 ? [row.emoji, row.name].compactMap { $0 }.joined(separator: " ") : row.name
+            return index == 0 ? row.shown : row.name
         }
         path = names + [bud.text + ".md"]
         done = bud.isDone

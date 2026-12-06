@@ -25,7 +25,7 @@ struct PullFromColumn: View {
                             group("Due soon") { rows(pull.dueSoon, lookup, mixesAreas: true) }
                         }
                         ForEach(pull.groups) { area in
-                            group([area.area.emoji, area.area.name].compactMap { $0 }.joined(separator: " "), link: area.link) {
+                            group(area.area.shown, link: area.link) {
                                 rows([area.next], lookup, mixesAreas: false)
                             }
                         }
