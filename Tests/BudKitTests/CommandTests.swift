@@ -48,11 +48,15 @@ final class CommandTests: XCTestCase {
             .previousRange: ("Previous", .calendar, Key(.leftArrow)),
             .nextRange: ("Next", .calendar, Key(.rightArrow)),
             .calendarToday: ("Today", .calendar, Key("t")),
+            .previousDay: ("Previous day", .day, Key(.leftArrow)),
+            .nextDay: ("Next day", .day, Key(.rightArrow)),
+            .backToToday: ("Back to today", .day, Key("t")),
         ]
         let inPlace: Set<Command.ID> = [
             .undo, .rowDown, .rowUp, .choose, .openInFiles, .close, .nest, .rise, .linkAsTyped,
             .check, .trash, .closeProject, .preview, .openBelow, .upALevel, .nextCard, .previousCard,
             .previousRange, .nextRange, .calendarToday, .nextSidebarRow, .previousSidebarRow,
+            .previousDay, .nextDay, .backToToday,
         ]
         for id in Command.ID.allCases {
             let command = Command.of(id)
@@ -80,7 +84,7 @@ final class CommandTests: XCTestCase {
             switch command.face {
             case .classic: XCTAssertTrue(classic.contains(command.id), "\(command.id)")
             case .both: XCTAssertFalse(classic.contains(command.id), "\(command.id)")
-            case .day: XCTAssertTrue([Command.Scope.everywhere, .list, .area, .calendar].contains(command.scope), "\(command.id)")
+            case .day: XCTAssertTrue([Command.Scope.everywhere, .day, .list, .area, .calendar].contains(command.scope), "\(command.id)")
             }
         }
         XCTAssertEqual(Command.all(in: .canvas, dayFace: true), [], "The canvas is behind the flag")

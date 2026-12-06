@@ -47,6 +47,7 @@ public enum ShortcutText {
         case .canvas: return "On the canvas"
         case .files: return "In Files"
         case .document: return "On a page"
+        case .day: return "On the day page"
         case .list: return "In a list"
         case .area: return "In an area"
         case .calendar: return "In the calendar"

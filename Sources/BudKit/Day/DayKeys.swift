@@ -165,6 +165,26 @@ public enum DayKeys {
         }
     }
 
+    /// What a key does on the day page: a step to the day before or after, or back to today.
+    public enum DayPageAction: DayKeyAction {
+        case step(Int)
+        case today
+
+        public var repeats: Bool { self != .today }
+    }
+
+    /// The day page's keys, ← → and T by default. Never while a text field has the keyboard,
+    /// where they move the insertion point or type a letter.
+    public static func dayPageAction(for key: Key, typing: Bool, in keys: KeyLayout) -> DayPageAction? {
+        guard !typing else { return nil }
+        switch key {
+        case keys.key(for: .previousDay): return .step(-1)
+        case keys.key(for: .nextDay): return .step(1)
+        case keys.key(for: .backToToday): return .today
+        default: return nil
+        }
+    }
+
     public static func calendarAction(for key: Key, in keys: KeyLayout) -> CalendarAction? {
         switch key {
         case keys.key(for: .previousRange): return .shift(-1)
