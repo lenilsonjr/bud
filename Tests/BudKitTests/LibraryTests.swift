@@ -42,7 +42,7 @@ final class LibraryTests: XCTestCase {
 
     func testTheWarehouseWords() {
         XCTAssertEqual(WarehouseText.count(1), "1 template")
-        XCTAssertEqual(WarehouseText.caption(buds: 3), "Template · 3 buds")
-        XCTAssertEqual(WarehouseText.caption(buds: 3, triggers: 1), "Template · 3 buds · used by 1 trigger")
+        XCTAssertEqual(WarehouseText.caption(buds: 3), "3 buds")
+        XCTAssertEqual(WarehouseText.caption(buds: 3, triggers: 1), "3 buds · used by 1 trigger")
     }
 }

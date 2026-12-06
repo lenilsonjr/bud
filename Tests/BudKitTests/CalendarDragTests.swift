@@ -184,7 +184,7 @@ final class CalendarDragTests: XCTestCase {
         XCTAssertNil(RailLanding.move(HourSlot(day: date(2026, 11, 3), start: 0, length: 60)).hint(calendar: calendar), "A move shows its ghost alone")
         let off = try XCTUnwrap(column.landing(carrying: entry, by: 60, onRail: false))
         XCTAssertEqual(off, .unschedule(day: date(2026, 11, 3)))
-        XCTAssertEqual(off.hint(calendar: calendar), "Drop to unschedule · stays on Tuesday")
+        XCTAssertEqual(off.hint(calendar: calendar), "Unschedule · stays on Tuesday")
     }
 
     func testTheHintSaysALengthInMinutesThenHours() {
@@ -334,7 +334,7 @@ final class CalendarDragTests: XCTestCase {
         let slot = try XCTUnwrap(column.railSlot(atFraction: 9.0 / 12, length: drop.length))
         XCTAssertEqual(slot, HourSlot(day: date(2026, 11, 3), start: 17 * 60, length: 60))
         XCTAssertEqual(RailLanding.makeTime(slot, for: drop.name).hint(calendar: calendar), "Make time for Welcome series · 17:00, 1h")
-        XCTAssertEqual(RailLanding.makeTime(slot, for: drop.name).touchHint, "Hold and drag · 17:00")
+        XCTAssertEqual(RailLanding.makeTime(slot, for: drop.name).touchHint, "Make time · 17:00")
 
         let before = tree.walk(under: rootID).count
         let insideBefore = tree.todosInside(project).map(\.id)

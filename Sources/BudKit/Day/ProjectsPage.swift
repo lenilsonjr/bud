@@ -25,7 +25,7 @@ struct ProjectsPage: View {
                     .foregroundStyle(Theme.text2)
                     .padding(.top, 2)
                 if lines.isEmpty {
-                    Text("A to-do with to-dos inside shows here.")
+                    Text("No projects yet.")
                         .textRole(.body)
                         .foregroundStyle(Theme.text3)
                         .padding(.top, 24)

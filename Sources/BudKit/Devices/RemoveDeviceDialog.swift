@@ -59,11 +59,13 @@ struct DialogBody<Choices: View, Actions: View>: View {
             Text(title)
                 .textStyle(Self.titleStyle)
                 .foregroundStyle(Theme.text)
-            Text(text)
-                .textStyle(Self.bodyStyle)
-                .lineSpacing(13 * 0.5)
-                .foregroundStyle(Theme.text2)
-                .fixedSize(horizontal: false, vertical: true)
+            if !text.isEmpty {
+                Text(text)
+                    .textStyle(Self.bodyStyle)
+                    .lineSpacing(13 * 0.5)
+                    .foregroundStyle(Theme.text2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             choices()
             HStack(spacing: 8) {
                 Spacer()

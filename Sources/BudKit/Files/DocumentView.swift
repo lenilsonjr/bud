@@ -232,13 +232,8 @@ struct DocumentView: View {
         }
     }
 
-    #if os(iOS)
-    static let emptyBody = "Nothing written yet. Tap to write."
-    static let editHint = "Tap to edit"
-    #else
-    static let emptyBody = "Nothing written yet. Click to write."
-    static let editHint = "Click to edit"
-    #endif
+    static let emptyBody = "Nothing written yet."
+    static let editHint = ""
 
     // MARK: link picker
 

@@ -118,7 +118,7 @@ struct TagPicker: View {
                     .buttonStyle(.plain)
             }
             if rows.isEmpty {
-                Text(query.isEmpty ? "No tags yet. Type one." : "Not a tag: letters, digits, - _ and /.")
+                Text(query.isEmpty ? "No tags yet." : "Not a tag: letters, digits, - _ and /.")
                     .textRole(.caption)
                     .foregroundStyle(Theme.text3)
                     .padding(8)

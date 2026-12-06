@@ -177,9 +177,9 @@ struct NewTriggerSheet: View {
 
 /// The words of the Triggers page that are not a card's, kept pure for a test on any platform.
 public enum TriggerWords {
-    public static let empty = "No triggers yet. A trigger stamps a template into a place every day, week or month."
-    public static let noTemplates = "Triggers stamp templates. Keep a bud as a template in the Warehouse first."
-    public static let sheet = "One device fires it at the time; another takes over if that one is away for an hour."
+    public static let empty = "No triggers yet."
+    public static let noTemplates = "No templates yet."
+    public static let sheet = ""
 
     public static func every(_ every: Trigger.Rule.Every) -> String {
         switch every {

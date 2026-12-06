@@ -95,7 +95,7 @@ final class CalendarEventsTests: XCTestCase {
         let items = ICS.events(in: fixture).map { $0.item(me: "editor@example.com") }
         let events = CalendarEvent.list(in: [SourceAccount(id: "work", kind: .calendar, name: "Work", items: items)], calendar: utc)
         let sync = EventDetails(try XCTUnwrap(events.first { $0.title == "Newsletter sync" }), calendar: utc)
-        XCTAssertEqual(sync.source, "Work · from your calendar")
+        XCTAssertEqual(sync.source, "Work")
         XCTAssertEqual(sync.when, "Monday 30 November, 16:00–17:00")
         XCTAssertEqual(sync.link, "meet.example.com/newsletter-sync")
         XCTAssertEqual(sync.people, "You and 3 others")

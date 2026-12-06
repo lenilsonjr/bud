@@ -4,9 +4,7 @@ import XCTest
 final class ShortcutTextTests: XCTestCase {
     func testTheSheetsWords() {
         XCTAssertEqual(ShortcutText.title, "Keyboard shortcuts")
-        XCTAssertEqual(ShortcutText.note, "Click a key to record a new one.")
         XCTAssertEqual(ShortcutText.systemWideTitle, "From any app")
-        XCTAssertEqual(ShortcutText.systemWideCaption, "On the Mac, with any app in front, whatever the input source.")
         XCTAssertEqual(ShortcutText.takenBySystem, "Another app or the system already answers to this key.")
         XCTAssertEqual(Command.Scope.allCases.map(ShortcutText.groupTitle), ["Everywhere", "On the canvas", "In Files", "On a page", "On the day page", "In a list", "In an area", "In the calendar"])
     }
@@ -29,10 +27,9 @@ final class ShortcutTextTests: XCTestCase {
         let groups = ShortcutText.groups()
         let last = try XCTUnwrap(groups.last)
         XCTAssertEqual(last.title, ShortcutText.systemWideTitle)
-        XCTAssertEqual(last.caption, ShortcutText.systemWideCaption)
         XCTAssertEqual(last.commands.map(\.id), [.capture, .goAnywhereDesktop])
         XCTAssertEqual(groups.dropLast().map(\.title), ["Everywhere", "On the canvas", "On a page"], "Files has no rows yet, so no group")
-        XCTAssertTrue(groups.dropLast().allSatisfy { $0.caption == nil })
+        XCTAssertTrue(groups.allSatisfy { $0.caption == nil })
     }
 
     func testEveryRowOfTheTableIsOnTheSheetOfItsFaceOnce() {
@@ -83,7 +80,7 @@ final class ShortcutTextTests: XCTestCase {
 
     func testThePalettesFooterNamesOnlyWhatThePickDoesOnTheFaceThatIsOn() {
         let keys = KeyLayout(defaults: UserDefaults(suiteName: "footer-\(UUID())")!, desktop: false)
-        XCTAssertEqual(ShortcutText.paletteFooter(keys, dayFace: true), "↩ open · ↑↓ pick · type to search every bud · Esc close")
+        XCTAssertEqual(ShortcutText.paletteFooter(keys, dayFace: true), "↩ open · ↑↓ pick · Esc close")
         XCTAssertEqual(ShortcutText.paletteFooter(keys), "↩ center on canvas · ⌘↩ open in Files · ↑↓ move · Esc back")
     }
 }

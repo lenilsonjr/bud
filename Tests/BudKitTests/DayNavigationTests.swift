@@ -116,9 +116,7 @@ final class DayNavigationTests: XCTestCase {
         XCTAssertEqual(plan.list.map(\.id), [world.tomorrow.id])
         XCTAssertEqual(plan.leftFrom, [], "Left from shows only on today")
         XCTAssertEqual(plan.addPrompt, "Add a to-do for Tuesday")
-        let hint = try XCTUnwrap(plan.addHint)
-        XCTAssertEqual(hint.enter, "↵ to-do on Tuesday")
-        XCTAssertEqual(hint.pull, "or pull something in from the right")
+        XCTAssertEqual(plan.addHint, "↵ to-do on Tuesday")
         XCTAssertFalse(plan.journalOpen)
         XCTAssertEqual(DayPlan.journalNotYet, "Opens on the day.")
     }

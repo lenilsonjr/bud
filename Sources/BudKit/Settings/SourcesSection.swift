@@ -42,10 +42,6 @@ struct SourcesSection: View {
                 }
             }
             .buttonStyle(.budSecondary)
-            Text(SourcesText.caption)
-                .textRole(.caption)
-                .foregroundStyle(Theme.text3)
-                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -395,7 +391,6 @@ struct ConnectTokenSheet: View {
 
 /// The words of Settings › Sources, kept pure so a test reads them on any platform.
 public enum SourcesText {
-    public static let caption = "Sources show below the soil on the canvas. Nothing is saved until you plant it. Tokens stay on this device."
     public static let connectBody = "Bud reads your newest mail over JMAP. Make an API token with read access to mail in your provider's settings."
     public static let defaultSession = "https://api.fastmail.com/jmap/session"
     public static let badAddress = "The address starts with https://."

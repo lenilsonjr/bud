@@ -4,9 +4,6 @@ import Foundation
 public enum ShortcutText {
     public static let title = "Keyboard shortcuts"
 
-    /// The line under the title.
-    public static let note = "Click a key to record a new one."
-
     /// The keycap of a row while it records, and the line under it.
     public static let recording = "Press keys…"
     public static let recordingHint = "Esc cancels."
@@ -34,9 +31,8 @@ public enum ShortcutText {
         return "\(count) \(count == 1 ? "key" : "keys") changed from the defaults"
     }
 
-    /// The group of the keys the Mac answers to from the desktop, and the line under its title.
+    /// The group of the keys the Mac answers to from the desktop.
     public static let systemWideTitle = "From any app"
-    public static let systemWideCaption = "On the Mac, with any app in front, whatever the input source."
     /// The line under a row of that group whose key the system would not give the app.
     public static let takenBySystem = "Another app or the system already answers to this key."
 
@@ -55,11 +51,11 @@ public enum ShortcutText {
     }
 
     /// Go anywhere's footer, its keys read off the window's layout: on the sidebar's face a pick
-    /// opens its page, so there is neither canvas nor Files to name, and typing searches.
+    /// opens its page, so there is neither canvas nor Files to name.
     public static func paletteFooter(_ keys: KeyLayout, dayFace: Bool = false) -> String {
         let key = { (id: Command.ID) in keys.key(for: id).label }
         if dayFace {
-            return "\(key(.choose)) open · \(key(.rowUp))\(key(.rowDown)) pick · type to search every bud · \(key(.close)) close"
+            return "\(key(.choose)) open · \(key(.rowUp))\(key(.rowDown)) pick · \(key(.close)) close"
         }
         let move = "\(key(.rowUp))\(key(.rowDown)) move · \(key(.close)) back"
         return "\(key(.choose)) center on canvas · \(key(.openInFiles)) open in Files · \(move)"
@@ -86,7 +82,7 @@ public enum ShortcutText {
             if !commands.isEmpty { groups.append(Group(title: groupTitle(scope), caption: nil, commands: commands)) }
         }
         let systemWide = Command.systemWide.map(Command.of)
-        if !systemWide.isEmpty { groups.append(Group(title: systemWideTitle, caption: systemWideCaption, commands: systemWide)) }
+        if !systemWide.isEmpty { groups.append(Group(title: systemWideTitle, caption: nil, commands: systemWide)) }
         return groups
     }
 

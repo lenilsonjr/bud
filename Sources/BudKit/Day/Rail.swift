@@ -87,7 +87,7 @@ public enum RailLanding: Hashable, Sendable {
     case unschedule(day: Date)
 
     /// The hint beside the pointer: "Make time · 15:00, 30 min", "Make time for Contractor
-    /// contracts · 17:00, 1h", or "Drop to unschedule · stays on Monday". A block moved inside
+    /// contracts · 17:00, 1h", or "Unschedule · stays on Monday". A block moved inside
     /// the rail shows its ghost alone.
     public func hint(calendar: Calendar) -> String? {
         switch self {
@@ -97,15 +97,15 @@ public enum RailLanding: Hashable, Sendable {
         case .move:
             return nil
         case .unschedule(let day):
-            return "Drop to unschedule · stays on \(DayPlan.format("EEEE", day, calendar))"
+            return "Unschedule · stays on \(DayPlan.format("EEEE", day, calendar))"
         }
     }
 
-    /// The hint on a touch screen while a row held from the page is over the hours: "Hold and
-    /// drag · 15:00". Nil for anything but making time.
+    /// The hint on a touch screen while a row held from the page is over the hours: "Make time ·
+    /// 15:00". Nil for anything but making time.
     public var touchHint: String? {
         guard case .makeTime(let slot, _) = self else { return nil }
-        return "Hold and drag · \(CalendarDays.time(slot.start))"
+        return "Make time · \(CalendarDays.time(slot.start))"
     }
 
     /// A length as the hint says it: "30 min", "1h", "1h30".

@@ -43,9 +43,6 @@ struct ShortcutSheet: View {
                     Text(ShortcutText.title)
                         .textRole(.heading)
                         .foregroundStyle(Theme.text)
-                    Text(ShortcutText.note)
-                        .textRole(.caption)
-                        .foregroundStyle(Theme.text3)
                 }
                 Spacer()
                 #if os(macOS)
