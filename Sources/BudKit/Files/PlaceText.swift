@@ -24,7 +24,7 @@ public enum PlaceText {
     }
 
     public static func trash(count: Int) -> PlaceHeadText {
-        PlaceHeadText(title: "Trash", line: count == 0 ? nil : "\(count) in the Trash")
+        PlaceHeadText(title: "Trash", line: count == 0 ? nil : (count == 1 ? "1 bud" : "\(count) buds"))
     }
 
     public static func archive(count: Int) -> PlaceHeadText {

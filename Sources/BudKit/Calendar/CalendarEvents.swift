@@ -92,7 +92,7 @@ public struct EventDetails: Hashable, Sendable {
     public let notes: String?
 
     public init(_ event: CalendarEvent, calendar: Calendar = .current) {
-        source = event.calendarName.isEmpty ? "From your calendar" : "\(event.calendarName) · from your calendar"
+        source = event.calendarName.isEmpty ? "Calendar" : event.calendarName
         title = event.title
         when = Self.when(event, calendar: calendar)
         url = event.url

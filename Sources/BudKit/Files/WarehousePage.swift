@@ -103,15 +103,15 @@ struct WarehousePage: View {
 
 /// The words of the Warehouse page, kept pure so a test reads them on any platform.
 public enum WarehouseText {
-    public static let empty = "No templates yet. Choose Keep as template in a bud's menu, or drop a bud on Warehouse, and stamp copies of it from here."
+    public static let empty = "No templates yet."
 
     public static func count(_ templates: Int) -> String {
         templates == 1 ? "1 template" : "\(templates) templates"
     }
 
-    /// `Template · 3 buds · used by 1 trigger`: the template and everything inside it.
+    /// `3 buds · used by 1 trigger`: the template and everything inside it.
     public static func caption(buds: Int, triggers: Int = 0) -> String {
         let used = triggers == 0 ? "" : " · used by \(triggers == 1 ? "1 trigger" : "\(triggers) triggers")"
-        return "Template · \(buds == 1 ? "1 bud" : "\(buds) buds")\(used)"
+        return "\(buds == 1 ? "1 bud" : "\(buds) buds")\(used)"
     }
 }

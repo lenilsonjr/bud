@@ -70,12 +70,6 @@ struct AreaPage: View {
                 } else {
                     table(model.rows)
                 }
-                #if os(macOS)
-                Text("Drop files or folders here. They are moved into \(shownPath).")
-                    .textRole(.caption)
-                    .foregroundStyle(Theme.text3)
-                    .frame(maxWidth: .infinity)
-                #endif
             }
             .padding(.horizontal, compact ? 20 : 48)
             .padding(.top, compact ? 20 : 40)

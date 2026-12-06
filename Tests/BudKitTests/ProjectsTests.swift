@@ -71,7 +71,7 @@ final class ProjectsTests: XCTestCase {
         XCTAssertEqual(parts(money.id).trail, "today 14:00, 1h")
         let review = parts(self.review.id)
         XCTAssertTrue(review.repeats)
-        XCTAssertEqual(review.next, "1 to-do inside. A fresh copy lands on the day.")
+        XCTAssertEqual(review.next, "1 to-do inside")
         XCTAssertEqual(review.trail?.hasPrefix("next "), true)
     }
 

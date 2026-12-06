@@ -84,7 +84,7 @@ public struct ProjectRowParts: Hashable, Sendable {
         fraction = line.total == 0 ? 0 : Double(line.done) / Double(line.total)
         repeats = line.repeats
         if repeats {
-            next = "\(line.total) \(line.total == 1 ? "to-do" : "to-dos") inside. A fresh copy lands on the day."
+            next = "\(line.total) \(line.total == 1 ? "to-do" : "to-dos") inside"
         } else {
             next = line.next.map { "Next: \($0.text)" }
         }

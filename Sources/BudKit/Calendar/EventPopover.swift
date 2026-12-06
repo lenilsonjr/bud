@@ -45,9 +45,6 @@ struct EventPopover: View {
             }
             Theme.line.frame(height: 1)
             HStack(spacing: 8) {
-                Text("Change it in Calendar.")
-                    .textRole(.caption)
-                    .foregroundStyle(Theme.text3)
                 Spacer(minLength: 8)
                 Button(action: openCalendar) {
                     Label("Open in Calendar", systemImage: "arrow.up.right")

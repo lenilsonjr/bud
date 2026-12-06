@@ -16,7 +16,7 @@ struct LensPage: View {
                 let today = store.tree.today(on: store.now)
                 LensGroup(store: store, name: "Due", buds: today.due, tag: { bud in bud.due.map { ("Due", $0) } })
                 LensGroup(store: store, name: "Scheduled for today", buds: today.scheduled, tag: { bud in bud.when.map { ("When", $0) } })
-                if today.due.isEmpty && today.scheduled.isEmpty { LensNothing(text: "Nothing due or scheduled. A clear day.") }
+                if today.due.isEmpty && today.scheduled.isEmpty { LensNothing(text: "Nothing due or scheduled.") }
             }
         case .pinned:
             LensColumn(eyebrow: "LENS · ACROSS ALL THREADS", title: lens.rawValue) {
@@ -41,7 +41,7 @@ struct SavedLensPage: View {
             ForEach(groups, id: \.thread.id) { group in
                 LensGroup(store: store, name: group.thread.text, buds: group.hits, tag: { bud in bud.due.map { ("Due", $0) } })
             }
-            if groups.isEmpty { LensNothing(text: "Nothing matches this lens right now.") }
+            if groups.isEmpty { LensNothing(text: "Nothing matches.") }
         }
     }
 }

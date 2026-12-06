@@ -85,10 +85,9 @@ public struct DayPlan {
         }
     }
 
-    /// The hint under a future day's add line: what Return does, and where else a to-do comes
-    /// from. None on the other days.
-    public var addHint: (enter: String, pull: String)? {
-        kind == .future ? ("↵ to-do on \(weekday)", "or pull something in from the right") : nil
+    /// The hint under a future day's add line: what Return makes. None on the other days.
+    public var addHint: String? {
+        kind == .future ? "↵ to-do on \(weekday)" : nil
     }
 
     /// Whether the journal takes a line: today only. A future day says it opens on the day.

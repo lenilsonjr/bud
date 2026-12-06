@@ -63,9 +63,6 @@ struct RangePicker: View {
                 }
             }
             HStack(spacing: 8) {
-                Text("Pick a first and a last month")
-                    .textRole(.caption)
-                    .foregroundStyle(Theme.text3)
                 Spacer(minLength: 8)
                 Button(pick.showLine) {
                     if let range = pick.range { show(range) }

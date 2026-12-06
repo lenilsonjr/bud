@@ -262,12 +262,9 @@ struct DayPage: View {
                     .background { if wantsAddLine { Color.clear.takesKeyboard($adding) } }
             }
             if let hint = plan.addHint {
-                HStack(spacing: 24) {
-                    Text(hint.enter)
-                    Text(hint.pull)
-                }
-                .textRole(.mono)
-                .foregroundStyle(Theme.text3)
+                Text(hint)
+                    .textRole(.mono)
+                    .foregroundStyle(Theme.text3)
             }
         }
         .padding(.vertical, 6)
@@ -280,7 +277,7 @@ struct DayPage: View {
         // The day is read as Return is pressed: today's page moves on at midnight. A past day
         // takes nothing, not even a link to wait.
         guard store.shownKind != .past else {
-            store.toasts.show(Undoable(message: "That day has passed, so the to-do wasn't added", systemImage: "exclamationmark.triangle"))
+            store.toasts.show(Undoable(message: "Not added: that day has passed", systemImage: "exclamationmark.triangle"))
             return
         }
         guard let typed = addLine.take() else { return }

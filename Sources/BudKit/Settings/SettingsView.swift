@@ -91,15 +91,15 @@ public struct SettingsView: View {
 
     private var sections: some View {
         VStack(alignment: .leading, spacing: 20) {
-            section("Appearance", caption: "Bud follows the system until you pick a side.") {
+            section("Appearance") {
                 Segmented(selection: $flags.appearance, options: Appearance.allCases) { $0.rawValue }
             }
             #if os(iOS)
-            section("Views", caption: "Today and the areas, or the canvas, Board and Files from before.") {
+            section("Views") {
                 Segmented(selection: $flags.classic, options: [false, true]) { $0 ? "Classic" : "Day" }
             }
             #endif
-            section("Vault", caption: "The folder of Markdown files Bud reads and writes.") {
+            section("Vault") {
                 Text(vaultPath)
                     .textRole(.mono)
                     .lineLimit(2)
@@ -113,7 +113,7 @@ public struct SettingsView: View {
             SourcesSection(sources: .shared, present: { modal in
                 if let present { present(modal) } else { local = modal }
             })
-            section("Start over", caption: "Erases every bud on this device and starts again, empty or with the sample vault.") {
+            section("Start over") {
                 Button {
                     if let present { present(.freshStart) } else { local = .freshStart }
                 } label: {
@@ -128,16 +128,12 @@ public struct SettingsView: View {
         BudStore.defaultFile?.deletingLastPathComponent().path ?? "Not saved on this device"
     }
 
-    private func section(_ name: String, caption: String, @ViewBuilder control: () -> some View) -> some View {
+    private func section(_ name: String, @ViewBuilder control: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(name.uppercased())
                 .textRole(.eyebrow)
                 .foregroundStyle(Theme.text3)
             control()
-            Text(caption)
-                .textRole(.caption)
-                .foregroundStyle(Theme.text3)
-                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }

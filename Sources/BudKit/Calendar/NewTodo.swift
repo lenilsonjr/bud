@@ -53,9 +53,8 @@ public struct NewTodoDraft: Equatable, Sendable {
     /// The line beside Create: what it makes.
     public var summary: String {
         switch picked.count {
-        case 0: return "One to-do in the Inbox."
-        case 1: return "One to-do with 1 linked inside. It stays in its own area."
-        default: return "One to-do with \(picked.count) linked inside. Each stays in its own area."
+        case 0: return "Into the Inbox"
+        default: return "\(picked.count) linked inside"
         }
     }
 
