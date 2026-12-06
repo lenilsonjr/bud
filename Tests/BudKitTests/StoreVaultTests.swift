@@ -1109,5 +1109,36 @@ final class StoreVaultTests: XCTestCase {
         XCTAssertEqual(store.toasts.current?.action.message, "Renamed to “Morning pages”")
         XCTAssertNotNil(store.toasts.current?.action.undo)
     }
+
+    /// Move to tomorrow, from a block's menu: the same time a day on, the end with it, the file
+    /// written, and Undo puts the day back.
+    func testMoveToTomorrowKeepsTheTimeAndAdvancesTheDay() async throws {
+        let (store, vault) = await loaded()
+        let calendar = store.calendar
+        func at(_ day: Int, _ hour: Int, _ minute: Int = 0, month: Int = 11) -> Date {
+            calendar.date(from: DateComponents(year: 2026, month: month, day: day, hour: hour, minute: minute))!
+        }
+        let thread = try XCTUnwrap(store.tree.children(of: rootID).first)
+        let proof = try XCTUnwrap(store.add("Proof the first issue", todo: true, under: thread.id))
+        store.setWhen(proof.id, at(30, 10, 30))
+        store.setDue(proof.id, at(30, 11, 30))
+        store.setLength(proof.id, 60)
+        await store.settle()
+
+        XCTAssertTrue(store.moveToTomorrow(proof.id))
+        await store.settle()
+        XCTAssertEqual(store.tree.bud(proof.id)?.when, at(1, 10, 30, month: 12))
+        XCTAssertEqual(store.tree.bud(proof.id)?.due, at(1, 11, 30, month: 12))
+        XCTAssertEqual(store.tree.bud(proof.id)?.length, 60)
+        let text = try await vault.text(proof.id.uuidString)
+        XCTAssertTrue(text.contains("when: 2026-12-01T"), text)
+
+        store.toasts.undo()
+        for _ in 0..<100 where store.tree.bud(proof.id)?.when != at(30, 10, 30) { await Task.yield() }
+        await store.settle()
+        XCTAssertEqual(store.tree.bud(proof.id)?.when, at(30, 10, 30))
+        XCTAssertEqual(store.tree.bud(proof.id)?.due, at(30, 11, 30))
+        XCTAssertFalse(store.moveToTomorrow(thread.id), "a bud with no day has none to move")
+    }
 }
 #endif

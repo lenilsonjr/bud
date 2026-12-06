@@ -167,7 +167,9 @@ struct HoursView: View {
                 let tall = max(14, y(block.end) - top - 2)
                 HourBlock(block: block, tall: tall)
                     // A to-do's block carries the bud menu; an event none.
-                    .budMenu(ifAny: block.event == nil ? block.entry : nil, store: store)
+                    .budMenu(ifAny: block.event == nil ? block.entry : nil, store: store, block: !block.isDue)
+                    // An event's block opens its details instead.
+                    .eventDetails(block.event, store: store)
                     .frame(width: max(10, laneWidth - 2), height: tall)
                     .opacity(carrying?.id == block.id ? DayColumnView.liftedOpacity : 1)
                     .gesture(carry(block, columnWidth: columnWidth, span: span), including: store?.carries(block) == true ? .all : .subviews)
