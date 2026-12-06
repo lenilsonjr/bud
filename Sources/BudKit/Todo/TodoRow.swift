@@ -391,6 +391,8 @@ struct TodoList: View {
                         // A plain to-do renames in its card; a project on its page, as Rename… does
                         // without a field of its own.
                         .budMenu(line.bud.id, store: store, onRename: store.isProject(line.bud.id) ? nil : { focus.rename(line) })
+                        // iPhone swipe actions: the day's list mixes areas, an area's list does not.
+                        .rowSwipe(line.bud.id, store: store, dayList: mixesAreas)
                     }
                 }
                 .selectionRing(hasKeys && focus.selected == line.id)
