@@ -1,33 +1,401 @@
 import Foundation
 
-/// A light pass over Markdown source: it finds headings, bullets, bold runs and links so the
-/// editor can colour them. A regex pass, not a parser; nothing is rewritten.
+/// What the source editor styles, found in one pass over the Markdown: each construct as its
+/// marks and its content, so the editor can draw the marks quietly and the content as what it
+/// is. A scanner, not a parser; nothing is hidden or rewritten, and text it cannot read stays
+/// plain. Offsets are UTF-16, the way the text views count.
+///
+/// Headings, quotes, list and task marks hold to their line, and so do the inline marks: bold,
+/// italic, code, links, URLs and tags never run on past the end of a line. Fenced code blocks
+/// are the one construct that spans lines; nothing inside them is read.
 public enum MarkdownHighlighter {
-    public enum Kind: Equatable, Sendable {
-        case heading, bullet, bold, link
-    }
+    public enum Kind: Hashable, Sendable {
+        /// The `#…` and the space after them, and the words of the heading.
+        case headingMark(level: Int), heading(level: Int)
+        /// `**` or `__`, and the words between.
+        case boldMark, bold
+        /// `*` or `_`, and the words between.
+        case italicMark, italic
+        /// The backticks of an inline code span, and the code.
+        case codeMark, code
+        /// A whole ``` or ~~~ fence line, and each line inside the fence.
+        case fenceMark, codeBlock
+        /// The `>` and the space after it, and the quoted words.
+        case quoteMark, quote
+        /// `-`, `*`, `+`, `1.` or `1)` and the space after it.
+        case listMark
+        /// The `[ ]` or `[x]` after a list mark.
+        case taskMark(done: Bool)
+        /// The brackets and parentheses of `[text](url)`, the text, and the url.
+        case linkMark, linkText, linkTarget
+        /// A web address written as it is.
+        case url
+        /// The `[[` and `]]` of a wiki link, and what is between them.
+        case wikiMark, wikiLink
+        /// The `#` of a tag, and its name.
+        case tagMark, tag
 
-    public struct Span: Equatable, Sendable {
-        public let range: Range<Int>
-        public let kind: Kind
-    }
-
-    private static let patterns: [(Kind, NSRegularExpression)] = [
-        (.heading, try! NSRegularExpression(pattern: "^#{1,6} .*$", options: [.anchorsMatchLines])),
-        (.bullet, try! NSRegularExpression(pattern: "^\\s*(?:[-*+]|\\d+\\.) ", options: [.anchorsMatchLines])),
-        (.bold, try! NSRegularExpression(pattern: "\\*\\*[^*\\n]+\\*\\*")),
-        (.link, try! NSRegularExpression(pattern: "\\[[^\\]\\n]+\\]\\([^)\\s]+\\)|\\[\\[[^\\]\\n]+\\]\\]")),
-    ]
-
-    /// Every span in the text, as UTF-16 offsets, in document order.
-    public static func spans(in text: String) -> [Span] {
-        let whole = NSRange(location: 0, length: (text as NSString).length)
-        var found: [Span] = []
-        for (kind, regex) in patterns {
-            for match in regex.matches(in: text, range: whole) {
-                found.append(Span(range: match.range.location..<(match.range.location + match.range.length), kind: kind))
+        /// Whether this is syntax rather than the words it marks.
+        public var isMark: Bool {
+            switch self {
+            case .headingMark, .boldMark, .italicMark, .codeMark, .fenceMark, .quoteMark, .listMark,
+                 .taskMark, .linkMark, .linkTarget, .wikiMark, .tagMark:
+                return true
+            case .heading, .bold, .italic, .code, .codeBlock, .quote, .linkText, .url, .wikiLink, .tag:
+                return false
             }
         }
-        return found.sorted { ($0.range.lowerBound, $0.range.upperBound) < ($1.range.lowerBound, $1.range.upperBound) }
+    }
+
+    public struct Span: Hashable, Sendable {
+        public let range: Range<Int>
+        public let kind: Kind
+
+        public init(range: Range<Int>, kind: Kind) {
+            self.range = range
+            self.kind = kind
+        }
+    }
+
+    /// Every span in the text, in document order; a span that holds others comes before them.
+    public static func spans(in text: String) -> [Span] {
+        var scanner = Scanner(Array(text.utf16))
+        scanner.run()
+        return scanner.found.sorted { a, b in
+            a.range.lowerBound != b.range.lowerBound ? a.range.lowerBound < b.range.lowerBound : a.range.upperBound > b.range.upperBound
+        }
+    }
+}
+
+// MARK: scanner
+
+private extension UInt16 {
+    static let newline = UInt16(UInt8(ascii: "\n"))
+    static let ret = UInt16(UInt8(ascii: "\r"))
+    static let space = UInt16(UInt8(ascii: " "))
+    static let tab = UInt16(UInt8(ascii: "\t"))
+    static let hash = UInt16(UInt8(ascii: "#"))
+    static let star = UInt16(UInt8(ascii: "*"))
+    static let under = UInt16(UInt8(ascii: "_"))
+    static let tick = UInt16(UInt8(ascii: "`"))
+    static let tilde = UInt16(UInt8(ascii: "~"))
+    static let gt = UInt16(UInt8(ascii: ">"))
+    static let dash = UInt16(UInt8(ascii: "-"))
+    static let plus = UInt16(UInt8(ascii: "+"))
+    static let dot = UInt16(UInt8(ascii: "."))
+    static let close = UInt16(UInt8(ascii: ")"))
+    static let open = UInt16(UInt8(ascii: "("))
+    static let lbracket = UInt16(UInt8(ascii: "["))
+    static let rbracket = UInt16(UInt8(ascii: "]"))
+    static let bang = UInt16(UInt8(ascii: "!"))
+    static let backslash = UInt16(UInt8(ascii: "\\"))
+    static let slash = UInt16(UInt8(ascii: "/"))
+    static let colon = UInt16(UInt8(ascii: ":"))
+
+    var isBlank: Bool { self == .space || self == .tab }
+    var isDigit: Bool { self >= 48 && self <= 57 }
+    var isASCIILetter: Bool { (self >= 65 && self <= 90) || (self >= 97 && self <= 122) }
+    /// A letter or a digit, for the word boundaries `_` and URLs need. Any unit past ASCII
+    /// counts as a word character, so `_` inside a non-English word stays a letter too.
+    var isWord: Bool { isDigit || isASCIILetter || self > 127 }
+    var isASCIIPunctuation: Bool {
+        (self >= 33 && self <= 47) || (self >= 58 && self <= 64) || (self >= 91 && self <= 96) || (self >= 123 && self <= 126)
+    }
+}
+
+private struct Scanner {
+    let u: [UInt16]
+    var found: [MarkdownHighlighter.Span] = []
+    /// The open fence: its character and how many of them.
+    var fence: (UInt16, Int)?
+
+    init(_ units: [UInt16]) { u = units }
+
+    mutating func add(_ lower: Int, _ upper: Int, _ kind: MarkdownHighlighter.Kind) {
+        guard upper > lower else { return }
+        found.append(.init(range: lower..<upper, kind: kind))
+    }
+
+    mutating func run() {
+        var start = 0
+        while start <= u.count {
+            var end = start
+            while end < u.count, u[end] != .newline { end += 1 }
+            // A carriage return before the newline is not part of the line's text.
+            let textEnd = end > start && u[end - 1] == .ret ? end - 1 : end
+            line(start, textEnd)
+            if end >= u.count { break }
+            start = end + 1
+        }
+    }
+
+    // MARK: lines
+
+    mutating func line(_ start: Int, _ end: Int) {
+        var i = start
+        var indent = 0
+        while i < end, u[i] == .space, indent < 4 { i += 1; indent += 1 }
+
+        if let (char, count) = fenceRun(at: i, end) {
+            if let open = fence {
+                if char == open.0, count >= open.1, onlyBlanks(i + count, end) {
+                    add(i, end, .fenceMark)
+                    fence = nil
+                    return
+                }
+            } else if indent < 4, char == .tilde || !contains(.tick, i + count, end) {
+                add(i, end, .fenceMark)
+                fence = (char, count)
+                return
+            }
+        }
+        if fence != nil {
+            add(start, end, .codeBlock)
+            return
+        }
+        guard indent < 4 else { return }
+
+        // Quotes, each `>` with the space after it.
+        var quoted = false
+        let quoteStart = i
+        while i < end, u[i] == .gt {
+            i += 1
+            if i < end, u[i] == .space { i += 1 }
+            while i < end, u[i] == .space { i += 1 }
+            quoted = true
+        }
+        if quoted {
+            add(quoteStart, i, .quoteMark)
+            add(i, end, .quote)
+        }
+
+        // A heading: one to six #, then a space or the end of the line.
+        var hashes = 0
+        while i + hashes < end, u[i + hashes] == .hash { hashes += 1 }
+        if (1...6).contains(hashes), i + hashes == end || u[i + hashes].isBlank {
+            var after = i + hashes
+            while after < end, u[after].isBlank { after += 1 }
+            add(i, after, .headingMark(level: hashes))
+            add(after, end, .heading(level: hashes))
+            inline(after, end)
+            return
+        }
+
+        // A list mark, then perhaps a task mark.
+        while i < end, u[i].isBlank { i += 1 }
+        if let after = listMark(at: i, end) {
+            add(i, after, .listMark)
+            i = after
+            if i + 2 < end, u[i] == .lbracket, u[i + 2] == .rbracket, i + 3 == end || u[i + 3].isBlank {
+                let box = u[i + 1]
+                if box == .space || box == UInt16(UInt8(ascii: "x")) || box == UInt16(UInt8(ascii: "X")) {
+                    add(i, i + 3, .taskMark(done: box != .space))
+                    i += 3
+                }
+            }
+        }
+        inline(i, end)
+    }
+
+    func fenceRun(at i: Int, _ end: Int) -> (UInt16, Int)? {
+        guard i < end, u[i] == .tick || u[i] == .tilde else { return nil }
+        var n = 0
+        while i + n < end, u[i + n] == u[i] { n += 1 }
+        return n >= 3 ? (u[i], n) : nil
+    }
+
+    func onlyBlanks(_ from: Int, _ end: Int) -> Bool {
+        var i = from
+        while i < end { if !u[i].isBlank { return false }; i += 1 }
+        return true
+    }
+
+    func contains(_ unit: UInt16, _ from: Int, _ end: Int) -> Bool {
+        var i = from
+        while i < end { if u[i] == unit { return true }; i += 1 }
+        return false
+    }
+
+    /// Where the text after a list mark and its space starts, if a list mark is at `i`.
+    func listMark(at i: Int, _ end: Int) -> Int? {
+        guard i < end else { return nil }
+        if u[i] == .dash || u[i] == .star || u[i] == .plus {
+            return i + 1 < end && u[i + 1].isBlank ? i + 2 : nil
+        }
+        var j = i
+        while j < end, u[j].isDigit, j - i < 9 { j += 1 }
+        guard j > i, j + 1 < end, u[j] == .dot || u[j] == .close, u[j + 1].isBlank else { return nil }
+        return j + 2
+    }
+
+    // MARK: inline
+
+    /// Inline marks between `from` and `end`, which never cross a line.
+    mutating func inline(_ from: Int, _ end: Int) {
+        var i = from
+        while i < end {
+            let c = u[i]
+            if c == .backslash, i + 1 < end, u[i + 1].isASCIIPunctuation {
+                i += 2
+                continue
+            }
+            if c == .tick, let next = codeSpan(at: i, end) { i = next; continue }
+            if c == .lbracket, i + 1 < end, u[i + 1] == .lbracket, let next = wikiLink(at: i, end) { i = next; continue }
+            if c == .lbracket || (c == .bang && i + 1 < end && u[i + 1] == .lbracket), let next = mdLink(at: i, end) { i = next; continue }
+            if c == UInt16(UInt8(ascii: "h")), let next = bareURL(at: i, end) { i = next; continue }
+            if c == .hash, let next = tag(at: i, end) { i = next; continue }
+            if c == .star || c == .under, let next = emphasis(at: i, end) { i = next; continue }
+            i += 1
+        }
+    }
+
+    mutating func codeSpan(at i: Int, _ end: Int) -> Int? {
+        var n = 0
+        while i + n < end, u[i + n] == .tick { n += 1 }
+        var j = i + n
+        while j < end {
+            if u[j] == .tick {
+                var m = 0
+                while j + m < end, u[j + m] == .tick { m += 1 }
+                if m == n {
+                    add(i, i + n, .codeMark)
+                    add(i + n, j, .code)
+                    add(j, j + n, .codeMark)
+                    return j + n
+                }
+                j += m
+            } else {
+                j += 1
+            }
+        }
+        return nil
+    }
+
+    mutating func wikiLink(at i: Int, _ end: Int) -> Int? {
+        var j = i + 2
+        while j + 1 < end {
+            if u[j] == .lbracket, u[j + 1] == .lbracket { return nil }
+            if u[j] == .rbracket, u[j + 1] == .rbracket {
+                guard j > i + 2 else { return nil }
+                add(i, i + 2, .wikiMark)
+                add(i + 2, j, .wikiLink)
+                add(j, j + 2, .wikiMark)
+                return j + 2
+            }
+            j += 1
+        }
+        return nil
+    }
+
+    mutating func mdLink(at i: Int, _ end: Int) -> Int? {
+        let textStart = u[i] == .bang ? i + 2 : i + 1
+        var j = textStart
+        while j < end, u[j] != .rbracket {
+            if u[j] == .lbracket { return nil }
+            j += 1
+        }
+        guard j + 1 < end, u[j + 1] == .open else { return nil }
+        let urlStart = j + 2
+        var k = urlStart
+        while k < end, u[k] != .close {
+            if u[k].isBlank { return nil }
+            k += 1
+        }
+        guard k < end, k > urlStart else { return nil }
+        add(i, textStart, .linkMark)
+        add(textStart, j, .linkText)
+        // Bold or code in the words of a link still read as themselves.
+        inline(textStart, j)
+        add(j, urlStart, .linkMark)
+        add(urlStart, k, .linkTarget)
+        add(k, k + 1, .linkMark)
+        return k + 1
+    }
+
+    mutating func bareURL(at i: Int, _ end: Int) -> Int? {
+        guard i == 0 || !u[i - 1].isWord else { return nil }
+        let http: [UInt16] = Array("http".utf16)
+        guard i + 7 <= end, Array(u[i..<(i + 4)]) == http else { return nil }
+        var j = i + 4
+        if u[j] == UInt16(UInt8(ascii: "s")) { j += 1 }
+        guard j + 3 <= end, u[j] == .colon, u[j + 1] == .slash, u[j + 2] == .slash else { return nil }
+        let hostStart = j + 3
+        var k = hostStart
+        while k < end, !u[k].isBlank { k += 1 }
+        // Punctuation that ends a sentence is not part of the address.
+        let trailing: Set<UInt16> = Set(".,;:!?'\")]*_".utf16)
+        while k > hostStart, trailing.contains(u[k - 1]) { k -= 1 }
+        guard k > hostStart else { return nil }
+        add(i, k, .url)
+        return k
+    }
+
+    mutating func tag(at i: Int, _ end: Int) -> Int? {
+        guard i == 0 || u[i - 1].isBlank || u[i - 1] == .open || u[i - 1] == .newline else { return nil }
+        var j = i + 1
+        var named = false
+        while j < end, u[j].isWord || u[j] == .under || u[j] == .dash || u[j] == .slash {
+            if !u[j].isDigit { named = true }
+            j += 1
+        }
+        guard named else { return nil }
+        add(i, i + 1, .tagMark)
+        add(i + 1, j, .tag)
+        return j
+    }
+
+    /// `**` / `__` for bold, `*` / `_` for italic. The words must not start or end on a space,
+    /// and `_` must stand outside a word, so snake_case stays text.
+    mutating func emphasis(at i: Int, _ end: Int) -> Int? {
+        let c = u[i]
+        var run = 0
+        while i + run < end, u[i + run] == c { run += 1 }
+        let width = run >= 2 ? 2 : 1
+        let open = i + width
+        guard open < end, !u[open].isBlank else { return nil }
+        if c == .under, i > 0, u[i - 1].isWord { return nil }
+        var j = open
+        while j < end {
+            let unit = u[j]
+            if unit == .backslash { j += 2; continue }
+            if unit == .tick, let skip = codeEnd(at: j, end) { j = skip; continue }
+            if unit == c {
+                var m = 0
+                while j + m < end, u[j + m] == c { m += 1 }
+                // A run of three closes both a bold and an italic: ***both***.
+                let closes = m == width || m == 3
+                if closes, j > open, !u[j - 1].isBlank, c != .under || j + m >= end || !u[j + m].isWord {
+                    let closeStart = j + m - width
+                    let mark: MarkdownHighlighter.Kind = width == 2 ? .boldMark : .italicMark
+                    add(i, open, mark)
+                    add(open, closeStart, width == 2 ? .bold : .italic)
+                    add(closeStart, closeStart + width, mark)
+                    inline(open, closeStart)
+                    return closeStart + width
+                }
+                j += m
+                continue
+            }
+            j += 1
+        }
+        return nil
+    }
+
+    /// Where an inline code span at `i` ends, so emphasis does not close inside code.
+    func codeEnd(at i: Int, _ end: Int) -> Int? {
+        var n = 0
+        while i + n < end, u[i + n] == .tick { n += 1 }
+        var j = i + n
+        while j < end {
+            if u[j] == .tick {
+                var m = 0
+                while j + m < end, u[j + m] == .tick { m += 1 }
+                if m == n { return j + m }
+                j += m
+            } else {
+                j += 1
+            }
+        }
+        return nil
     }
 }
