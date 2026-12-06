@@ -27,6 +27,10 @@ struct DocumentView: View {
     @State private var naming = false
     /// Counts the times the page asks for the keyboard back, as after a pick from the picker.
     @State private var focusAsk = 0
+    #if os(iOS)
+    /// The bar above the keyboard's way into the source editor's text view.
+    @State private var editHandle = SourceEditHandle()
+    #endif
     @Environment(\.compact) private var compact
     @Environment(\.stillEditing) private var stillEditing
 
@@ -49,6 +53,7 @@ struct DocumentView: View {
                         }
                     }
                     bodyEditor
+                    Backlinks(id: id, store: store)
                     // The words first, then the panels; on a phone there is no sidebar for them.
                     if compact { PhonePanelStack(store: store) }
                 }
@@ -59,15 +64,10 @@ struct DocumentView: View {
             .scrollDismissesKeyboard(.interactively)
             .safeAreaInset(edge: .bottom) {
                 if bodyFocused {
-                    // The keyboard covers the page, so the [[ picker rides above it with Done.
+                    // The keyboard covers the page, so the [[ picker rides above it with the bar.
                     VStack(alignment: .leading, spacing: 6) {
                         if let picker = linkPicker { pickerList(picker) }
-                        HStack {
-                            Spacer()
-                            Button("Done") { bodyFocused = false }
-                                .buttonStyle(.budGhost)
-                                .accessibilityIdentifier("body-done")
-                        }
+                        EditBar(perform: { editHandle.perform($0) }, done: { bodyFocused = false })
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 6)
@@ -113,18 +113,11 @@ struct DocumentView: View {
                 .truncationMode(.head)
                 .foregroundStyle(Theme.text3)
             Spacer()
-            if isEditing {
-                Text(Self.editingHint)
-                    .textRole(.caption)
-                    .foregroundStyle(Theme.text3)
-            }
-            HStack(spacing: 4) {
-                Image(systemName: dirty ? "circle.dotted" : "checkmark.circle.fill")
-                    .foregroundStyle(dirty ? Theme.text3 : Theme.leaf)
-                Text(dirty ? "Saving…" : "Saved")
-                    .foregroundStyle(Theme.text3)
-            }
-            .textRole(.caption)
+            // Reading, how to write; writing, whether the words are on disk yet.
+            Text(isEditing ? (dirty ? "Saving…" : "Saved") : Self.editHint)
+                .textRole(.label)
+                .foregroundStyle(Theme.text3)
+                .accessibilityIdentifier("page-bar-state")
             // The canvas and the panels wait behind the classic views' flag.
             if !store.dayFace {
                 Button {
@@ -152,7 +145,7 @@ struct DocumentView: View {
             VStack(alignment: .leading, spacing: 8) {
                 SourceEditor(
                     text: $draft, focused: $bodyFocused, tree: store.tree, treeVersion: store.treeGeneration,
-                    focusRequest: focusAsk, onKey: editorKey)
+                    focusRequest: focusAsk, onKey: editorKey, editHandle: editTarget)
                     .frame(maxWidth: .infinity, minHeight: SourceEditor.minHeight, alignment: .topLeading)
                     .onAppear { bodyFocused = true }
                     .onChange(of: bodyFocused) { _, now in if !now { editing = false; flush() } }
@@ -183,11 +176,20 @@ struct DocumentView: View {
 
     #if os(iOS)
     static let emptyBody = "Nothing written yet. Tap to write."
-    static let editingHint = "Editing · Done to read"
+    static let editHint = "Tap to edit"
     #else
     static let emptyBody = "Nothing written yet. Click to write."
-    static let editingHint = "Editing · esc to read"
+    static let editHint = "Click to edit"
     #endif
+
+    /// The bar above the keyboard's handle on iOS; nothing elsewhere.
+    private var editTarget: AnyObject? {
+        #if os(iOS)
+        return editHandle
+        #else
+        return nil
+        #endif
+    }
 
     // MARK: link picker
 
@@ -200,7 +202,12 @@ struct DocumentView: View {
 
     private func pickerList(_ picker: LinkPicker) -> some View {
         LinkPickerList(
-            rows: pickerRows(picker), pick: pick, tree: store.tree, here: store.tree.title(of: id)
+            rows: pickerRows(picker), pick: pick, tree: store.tree,
+            here: store.tree.title(of: LinkPicker.folder(beside: id, in: store.tree)),
+            mark: { bud in
+                let kind = store.pageKind(bud.id)
+                return bud.isTodo && kind == .document ? "square" : KindMark.symbol(kind)
+            }
         ) { row in choose(row, labelled: false) }
     }
 
@@ -249,7 +256,8 @@ struct DocumentView: View {
         case .bud(let target):
             draft = picker.complete(draft, with: LinkPicker.target(for: target, in: store.tree), labelled: labelled)
         case .plant(let title):
-            guard let planted = store.add(title, todo: false, under: id) else { return }
+            // Beside this page, in its folder, named after what was typed.
+            guard let planted = store.add(title, todo: false, under: LinkPicker.folder(beside: id, in: store.tree)) else { return }
             draft = picker.complete(draft, with: LinkPicker.target(for: planted, in: store.tree))
         }
         pick = 0
@@ -286,8 +294,10 @@ struct LinkPickerList: View {
     let rows: [Row]
     let pick: Int
     let tree: Tree
-    /// The title of the bud being written in, for the plant row.
+    /// The title of the folder a planted document goes in, for the plant row.
     let here: String
+    /// The symbol a row's bud wears for its kind.
+    var mark: (Bud) -> String = { $0.isTodo ? "square" : "doc.text" }
     let choose: (Row) -> Void
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -297,6 +307,9 @@ struct LinkPickerList: View {
         let shape = RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
         VStack(alignment: .leading, spacing: 2) {
             ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                if case .plant = row, index > 0 {
+                    Divider().padding(.horizontal, 8).padding(.vertical, 2)
+                }
                 Button { choose(row) } label: {
                     line(row, picked: index == pick)
                 }
@@ -310,7 +323,7 @@ struct LinkPickerList: View {
             }
             if hasKeys {
                 Divider()
-                Text("↑↓ choose · ↩ link · ⇥ link with a label · esc close")
+                Text("↑↓ choose · ↵ link · Esc close")
                     .textRole(.caption)
                     .foregroundStyle(Theme.text3)
                     .padding(.horizontal, 8)
@@ -340,7 +353,7 @@ struct LinkPickerList: View {
         HStack(spacing: 10) {
             switch row {
             case .bud(let bud):
-                Image(systemName: bud.isTodo ? "square" : "doc.text")
+                Image(systemName: mark(bud))
                     .foregroundStyle(Theme.text2)
                     .frame(width: 18)
                 VStack(alignment: .leading, spacing: 1) {
@@ -349,16 +362,19 @@ struct LinkPickerList: View {
                         .fontWeight(.semibold)
                         .foregroundStyle(Theme.text)
                         .lineLimit(1)
-                    Text(tree.trail(of: bud.id).joined(separator: " › "))
-                        .textRole(.caption)
-                        .foregroundStyle(Theme.text3)
-                        .lineLimit(1)
+                    let crumb = tree.breadcrumb(of: bud.id).joined(separator: " › ")
+                    if !crumb.isEmpty {
+                        Text(crumb)
+                            .textRole(.mono)
+                            .foregroundStyle(Theme.text3)
+                            .lineLimit(1)
+                    }
                 }
             case .plant(let title):
                 Image(systemName: "leaf")
                     .foregroundStyle(Theme.leaf)
                     .frame(width: 18)
-                Text("Plant “\(title)” under \(here)")
+                Text("Plant “\(title)” as a new document in \(here)")
                     .textRole(.label)
                     .fontWeight(.semibold)
                     .foregroundStyle(Theme.leaf)
