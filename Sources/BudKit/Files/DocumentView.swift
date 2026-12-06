@@ -25,6 +25,8 @@ struct DocumentView: View {
     @State private var bodyFocused = false
     /// Whether the title is a field, its name being typed: its keys are the name's own then.
     @State private var naming = false
+    /// Counts the times the page asks for the keyboard back, as after a pick from the picker.
+    @State private var focusAsk = 0
     @Environment(\.compact) private var compact
     @Environment(\.stillEditing) private var stillEditing
 
@@ -148,7 +150,9 @@ struct DocumentView: View {
     @ViewBuilder private var bodyEditor: some View {
         if isEditing {
             VStack(alignment: .leading, spacing: 8) {
-                SourceEditor(text: $draft, focused: $bodyFocused, tree: store.tree, onKey: editorKey)
+                SourceEditor(
+                    text: $draft, focused: $bodyFocused, tree: store.tree, treeVersion: store.treeGeneration,
+                    focusRequest: focusAsk, onKey: editorKey)
                     .frame(maxWidth: .infinity, minHeight: SourceEditor.minHeight, alignment: .topLeading)
                     .onAppear { bodyFocused = true }
                     .onChange(of: bodyFocused) { _, now in if !now { editing = false; flush() } }
@@ -249,7 +253,7 @@ struct DocumentView: View {
             draft = picker.complete(draft, with: LinkPicker.target(for: planted, in: store.tree))
         }
         pick = 0
-        bodyFocused = true
+        focusAsk += 1
     }
 
     private func scheduleSave() {
@@ -387,7 +391,7 @@ struct RenderedBody: View {
                 case .heading(let level, let text):
                     readable(linked(text), text)
                         .tint(tint(for: text))
-                        .textRole(level == 1 ? .title : .heading)
+                        .textRole(SourceLook.headingRole(level: level))
                         .foregroundStyle(Theme.text)
                         .padding(.top, level == 1 ? 4 : 2)
                 case .bullets(let items):

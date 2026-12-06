@@ -57,13 +57,59 @@ public enum MarkdownHighlighter {
         }
     }
 
+    /// An open code fence: its character and how many of them opened it.
+    public struct Fence: Hashable, Sendable {
+        let mark: UInt16
+        let count: Int
+    }
+
+    /// One line read by itself: its length with the newline, its spans counted from the line's
+    /// start, and the fence open as it starts and as it ends, which is all a line carries over
+    /// to the next.
+    public struct Line: Hashable, Sendable {
+        public let length: Int
+        public let spans: [Span]
+        public let enters: Fence?
+        public let leaves: Fence?
+    }
+
     /// Every span in the text, in document order; a span that holds others comes before them.
     public static func spans(in text: String) -> [Span] {
-        var scanner = Scanner(Array(text.utf16))
-        scanner.run()
-        return scanner.found.sorted { a, b in
-            a.range.lowerBound != b.range.lowerBound ? a.range.lowerBound < b.range.lowerBound : a.range.upperBound > b.range.upperBound
+        var offset = 0
+        var out: [Span] = []
+        for line in lines(Array(text.utf16), entering: nil, final: true) {
+            out += line.spans.map { Span(range: ($0.range.lowerBound + offset)..<($0.range.upperBound + offset), kind: $0.kind) }
+            offset += line.length
         }
+        return out
+    }
+
+    /// The lines of `units`, each cut after its newline, read with `fence` open before the first.
+    /// The last line of a body has no newline, so `final` adds the empty line after a closing
+    /// newline, or for no text at all.
+    public static func lines(_ units: [UInt16], entering fence: Fence?, final: Bool) -> [Line] {
+        var scanner = Scanner(units)
+        scanner.fence = fence
+        var out: [Line] = []
+        var start = 0
+        while start < units.count || (final && start == units.count && (units.isEmpty || units[start - 1] == .newline)) {
+            var end = start
+            while end < units.count, units[end] != .newline { end += 1 }
+            // A carriage return before the newline is not part of the line's text.
+            let textEnd = end > start && units[end - 1] == .ret ? end - 1 : end
+            let enters = scanner.fence
+            scanner.found.removeAll(keepingCapacity: true)
+            scanner.line(start, textEnd)
+            let spans = scanner.found.map { Span(range: ($0.range.lowerBound - start)..<($0.range.upperBound - start), kind: $0.kind) }
+                .sorted { a, b in
+                    a.range.lowerBound != b.range.lowerBound ? a.range.lowerBound < b.range.lowerBound : a.range.upperBound > b.range.upperBound
+                }
+            let next = end < units.count ? end + 1 : end
+            out.append(Line(length: next - start, spans: spans, enters: enters, leaves: scanner.fence))
+            if end >= units.count { break }
+            start = next
+        }
+        return out
     }
 }
 
@@ -91,6 +137,18 @@ private extension UInt16 {
     static let backslash = UInt16(UInt8(ascii: "\\"))
     static let slash = UInt16(UInt8(ascii: "/"))
     static let colon = UInt16(UInt8(ascii: ":"))
+    static let h = UInt16(UInt8(ascii: "h"))
+    static let t = UInt16(UInt8(ascii: "t"))
+    static let p = UInt16(UInt8(ascii: "p"))
+    static let s = UInt16(UInt8(ascii: "s"))
+
+    /// Punctuation that ends a sentence rather than an address.
+    var endsSentence: Bool {
+        switch self {
+        case 46, 44, 59, 58, 33, 63, 39, 34, 41, 93, 42, 95: return true // . , ; : ! ? ' " ) ] * _
+        default: return false
+        }
+    }
 
     var isBlank: Bool { self == .space || self == .tab }
     var isDigit: Bool { self >= 48 && self <= 57 }
@@ -106,27 +164,14 @@ private extension UInt16 {
 private struct Scanner {
     let u: [UInt16]
     var found: [MarkdownHighlighter.Span] = []
-    /// The open fence: its character and how many of them.
-    var fence: (UInt16, Int)?
+    /// The open fence.
+    var fence: MarkdownHighlighter.Fence?
 
     init(_ units: [UInt16]) { u = units }
 
     mutating func add(_ lower: Int, _ upper: Int, _ kind: MarkdownHighlighter.Kind) {
         guard upper > lower else { return }
         found.append(.init(range: lower..<upper, kind: kind))
-    }
-
-    mutating func run() {
-        var start = 0
-        while start <= u.count {
-            var end = start
-            while end < u.count, u[end] != .newline { end += 1 }
-            // A carriage return before the newline is not part of the line's text.
-            let textEnd = end > start && u[end - 1] == .ret ? end - 1 : end
-            line(start, textEnd)
-            if end >= u.count { break }
-            start = end + 1
-        }
     }
 
     // MARK: lines
@@ -138,14 +183,14 @@ private struct Scanner {
 
         if let (char, count) = fenceRun(at: i, end) {
             if let open = fence {
-                if char == open.0, count >= open.1, onlyBlanks(i + count, end) {
+                if char == open.mark, count >= open.count, onlyBlanks(i + count, end) {
                     add(i, end, .fenceMark)
                     fence = nil
                     return
                 }
             } else if indent < 4, char == .tilde || !contains(.tick, i + count, end) {
                 add(i, end, .fenceMark)
-                fence = (char, count)
+                fence = .init(mark: char, count: count)
                 return
             }
         }
@@ -242,7 +287,7 @@ private struct Scanner {
             if c == .tick, let next = codeSpan(at: i, end) { i = next; continue }
             if c == .lbracket, i + 1 < end, u[i + 1] == .lbracket, let next = wikiLink(at: i, end) { i = next; continue }
             if c == .lbracket || (c == .bang && i + 1 < end && u[i + 1] == .lbracket), let next = mdLink(at: i, end) { i = next; continue }
-            if c == UInt16(UInt8(ascii: "h")), let next = bareURL(at: i, end) { i = next; continue }
+            if c == .h, let next = bareURL(at: i, end) { i = next; continue }
             if c == .hash, let next = tag(at: i, end) { i = next; continue }
             if c == .star || c == .under, let next = emphasis(at: i, end) { i = next; continue }
             i += 1
@@ -250,25 +295,13 @@ private struct Scanner {
     }
 
     mutating func codeSpan(at i: Int, _ end: Int) -> Int? {
+        guard let close = codeEnd(at: i, end) else { return nil }
         var n = 0
-        while i + n < end, u[i + n] == .tick { n += 1 }
-        var j = i + n
-        while j < end {
-            if u[j] == .tick {
-                var m = 0
-                while j + m < end, u[j + m] == .tick { m += 1 }
-                if m == n {
-                    add(i, i + n, .codeMark)
-                    add(i + n, j, .code)
-                    add(j, j + n, .codeMark)
-                    return j + n
-                }
-                j += m
-            } else {
-                j += 1
-            }
-        }
-        return nil
+        while u[i + n] == .tick { n += 1 }
+        add(i, i + n, .codeMark)
+        add(i + n, close - n, .code)
+        add(close - n, close, .codeMark)
+        return close
     }
 
     mutating func wikiLink(at i: Int, _ end: Int) -> Int? {
@@ -314,17 +347,15 @@ private struct Scanner {
 
     mutating func bareURL(at i: Int, _ end: Int) -> Int? {
         guard i == 0 || !u[i - 1].isWord else { return nil }
-        let http: [UInt16] = Array("http".utf16)
-        guard i + 7 <= end, Array(u[i..<(i + 4)]) == http else { return nil }
+        guard i + 7 <= end, u[i] == .h, u[i + 1] == .t, u[i + 2] == .t, u[i + 3] == .p else { return nil }
         var j = i + 4
-        if u[j] == UInt16(UInt8(ascii: "s")) { j += 1 }
+        if u[j] == .s { j += 1 }
         guard j + 3 <= end, u[j] == .colon, u[j + 1] == .slash, u[j + 2] == .slash else { return nil }
         let hostStart = j + 3
         var k = hostStart
         while k < end, !u[k].isBlank { k += 1 }
         // Punctuation that ends a sentence is not part of the address.
-        let trailing: Set<UInt16> = Set(".,;:!?'\")]*_".utf16)
-        while k > hostStart, trailing.contains(u[k - 1]) { k -= 1 }
+        while k > hostStart, u[k - 1].endsSentence { k -= 1 }
         guard k > hostStart else { return nil }
         add(i, k, .url)
         return k
