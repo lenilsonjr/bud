@@ -1,12 +1,5 @@
 import Foundation
 
-/// The Inbox shows All, only the raw captures (nothing inside yet) or only the enriched ones.
-public enum InboxFilter: String, CaseIterable, Sendable {
-    case all = "All"
-    case raw = "Raw"
-    case enriched = "Enriched"
-}
-
 /// One day of captures: the day, the word for it (Today, Yesterday, or a date like Thu 30 Oct)
 /// and the captures, newest first.
 public struct InboxGroup: Equatable, Sendable {
@@ -16,21 +9,9 @@ public struct InboxGroup: Equatable, Sendable {
 }
 
 extension Tree {
-    /// A capture is raw until something is planted inside it.
-    public func isRaw(_ id: UUID) -> Bool {
-        !hasChildren(id)
-    }
-
     /// The Inbox by day, newest day first, newest capture first within a day.
-    public func inboxGroups(_ filter: InboxFilter = .all, now: Date = Date(), calendar: Calendar = .current) -> [InboxGroup] {
-        let kept = inbox().filter { bud in
-            switch filter {
-            case .all: return true
-            case .raw: return isRaw(bud.id)
-            case .enriched: return !isRaw(bud.id)
-            }
-        }
-        let byDay = Dictionary(grouping: kept) { calendar.startOfDay(for: $0.created) }
+    public func inboxGroups(now: Date = Date(), calendar: Calendar = .current) -> [InboxGroup] {
+        let byDay = Dictionary(grouping: inbox()) { calendar.startOfDay(for: $0.created) }
         return byDay.keys.sorted(by: >).map { day in
             InboxGroup(
                 day: day,

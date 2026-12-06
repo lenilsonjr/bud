@@ -2,8 +2,8 @@
 import SwiftUI
 
 /// The head of a place page (the Inbox, the Trash, the Archive): the eyebrow in the accent, the
-/// name, one line under it, and the page's own control at the right. The iPhone draws the name
-/// and the line alone.
+/// name, the count under it, and the page's own control at the right. The iPhone draws the name
+/// and the count alone.
 struct PlaceHead<Trailing: View>: View {
     let text: PlaceHeadText
     @ViewBuilder var trailing: () -> Trailing
@@ -26,10 +26,11 @@ struct PlaceHead<Trailing: View>: View {
                     .textRole(.title)
                     .foregroundStyle(Theme.text)
                     .accessibilityAddTraits(.isHeader)
-                Text(text.line)
-                    .textRole(.body)
-                    .foregroundStyle(Theme.text3)
-                    .fixedSize(horizontal: false, vertical: true)
+                if let line = text.line {
+                    Text(line)
+                        .textRole(.body)
+                        .foregroundStyle(Theme.text3)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             trailing()
@@ -82,20 +83,6 @@ struct PlacePage<Content: View>: View {
                 .pageColumn()
             }
         }
-    }
-}
-
-/// The small tag at the right of a capture: "raw" plain, "enriched" in the accent.
-struct CaptureTag: View {
-    let raw: Bool
-
-    var body: some View {
-        Text(PlaceText.captureTag(raw: raw))
-            .textRole(.label)
-            .foregroundStyle(raw ? Theme.text2 : Theme.leaf)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 3)
-            .background(raw ? Theme.raised : Theme.leafSoft, in: RoundedRectangle(cornerRadius: Radius.chip, style: .continuous))
     }
 }
 

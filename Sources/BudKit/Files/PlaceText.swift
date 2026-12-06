@@ -1,12 +1,13 @@
 import Foundation
 
-/// The head every place page shares: a small eyebrow, the place's name and one line under it.
+/// The head every place page shares: a small eyebrow, the place's name and, while it holds
+/// anything, how much.
 public struct PlaceHeadText: Equatable, Sendable {
     public let eyebrow: String
     public let title: String
-    public let line: String
+    public let line: String?
 
-    public init(title: String, line: String) {
+    public init(title: String, line: String?) {
         eyebrow = "PLACE"
         self.title = title
         self.line = line
@@ -18,41 +19,26 @@ public struct PlaceHeadText: Equatable, Sendable {
 public enum PlaceText {
     // MARK: heads
 
-    /// The Mac and the iPad say what lands in the Inbox; the iPhone, how many wait.
-    public static func inbox(count: Int, compact: Bool) -> PlaceHeadText {
-        guard compact else {
-            return PlaceHeadText(
-                title: "Inbox",
-                line: "Captures from ⌘N outside a list, the + on iPhone and the share sheet. Nothing here gets sorted for you.")
-        }
-        switch count {
-        case 0: return PlaceHeadText(title: "Inbox", line: "Nothing to file")
-        case 1: return PlaceHeadText(title: "Inbox", line: "1 capture to file")
-        default: return PlaceHeadText(title: "Inbox", line: "\(count) captures to file")
-        }
+    public static func inbox(count: Int) -> PlaceHeadText {
+        PlaceHeadText(title: "Inbox", line: count == 0 ? nil : (count == 1 ? "1 capture" : "\(count) captures"))
     }
 
-    public static func trash(count: Int, compact: Bool) -> PlaceHeadText {
-        guard compact else {
-            return PlaceHeadText(
-                title: "Trash", line: "Every branch trashed and not yet restored, newest first. Restore puts it back where it was.")
-        }
-        return PlaceHeadText(title: "Trash", line: count == 1 ? "1 trashed branch" : "\(count) trashed branches")
+    public static func trash(count: Int) -> PlaceHeadText {
+        PlaceHeadText(title: "Trash", line: count == 0 ? nil : "\(count) in the Trash")
     }
 
-    public static func archive(count: Int, compact: Bool) -> PlaceHeadText {
-        let chapters = count == 0
-            ? "No finished chapters yet"
-            : (count == 1 ? "1 finished chapter" : "\(count) finished chapters")
-        guard !compact else { return PlaceHeadText(title: "Archive", line: chapters) }
-        return PlaceHeadText(
-            title: "Archive", line: "\(chapters). Closing a thread files it here; reopening it takes it back to its area.")
+    public static func archive(count: Int) -> PlaceHeadText {
+        PlaceHeadText(
+            title: "Archive", line: count == 0 ? nil : (count == 1 ? "1 finished chapter" : "\(count) finished chapters"))
     }
+
+    // MARK: empty states
+
+    public static let inboxEmpty = "Nothing in the Inbox."
+    public static let trashEmpty = "The Trash is empty."
+    public static let archiveEmpty = "No finished chapters yet."
 
     // MARK: the Inbox
-
-    /// The hint under the iPhone's list.
-    public static let inboxSwipeHint = "Swipe left to file; drag onto an area from the iPad sidebar."
 
     /// "from iPhone · 09:14"; a capture with no source shows the time alone.
     public static func captureCaption(source: String?, time: String) -> String {
@@ -72,9 +58,6 @@ public enum PlaceText {
         if text.hasPrefix("http://") || text.hasPrefix("https://") { return .link }
         return .note
     }
-
-    /// The tag at the right of a capture: raw until something is planted inside it.
-    public static func captureTag(raw: Bool) -> String { raw ? "raw" : "enriched" }
 
     // MARK: the Trash
 

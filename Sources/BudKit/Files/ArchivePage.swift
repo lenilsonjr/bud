@@ -11,13 +11,12 @@ struct ArchivePage: View {
     var body: some View {
         let threads = store.tree.archived()
         PlacePage(title: "Archive", store: store) {
-            PlaceHead(PlaceText.archive(count: threads.count, compact: compact))
-            // The Mac's head line already says how a chapter gets here.
-            if threads.isEmpty && compact {
-                Text("Close a thread and it lands here; reopen it and it goes back.")
+            PlaceHead(PlaceText.archive(count: threads.count))
+            if threads.isEmpty {
+                Text(PlaceText.archiveEmpty)
                     .textRole(.body)
                     .foregroundStyle(Theme.text3)
-            } else if !threads.isEmpty {
+            } else {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(threads) { thread in
                         row(thread)
