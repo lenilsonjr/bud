@@ -4,11 +4,11 @@ import Foundation
 /// open, where ⌥↑ and ⌥↓ step the sidebar, where ⌘N makes a to-do, and what a key does in a
 /// list of to-dos, on an area's page and in the calendar. The views only forward the key.
 public enum DayKeys {
-    /// What may give a list of to-dos the keyboard: the list showing, or a line ringed from
-    /// outside (nil when the ring is cleared).
+    /// What may give a list of to-dos the keyboard: the list showing, or the ring moved from
+    /// outside, onto a line (true) or off every line (false).
     public enum ListKeyCause: Equatable, Sendable {
         case appearing
-        case ringed(UUID?)
+        case ringed(Bool)
     }
 
     /// Whether a list of to-dos takes the keyboard for `cause`: on showing only when its page's
@@ -18,7 +18,7 @@ public enum DayKeys {
         guard !paused else { return false }
         switch cause {
         case .appearing: return takesKeys
-        case .ringed(let line): return line != nil
+        case .ringed(let onALine): return onALine
         }
     }
 
