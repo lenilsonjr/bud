@@ -105,14 +105,9 @@ extension Color {
     /// A colour that resolves per appearance, so the app follows the system setting.
     init(_ tone: Tone) {
         #if canImport(UIKit)
-        self.init(uiColor: UIColor { traits in
-            UIColor(traits.userInterfaceStyle == .dark ? tone.dark : tone.light)
-        })
+        self.init(uiColor: UIColor(tone))
         #elseif canImport(AppKit)
-        self.init(nsColor: NSColor(name: nil) { appearance in
-            let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            return NSColor(dark ? tone.dark : tone.light)
-        })
+        self.init(nsColor: NSColor(tone))
         #else
         self.init(red: tone.light.red, green: tone.light.green, blue: tone.light.blue, opacity: tone.light.alpha)
         #endif
@@ -125,12 +120,24 @@ extension UIColor {
     convenience init(_ swatch: Swatch) {
         self.init(red: swatch.red, green: swatch.green, blue: swatch.blue, alpha: swatch.alpha)
     }
+
+    /// A tone that resolves per appearance, for text drawn by UIKit itself.
+    convenience init(_ tone: Tone) {
+        self.init(dynamicProvider: { traits in UIColor(traits.userInterfaceStyle == .dark ? tone.dark : tone.light) })
+    }
 }
 #elseif canImport(AppKit)
 import AppKit
 extension NSColor {
     convenience init(_ swatch: Swatch) {
         self.init(srgbRed: swatch.red, green: swatch.green, blue: swatch.blue, alpha: swatch.alpha)
+    }
+
+    /// A tone that resolves per appearance, for text drawn by AppKit itself.
+    convenience init(_ tone: Tone) {
+        self.init(name: nil, dynamicProvider: { appearance in
+            NSColor(appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? tone.dark : tone.light)
+        })
     }
 }
 #endif

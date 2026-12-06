@@ -17,6 +17,10 @@ struct SourceEditor {
     @Binding var focused: Bool
     /// Tells a wiki link to a bud from one that names none.
     let tree: Tree
+    /// Moves whenever the tree changes, so the tree is read again only then.
+    let treeVersion: Int
+    /// Moves when the page asks for the keyboard back, as after a pick from the `[[` picker.
+    var focusRequest = 0
     /// A key pressed with no modifier, before the text view acts on it; true when the page used it.
     let onKey: (KeyEquivalent) -> Bool
 
@@ -27,8 +31,13 @@ struct SourceEditor {
         var parent: SourceEditor
         let styler = SourceStyler()
         var linkKey: Int?
+        var treeVersion: Int?
         /// The focus the page asked for last, so only a change of it moves the keyboard.
         var asked = false
+        var focusRequest = 0
+        /// The text last read from the view or written into it: the page's text is usually this
+        /// very string, which compares at once.
+        var lastText = ""
         /// Set while the page's text is written into the view, so the view does not write it back.
         var updating = false
 
@@ -53,6 +62,7 @@ struct SourceEditor {
             updating = true
             replace(range, inserted)
             updating = false
+            lastText = new
             let delta = newLength - oldLength
             let caret: Int
             if selected.location <= range.location {
@@ -65,13 +75,24 @@ struct SourceEditor {
             select(NSRange(location: min(max(0, caret), newLength), length: 0))
         }
 
-        /// The tree's links drawn again when a bud was planted, renamed or moved.
-        func follow(_ tree: Tree, in storage: NSTextStorage) {
-            styler.tree = tree
-            let key = SourcePass.linkKey(tree)
-            defer { linkKey = key }
-            guard let last = linkKey, last != key else { return }
-            styler.restyleAll(storage)
+        /// The tree read again when it changed, and the links drawn again when a bud was
+        /// planted, renamed or moved.
+        func follow(_ tree: Tree, version: Int, in storage: NSTextStorage) {
+            guard version != treeVersion else { return }
+            treeVersion = version
+            let key = SourceLinks.key(tree)
+            guard key != linkKey else { return }
+            let first = linkKey == nil
+            linkKey = key
+            styler.links = SourceLinks(tree)
+            if !first { styler.repaintAll(storage) }
+        }
+
+        /// Whether the page's text differs from the view's, cheapest test first.
+        func differs(_ text: String, from storage: NSTextStorage) -> Bool {
+            if text == lastText { return false }
+            if text.utf16.count != storage.length { return true }
+            return storage.string != text
         }
 
         /// The focus told to the page after the event that moved it, never inside a view update.
@@ -112,9 +133,11 @@ typealias SourceEditActions = NSTextStorage.EditActions
 /// change, never characters, so the selection stays where it was and undo records only typing.
 final class SourceStyler: NSObject, NSTextStorageDelegate {
     var pass = SourcePass()
-    var tree: Tree?
+    var links: SourceLinks?
     /// Whether an input method is composing; the marked text keeps its look until it is committed.
     var composing: () -> Bool = { false }
+    /// What was typed while composing and is still to be drawn.
+    private var pending: NSRange?
     private var looks: [SourceLook: [NSAttributedString.Key: Any]] = [:]
 
     /// What typed text starts as, before its line is drawn again.
@@ -122,20 +145,37 @@ final class SourceStyler: NSObject, NSTextStorageDelegate {
 
     @objc(textStorage:willProcessEditing:range:changeInLength:)
     func textStorage(_ textStorage: NSTextStorage, willProcessEditing editedMask: SourceEditActions, range editedRange: NSRange, changeInLength delta: Int) {
-        guard editedMask.contains(.editedCharacters), !composing() else { return }
-        paint(textStorage, pass.restyle(textStorage.mutableString, edited: editedRange, tree: tree))
+        guard editedMask.contains(.editedCharacters) else { return }
+        let text = textStorage.mutableString
+        let drawn = pass.edit(text, edited: editedRange, delta: delta)
+        if composing() {
+            // The commit's own edit may still see the marked text: drawn after it, by `settle`.
+            pending = pending.map { NSUnionRange($0, editedRange) } ?? editedRange
+            return
+        }
+        paint(textStorage, pass.runs(drawn, in: text, links: links))
     }
 
-    /// Every line drawn again: the tree changed, or the type size did.
-    func restyleAll(_ storage: NSTextStorage) {
-        looks = [:]
+    /// Draws what was typed while composing, once the input method has committed it.
+    func settle(_ storage: NSTextStorage) {
+        guard let range = pending, !composing() else { return }
+        pending = nil
+        let text = storage.mutableString
         storage.beginEditing()
-        paint(storage, pass.restyleAll(storage.mutableString, tree: tree))
+        paint(storage, pass.runs(pass.lines(covering: range), in: text, links: links))
         storage.endEditing()
     }
 
-    private func paint(_ storage: NSTextStorage, _ drawn: (range: Range<Int>, runs: [SourcePass.Run])) {
-        for run in drawn.runs {
+    /// Every line drawn again from what was read: the tree changed, or the type size did.
+    func repaintAll(_ storage: NSTextStorage) {
+        looks = [:]
+        storage.beginEditing()
+        paint(storage, pass.runs(Array(pass.lines.indices), in: storage.mutableString, links: links))
+        storage.endEditing()
+    }
+
+    private func paint(_ storage: NSTextStorage, _ runs: [SourcePass.Run]) {
+        for run in runs {
             storage.setAttributes(attributes(run.look), range: NSRange(location: run.range.lowerBound, length: run.range.count))
         }
     }
@@ -147,11 +187,11 @@ final class SourceStyler: NSObject, NSTextStorageDelegate {
         paragraph.lineSpacing = TextRole.body.style.size * 0.55
         var out: [NSAttributedString.Key: Any] = [
             .font: Self.font(look.role, bold: look.bold),
-            .foregroundColor: Self.color(Self.tone(look.ink)),
+            .foregroundColor: SourceColor(Self.tone(look.ink)),
             .paragraphStyle: paragraph,
         ]
         if look.italic { out[.obliqueness] = 0.18 }
-        if look.codeFill { out[.backgroundColor] = Self.color(Palette.line) }
+        if look.codeFill { out[.backgroundColor] = SourceColor(Palette.line) }
         looks[look] = out
         return out
     }
@@ -185,17 +225,6 @@ final class SourceStyler: NSObject, NSTextStorageDelegate {
         return UIFontMetrics(forTextStyle: .body).scaledFont(for: UIFont(descriptor: descriptor, size: style.size))
         #endif
     }
-
-    /// A palette tone that follows the appearance.
-    static func color(_ tone: Tone) -> SourceColor {
-        #if os(macOS)
-        return NSColor(name: nil) { appearance in
-            NSColor(appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? tone.dark : tone.light)
-        }
-        #else
-        return UIColor { traits in UIColor(traits.userInterfaceStyle == .dark ? tone.dark : tone.light) }
-        #endif
-    }
 }
 
 #if os(macOS)
@@ -215,8 +244,9 @@ extension SourceEditor: NSViewRepresentable {
         let view = SourceTextView(frame: .zero, textContainer: container)
         view.stack = storage
         let coordinator = context.coordinator
-        coordinator.styler.tree = tree
-        coordinator.linkKey = SourcePass.linkKey(tree)
+        coordinator.follow(tree, version: treeVersion, in: storage)
+        coordinator.focusRequest = focusRequest
+        coordinator.lastText = text
         coordinator.styler.composing = { [weak view] in view?.hasMarkedText() ?? false }
         storage.delegate = coordinator.styler
         view.delegate = coordinator
@@ -233,7 +263,7 @@ extension SourceEditor: NSViewRepresentable {
         view.isAutomaticDashSubstitutionEnabled = false
         view.isAutomaticTextReplacementEnabled = false
         view.isAutomaticLinkDetectionEnabled = false
-        view.insertionPointColor = SourceStyler.color(Palette.text)
+        view.insertionPointColor = NSColor(Palette.text)
         view.typingAttributes = coordinator.styler.base
         storage.setAttributedString(NSAttributedString(string: text, attributes: coordinator.styler.base))
         view.onKey = onKey
@@ -246,8 +276,8 @@ extension SourceEditor: NSViewRepresentable {
         coordinator.parent = self
         view.onKey = onKey
         guard let storage = view.textStorage else { return }
-        coordinator.follow(tree, in: storage)
-        if storage.string != text {
+        coordinator.follow(tree, version: treeVersion, in: storage)
+        if coordinator.differs(text, from: storage) {
             coordinator.write(text, into: storage, selected: view.selectedRange(), replace: { range, inserted in
                 if view.shouldChangeText(in: range, replacementString: inserted) {
                     storage.replaceCharacters(in: range, with: inserted)
@@ -259,9 +289,13 @@ extension SourceEditor: NSViewRepresentable {
             view.invalidateIntrinsicContentSize()
         }
         view.wantsFocus = focused
+        let isFirst = view.window?.firstResponder === view
+        if focusRequest != coordinator.focusRequest {
+            coordinator.focusRequest = focusRequest
+            if focused, !isFirst { DispatchQueue.main.async { _ = view.window?.makeFirstResponder(view) } }
+        }
         defer { coordinator.asked = focused }
         guard focused != coordinator.asked else { return }
-        let isFirst = view.window?.firstResponder === view
         if focused, !isFirst {
             DispatchQueue.main.async { _ = view.window?.makeFirstResponder(view) }
         } else if !focused, isFirst {
@@ -277,9 +311,18 @@ extension SourceEditor: NSViewRepresentable {
 
 extension SourceEditor.Coordinator: NSTextViewDelegate {
     func textDidChange(_ notification: Notification) {
-        guard !updating, let view = notification.object as? SourceTextView else { return }
-        parent.text = view.string
+        guard let view = notification.object as? SourceTextView else { return }
+        if let storage = view.textStorage { styler.settle(storage) }
+        guard !updating else { return }
+        let text = view.string
+        lastText = text
+        parent.text = text
         view.invalidateIntrinsicContentSize()
+    }
+
+    func textViewDidChangeSelection(_ notification: Notification) {
+        guard let view = notification.object as? SourceTextView, let storage = view.textStorage else { return }
+        styler.settle(storage)
     }
 }
 
@@ -346,8 +389,9 @@ extension SourceEditor: UIViewRepresentable {
         let view = SourceUITextView(frame: .zero, textContainer: container)
         view.stack = storage
         let coordinator = context.coordinator
-        coordinator.styler.tree = tree
-        coordinator.linkKey = SourcePass.linkKey(tree)
+        coordinator.follow(tree, version: treeVersion, in: storage)
+        coordinator.focusRequest = focusRequest
+        coordinator.lastText = text
         coordinator.styler.composing = { [weak view] in view?.markedTextRange != nil }
         storage.delegate = coordinator.styler
         view.delegate = coordinator
@@ -366,7 +410,7 @@ extension SourceEditor: UIViewRepresentable {
         view.onKey = onKey
         _ = view.registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (view: SourceUITextView, _: UITraitCollection) in
             // A new text size: every font is made again at it.
-            coordinator.styler.restyleAll(view.textStorage)
+            coordinator.styler.repaintAll(view.textStorage)
             view.invalidateIntrinsicContentSize()
         }
         return view
@@ -377,8 +421,8 @@ extension SourceEditor: UIViewRepresentable {
         coordinator.parent = self
         view.onKey = onKey
         let storage = view.textStorage
-        coordinator.follow(tree, in: storage)
-        if storage.string != text {
+        coordinator.follow(tree, version: treeVersion, in: storage)
+        if coordinator.differs(text, from: storage) {
             coordinator.write(text, into: storage, selected: view.selectedRange, replace: { range, inserted in
                 if let start = view.position(from: view.beginningOfDocument, offset: range.location),
                    let end = view.position(from: start, offset: range.length),
@@ -391,6 +435,10 @@ extension SourceEditor: UIViewRepresentable {
             view.invalidateIntrinsicContentSize()
         }
         view.wantsFocus = focused
+        if focusRequest != coordinator.focusRequest {
+            coordinator.focusRequest = focusRequest
+            if focused, !view.isFirstResponder { DispatchQueue.main.async { _ = view.becomeFirstResponder() } }
+        }
         defer { coordinator.asked = focused }
         guard focused != coordinator.asked else { return }
         if focused, !view.isFirstResponder {
@@ -409,9 +457,16 @@ extension SourceEditor: UIViewRepresentable {
 
 extension SourceEditor.Coordinator: UITextViewDelegate {
     func textViewDidChange(_ view: UITextView) {
+        styler.settle(view.textStorage)
         guard !updating else { return }
-        parent.text = view.text
+        let text: String = view.text
+        lastText = text
+        parent.text = text
         view.invalidateIntrinsicContentSize()
+    }
+
+    func textViewDidChangeSelection(_ view: UITextView) {
+        styler.settle(view.textStorage)
     }
 
     func textViewDidBeginEditing(_ view: UITextView) { focusChanged(true) }
