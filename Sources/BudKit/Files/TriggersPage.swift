@@ -115,7 +115,7 @@ struct NewTriggerSheet: View {
     @State private var into: UUID = rootID
 
     var body: some View {
-        DialogBody(title: "New trigger", text: TriggerWords.sheet) {
+        DialogBody(title: "New trigger") {
             VStack(alignment: .leading, spacing: 10) {
                 TextField("Name, as in Monday review", text: $name)
                     .textFieldStyle(.roundedBorder)
@@ -179,7 +179,6 @@ struct NewTriggerSheet: View {
 public enum TriggerWords {
     public static let empty = "No triggers yet."
     public static let noTemplates = "No templates yet."
-    public static let sheet = ""
 
     public static func every(_ every: Trigger.Rule.Every) -> String {
         switch every {

@@ -596,8 +596,8 @@ struct AreaPage: View {
         return landed
     }
 
-    /// Moves each dropped file or folder into the open folder on disk; the vault's watch picks
-    /// the change up.
+    /// Moves each dropped file or folder into the open folder on disk, says so and offers to put
+    /// them back; the vault's watch picks the change up.
     private func drop(_ urls: [URL]) -> Bool {
         guard store.vaultFolder != nil else { return false }
         guard let folder = store.folderURL(of: id) else {
@@ -606,14 +606,27 @@ struct AreaPage: View {
         }
         let files = FileManager.default
         try? files.createDirectory(at: folder, withIntermediateDirectories: true)
-        var moved = false
+        var moved: [(from: URL, to: URL)] = []
         for url in urls where url.isFileURL {
             guard let target = AreaListing.destination(for: url, into: folder, exists: { files.fileExists(atPath: $0.path) }) else { continue }
-            moved = (try? files.moveItem(at: url, to: target)) != nil || moved
+            if (try? files.moveItem(at: url, to: target)) != nil { moved.append((url, target)) }
         }
-        guard moved else { return false }
+        guard !moved.isEmpty else { return false }
         // The vault's watch reloads the buds; the files are read here.
         Task { contents = await store.contents(of: id) }
+        let done = moved
+        let what = done.count == 1 ? done[0].to.lastPathComponent : "\(done.count) items"
+        store.toasts.show(Undoable(message: "Moved \(what) into \(store.tree.title(of: id))", systemImage: "folder") { [store] in
+            Task { @MainActor in
+                let files = FileManager.default
+                for item in done.reversed() where !files.fileExists(atPath: item.from.path) {
+                    if (try? files.moveItem(at: item.to, to: item.from)) == nil {
+                        store.toasts.show(Undoable(message: "Could not put back “\(item.to.lastPathComponent)”", systemImage: "exclamationmark.triangle"))
+                    }
+                }
+                store.filesChanged += 1
+            }
+        })
         return true
     }
     #endif
