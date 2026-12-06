@@ -10,9 +10,9 @@ struct TodosView: View {
     @StateObject private var focus = TodoFocus()
 
     var body: some View {
-        let query = ViewQuery(filters)
-        let groups = query.groups(in: store.tree, now: store.now, calendar: store.calendar)
-        let count = query.todos(in: store.tree, now: store.now, calendar: store.calendar).count
+        let found = ViewQuery(filters).todos(in: store.tree, now: store.now, calendar: store.calendar)
+        let groups = ViewQuery.groups(of: found, in: store.tree)
+        let count = found.count
         ViewPageFrame(title: "To-dos", store: store) {
             ViewHead(ViewText.todos(count: count, filters: filters)) {
                 Button {

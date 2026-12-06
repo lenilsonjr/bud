@@ -2,26 +2,24 @@
 import SwiftUI
 
 /// A lens holds nothing: it is a query across every thread. Today shows what is due and what is
-/// scheduled; To-dos every open to-do by thread; Pinned the pinned buds.
+/// scheduled; Pinned the pinned buds. To-dos is a view of its own, with chips.
 struct LensPage: View {
     @ObservedObject var store: BudStore
     let lens: Lens
 
     var body: some View {
-        LensColumn(eyebrow: "LENS · ACROSS ALL THREADS", title: lens.rawValue) {
-            switch lens {
-            case .today:
+        switch lens {
+        case .todos:
+            TodosView(store: store)
+        case .today:
+            LensColumn(eyebrow: "LENS · ACROSS ALL THREADS", title: lens.rawValue) {
                 let today = store.tree.today(on: store.now)
                 LensGroup(store: store, name: "Due", buds: today.due, tag: { bud in bud.due.map { ("Due", $0) } })
                 LensGroup(store: store, name: "Scheduled for today", buds: today.scheduled, tag: { bud in bud.when.map { ("When", $0) } })
                 if today.due.isEmpty && today.scheduled.isEmpty { LensNothing(text: "Nothing due or scheduled. A clear day.") }
-            case .todos:
-                let threads = store.tree.openTodos()
-                ForEach(threads, id: \.thread.id) { entry in
-                    LensGroup(store: store, name: entry.thread.text, buds: entry.todos, tag: { bud in bud.due.map { ("Due", $0) } })
-                }
-                if threads.isEmpty { LensNothing(text: "No open to-dos anywhere.") }
-            case .pinned:
+            }
+        case .pinned:
+            LensColumn(eyebrow: "LENS · ACROSS ALL THREADS", title: lens.rawValue) {
                 let pinned = store.tree.pinned()
                 LensGroup(store: store, name: "Pinned", buds: pinned, tag: { _ in nil })
                 if pinned.isEmpty { LensNothing(text: "Nothing pinned yet.") }

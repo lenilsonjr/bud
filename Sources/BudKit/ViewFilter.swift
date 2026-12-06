@@ -168,15 +168,31 @@ public struct ViewQuery: Hashable, Sendable {
     /// then those in no area. A to-do that sits inside another that answers is left to its row,
     /// whose count unfolds it.
     public func groups(in tree: Tree, now: Date, calendar: Calendar = .current) -> [ViewGroup] {
-        let found = todos(in: tree, now: now, calendar: calendar)
+        Self.groups(of: todos(in: tree, now: now, calendar: calendar), in: tree)
+    }
+
+    /// The same groups from the to-dos `todos(in:)` found already, so a page that also counts
+    /// them walks the tree once.
+    public static func groups(of found: [Bud], in tree: Tree) -> [ViewGroup] {
         let ids = Set(found.map(\.id))
+        let parents = Dictionary(tree.buds.map { ($0.id, $0.parent) }, uniquingKeysWith: { first, _ in first })
+        let open = Set(tree.children(of: rootID).filter { !$0.isDone }.map(\.id))
         var byArea: [UUID: [UUID]] = [:]
         var loose: [UUID] = []
         for bud in found {
-            let above = tree.ancestors(of: bud.id)
-            if above.contains(where: ids.contains) { continue }
-            if let area = above.last(where: { $0 != rootID }) ?? (bud.parent == rootID ? bud.id : nil),
-               tree.bud(area)?.isDone == false {
+            // Climb to the bud right under the root, stopping at a holder that answers too.
+            var cursor = bud.parent, top: UUID?, held = false
+            var seen: Set<UUID> = [bud.id]
+            while cursor != rootID, let parent = parents[cursor], seen.insert(cursor).inserted {
+                if ids.contains(cursor) {
+                    held = true
+                    break
+                }
+                top = cursor
+                cursor = parent
+            }
+            if held { continue }
+            if let area = cursor == rootID ? top : nil, open.contains(area) {
                 byArea[area, default: []].append(bud.id)
             } else {
                 loose.append(bud.id)
@@ -270,7 +286,11 @@ public struct SavedView: Identifiable, Hashable, Sendable {
     /// The day `now` falls on where the person is, as the moment the vault's day names: so a
     /// view saved late in the evening keeps that evening's day.
     public static func savedDay(of now: Date, calendar: Calendar = .current) -> Date {
-        let parts = calendar.dateComponents([.year, .month, .day], from: now)
+        // The day read in the Gregorian calendar, where the person is: a Buddhist or Japanese
+        // device calendar numbers its years apart from the day the vault keeps.
+        var local = Calendar(identifier: .gregorian)
+        local.timeZone = calendar.timeZone
+        let parts = local.dateComponents([.year, .month, .day], from: now)
         var utc = Calendar(identifier: .gregorian)
         utc.timeZone = TimeZone(identifier: "UTC") ?? calendar.timeZone
         return utc.date(from: parts) ?? now

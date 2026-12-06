@@ -137,6 +137,18 @@ final class ViewFilterTests: XCTestCase {
         XCTAssertEqual(read, [view])
     }
 
+    func testAViewSavedOnABuddhistOrJapaneseCalendarKeepsTheGregorianDay() throws {
+        var c = DateComponents()
+        (c.year, c.month, c.day, c.hour) = (2026, 11, 12, 10)
+        let moment = try XCTUnwrap(calendar.date(from: c))
+        for id in [Calendar.Identifier.buddhist, .japanese] {
+            var device = Calendar(identifier: id)
+            device.timeZone = TimeZone(identifier: "Asia/Tokyo")!
+            let view = SavedView(name: "Waiting", filters: [.open], saved: SavedView.savedDay(of: moment, calendar: device))
+            XCTAssertEqual(view.text, #"{"filters":["open"],"name":"Waiting","saved":"2026-11-12"}"#, "\(id)")
+        }
+    }
+
     func testAViewSavedLateInTheEveningKeepsThatEveningsDay() {
         var east = Calendar(identifier: .gregorian)
         east.timeZone = TimeZone(identifier: "Asia/Tokyo")!
