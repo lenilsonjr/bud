@@ -431,6 +431,7 @@ public final class BudStore: ObservableObject {
             Task { @MainActor in
                 await self?.reload()
                 await self?.reloadJournal()
+                await self?.reloadShownJournal()
                 await self?.soil?.reloadShared()
                 await self?.reloadTriggers()
                 await self?.reloadLayout()
@@ -502,6 +503,7 @@ public final class BudStore: ObservableObject {
             Task { @MainActor in
                 await self?.reload()
                 await self?.reloadJournal()
+                await self?.reloadShownJournal()
             }
         }
     }

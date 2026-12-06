@@ -24,6 +24,9 @@ struct DayPage: View {
     @Environment(\.keys) private var keys
     /// Whether the page itself has the keyboard, as on a past day, whose list takes none.
     @FocusState private var pageKeys: Bool
+    /// Whether ⌘N asked for the add line, which may only just be coming in: the ask holds until
+    /// the line has the keyboard.
+    @State private var wantsAddLine = false
 
     var body: some View {
         let plan = store.shownPage
@@ -35,9 +38,12 @@ struct DayPage: View {
                         leftFrom(plan).padding(.bottom, 20)
                     }
                     VStack(alignment: .leading, spacing: 0) {
-                        // A past day is read only: its rows take no click and no key.
+                        // A past day is read only: its rows take no click and no key. The list comes
+                        // in again when the day stops or starts being past, so it takes the keyboard
+                        // back as it shows.
                         TodoList(store: store, focus: focus, ids: plan.list.map(\.id), mixesAreas: true, takesKeys: plan.kind != .past)
                             .allowsHitTesting(plan.kind != .past)
+                            .id(plan.kind == .past)
                         if let prompt = plan.addPrompt { addRow(prompt, plan: plan) }
                     }
                     .background { DropHighlight(on: overList || overPage, cornerRadius: Radius.md).padding(-8) }
@@ -84,25 +90,23 @@ struct DayPage: View {
             guard now?.command == .newTodo, now?.bud == nil else { return }
             // A past day takes no to-do: ⌘N goes back to today's line.
             if store.shownKind == .past { store.showToday() }
-            adding = true
+            wantsAddLine = true
         }
+        .onChange(of: adding) { _, now in if now { wantsAddLine = false } }
         // ← and → step the day and T comes back to today, from whichever part of the page has
         // the keyboard, never from a text field. A past day's list takes no keys, so the page
         // holds them there.
         .focusable()
         .focused($pageKeys)
         .focusEffectDisabled()
-        .onChange(of: store.shownDay) { _, _ in
-            if store.shownKind == .past { pageKeys = true }
-        }
-        .onKeyPress(phases: [.down, .repeat]) { press in
-            guard let key = Key(press), let action = DayKeys.dayPageAction(for: key, typing: Keys.typing, in: keys),
-                  press.phase == .down || action.repeats else { return .ignored }
+        // On a past day the page holds the keyboard; off it, the list, come in again, takes it back.
+        .onChange(of: store.shownKind) { _, kind in pageKeys = kind == .past }
+        .onDayKeys({ DayKeys.dayPageAction(for: $0, typing: Keys.typing, in: keys) }) { action in
             switch action {
             case .step(let offset): store.stepDay(by: offset)
             case .today: store.showToday()
             }
-            return .handled
+            return true
         }
     }
 
@@ -128,7 +132,8 @@ struct DayPage: View {
                     .textRole(.cardTitle)
                     .foregroundStyle(Theme.text2)
                 Spacer(minLength: 8)
-                if let day = store.shownDayColumn.day { NewTodoButton(store: store, day: day) }
+                // A past day takes no new to-do, from the calendar either.
+                if store.shownKind != .past, let day = store.shownDayColumn.day { NewTodoButton(store: store, day: day) }
             }
             MaybeScroll {
                 DayColumnView(column: store.shownDayColumn, store: store, showsHead: false)
@@ -249,9 +254,15 @@ struct DayPage: View {
                     .textRole(.body)
                     .foregroundStyle(Theme.text)
                     .onSubmit {
-                        store.add(newTodo, on: plan.day)
-                        newTodo = ""
+                        // The day is read as Return is pressed: today's page moves on at midnight.
+                        if store.addOnShownDay(newTodo) != nil {
+                            newTodo = ""
+                        } else if !newTodo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            store.toasts.show(Undoable(message: "That day has passed, so the to-do wasn't added", systemImage: "exclamationmark.triangle"))
+                        }
                     }
+                    // ⌘N's ask, kept until the line, maybe just come in, has the keyboard.
+                    .background { if wantsAddLine { Color.clear.takesKeyboard($adding) } }
             }
             if let hint = plan.addHint {
                 HStack(spacing: 24) {
