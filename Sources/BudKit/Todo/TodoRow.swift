@@ -40,7 +40,11 @@ struct TodoRow: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("\(count) to-dos inside")
                 }
-                if let link = parts.link, let host = parts.host {
+                if let link = parts.link, let linked = parts.linked, let shown = linked.shown {
+                    // Opens the item in the browser; nothing is asked of or sent to the service.
+                    Button { openURL(link) } label: { LinkedItemChip(item: linked, shown: shown) }
+                        .buttonStyle(.plain)
+                } else if let link = parts.link, let host = parts.host {
                     Button { openURL(link) } label: {
                         Label(host, systemImage: "arrow.up.right")
                             .labelStyle(TodoMarkLabel())
@@ -102,6 +106,36 @@ struct TodoMarkLabel: LabelStyle {
             configuration.icon.imageScale(.small)
             configuration.title.textRole(.label)
         }
+    }
+}
+
+/// A linked item in a row: the service's mark and the item's id, "PR #482", on a soft chip.
+struct LinkedItemChip: View {
+    let item: LinkedItem
+    let shown: String
+
+    var body: some View {
+        HStack(spacing: 5) {
+            LinkedItemMark(service: item.service)
+            Text(shown).textRole(.mono).foregroundStyle(Theme.text2)
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 2)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(item.service.name) \(shown)")
+    }
+}
+
+/// The stand-in for a service's mark, before a linked item or a saved list on that service.
+struct LinkedItemMark: View {
+    let service: LinkedItem.Service
+
+    var body: some View {
+        Image(systemName: service.symbol)
+            .imageScale(.small)
+            .foregroundStyle(Theme.text2)
+            .accessibilityLabel(service.name)
     }
 }
 

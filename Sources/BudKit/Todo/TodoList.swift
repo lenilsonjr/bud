@@ -45,6 +45,9 @@ public struct TodoRowParts: Hashable, Sendable {
     public var count: String?
     public var link: URL?
     public var host: String?
+    /// What the link is when it points at a GitHub, Linear or ClickUp item; the row shows the
+    /// service's mark and the item's id in place of the host.
+    public var linked: LinkedItem?
     public var tags: [String]
     /// The area it lives in, kept for the card; the row draws it only when the list mixes areas.
     public var area: AreaRow?
@@ -64,6 +67,7 @@ public struct TodoRowParts: Hashable, Sendable {
         count = TodoText.count(lookup.progress(of: bud.id))
         link = TodoText.firstURL(in: bud.body) ?? bud.from.flatMap(TodoText.firstURL)
         host = link.flatMap(TodoText.host)
+        linked = link.flatMap(LinkParser.parse)
         tags = bud.allTags
         area = lookup.area(of: bud.id)
         self.mixesAreas = mixesAreas

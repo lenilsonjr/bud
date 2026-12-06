@@ -25,6 +25,23 @@ extension BudStore {
         let body = TodoLink.body(bud.body, setting: url)
         if body != bud.body { setBody(id, body) }
     }
+
+    /// A to-do typed in "Add a to-do", holding `link` when it is a linked item. The link is
+    /// only written to the to-do; nothing is asked of the service it points at.
+    @discardableResult
+    public func add(_ title: String, todo: Bool, under parent: UUID, link: URL?) -> Bud? {
+        guard let bud = add(title, todo: todo, under: parent) else { return nil }
+        if let link { setLink(bud.id, link) }
+        return tree.bud(bud.id)
+    }
+
+    /// Today's page's "Add a to-do", holding `link` when it is a linked item.
+    @discardableResult
+    public func addToday(_ title: String, link: URL?) -> Bud? {
+        guard let bud = addToday(title) else { return nil }
+        if let link { setLink(bud.id, link) }
+        return tree.bud(bud.id)
+    }
 }
 #endif
 
