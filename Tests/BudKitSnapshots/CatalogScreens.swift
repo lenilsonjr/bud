@@ -128,7 +128,8 @@ enum Catalog {
                 store.open(.todos)
             },
             Screen(surface: "files", state: "saved-view", shots: Shot.light([.mac])) { store in
-                for bud in store.tree.walk(under: rootID).filter({ $0.state == .open }).prefix(3) { store.addTag(bud.id, "waiting") }
+                let open = store.tree.walk(under: rootID).filter { $0.state == .open && $0.parent != rootID }
+                for bud in open.prefix(3) { store.addTag(bud.id, "waiting") }
                 store.saveView("Waiting on others", filters: [.open, .tag("waiting")])
                 store.toasts.dismiss()
             },
