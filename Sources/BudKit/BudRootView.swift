@@ -47,7 +47,7 @@ public struct BudRootView: View {
                 DayFace(store: store)
                 #endif
             } else {
-                TopBar(store: store, onAdd: { store.perform(.capture) }, onSearch: { store.perform(.goAnywhere) })
+                TopBar(store: store, onAdd: { store.perform(.capture) }, onSearch: openGoAnywhere)
                 surface
             }
         }
@@ -100,7 +100,8 @@ public struct BudRootView: View {
         .environment(\.compact, compact)
         // Every keycap and key binding in the window reads the store's layout.
         .environment(\.keys, store.keys)
-        .environment(\.goAnywhere, { store.perform(.goAnywhere) })
+        // A button or a pull only ever opens Go anywhere: the key is what closes it again.
+        .environment(\.goAnywhere, openGoAnywhere)
         // The devices start once for the window, whichever face it shows.
         .task { await store.devices.start() }
         .onAppear { store.dayFace = dayFace }
@@ -147,6 +148,11 @@ public struct BudRootView: View {
         return ids
     }
 
+    /// Opens Go anywhere from a button or a pull, leaving it up when it already is.
+    private func openGoAnywhere() {
+        if !store.searching { store.perform(.goAnywhere) }
+    }
+
     /// A window key's shortcut, or none while the shortcuts sheet records a key.
     private func windowKey(_ id: Command.ID) -> KeyboardShortcut? {
         store.keys.recording == nil ? store.keys.key(for: id).shortcut : nil
@@ -186,7 +192,9 @@ public struct BudRootView: View {
             .presentationBackground(Theme.raised)
     }
 
-    /// Go anywhere over the whole view; a click on the dim closes it.
+    /// Go anywhere over the whole view; a click on the dim closes it. Esc closes it from the
+    /// overlay too, whatever inside has the keyboard or none does: the hidden button answers the
+    /// key the way the window's keys do, and the exit command and the key catch it on its way up.
     private var palette: some View {
         ZStack(alignment: .top) {
             Theme.shadowStrong
@@ -197,6 +205,19 @@ public struct BudRootView: View {
                 .padding(.horizontal, compact ? 12 : 0)
                 .padding(.top, compact ? 8 : 72)
         }
+        .background {
+            Button("") { store.searching = false }
+                .keyboardShortcut(windowKey(.close))
+                .opacity(0)
+                .accessibilityHidden(true)
+        }
+        .onKey(.close) { _ in
+            store.searching = false
+            return .handled
+        }
+        #if os(macOS)
+        .onExitCommand { store.searching = false }
+        #endif
         .transition(.opacity)
     }
 }

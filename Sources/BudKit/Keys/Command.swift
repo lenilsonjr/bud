@@ -189,6 +189,17 @@ public struct Command: Hashable, Identifiable, Sendable {
     /// Inbox; Go anywhere from the desktop floats the palette over whatever is in front.
     public static let systemWide: [ID] = [.capture, .goAnywhereDesktop]
 
+    /// Whether the window's Go anywhere is up after `id` runs, from `open`: the window's key
+    /// closes it when it is up, as the shortcuts key closes its sheet, and the desktop's key
+    /// brings it up and leaves it there. Nil for a command that leaves it as it is.
+    public static func searching(after id: ID, from open: Bool) -> Bool? {
+        switch id {
+        case .goAnywhere: return !open
+        case .goAnywhereDesktop: return true
+        default: return nil
+        }
+    }
+
     private static let byID: [ID: Command] = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
 
     /// The row for an id. Every id has one: the table is checked against the cases in its tests.
