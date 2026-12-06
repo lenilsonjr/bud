@@ -58,3 +58,44 @@ final class LinkPickerTests: XCTestCase {
         XCTAssertFalse(LinkPicker(typing: "[[notes")!.candidates(in: tree, excluding: a.id).contains { $0.id == sharp.id })
     }
 }
+
+final class LinkPickerPlantTests: XCTestCase {
+    func testThePlantRowPlantsBesideThePageAndLinksIt() throws {
+        var tree = Tree.seed()
+        let outline = try XCTUnwrap(tree.buds.first { $0.text == "First issue outline" })
+        let newsletter = try XCTUnwrap(tree.buds.first { $0.text == "Launch the newsletter" })
+        let body = "Use the brief in [[contr"
+        let picker = try XCTUnwrap(LinkPicker(typing: body))
+        let folder = LinkPicker.folder(beside: outline.id, in: tree)
+        XCTAssertEqual(folder, newsletter.id)
+        let planted = tree.add(picker.query, todo: false, under: folder)
+        XCTAssertEqual(tree.parent(of: planted.id), newsletter.id)
+        XCTAssertEqual(planted.text, "contr")
+        let linked = picker.complete(body, with: LinkPicker.target(for: planted, in: tree))
+        XCTAssertEqual(linked, "Use the brief in [[contr]]")
+        XCTAssertEqual(tree.resolve("contr"), planted.id)
+        XCTAssertEqual(LinkPicker.folder(beside: newsletter.id, in: tree), rootID, "an area plants at the top")
+    }
+}
+
+#if canImport(SwiftUI)
+@MainActor
+final class LinkPickerStoreTests: XCTestCase {
+    func testThePlantRowsStorePathCreatesTheDocumentInTheOpenFolder() async throws {
+        let tree = Tree.seed()
+        let vault = MemoryVault(tree: tree)
+        let store = BudStore(vault: vault, tree: tree, defaults: try freshDefaults())
+        let outline = try XCTUnwrap(store.tree.buds.first { $0.text == "First issue outline" })
+        let picker = try XCTUnwrap(LinkPicker(typing: "Use the brief in [[Contract template"))
+        let folder = LinkPicker.folder(beside: outline.id, in: store.tree)
+        let planted = try XCTUnwrap(store.add(picker.query, todo: false, under: folder))
+        await store.settle()
+        XCTAssertEqual(store.tree.parent(of: planted.id), outline.parent)
+        XCTAssertFalse(planted.isTodo)
+        let snapshot = try await vault.snapshot()
+        XCTAssertTrue(snapshot.contains { $0.title == "Contract template" })
+        let body = picker.complete("Use the brief in [[Contract template", with: LinkPicker.target(for: planted, in: store.tree))
+        XCTAssertEqual(body, "Use the brief in [[Contract template]]")
+    }
+}
+#endif
