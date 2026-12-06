@@ -47,8 +47,8 @@ struct SavedViewPage: View {
     @State private var name = ""
 
     var body: some View {
-        let groups = view.query.groups(in: store.tree, now: store.now, calendar: store.calendar)
-        let ids = groups.flatMap(\.todos)
+        // A flat list, each row with its crumb, so a to-do inside another that answers shows too.
+        let ids = view.query.todos(in: store.tree, now: store.now, calendar: store.calendar).map(\.id)
         ViewPageFrame(title: view.name, store: store) {
             ViewHead(ViewText.saved(view, calendar: store.calendar)) {
                 HStack(spacing: 8) {
