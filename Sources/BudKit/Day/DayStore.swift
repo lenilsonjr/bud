@@ -77,6 +77,14 @@ extension BudStore {
     @discardableResult
     public func addOnShownDay(_ text: String) -> Bud? { add(text, on: shownDay) }
 
+    /// A to-do typed on the shown day's add line, holding `link` when it is a linked item.
+    @discardableResult
+    public func addOnShownDay(_ title: String, link: URL?) -> Bud? {
+        guard let bud = add(title, on: shownDay) else { return nil }
+        if let link { setLink(bud.id, link) }
+        return tree.bud(bud.id)
+    }
+
     /// Left from's Today: the to-do's `when` becomes today. File is `move`, Drop is `trash`.
     public func planToday(_ id: UUID) { setWhen(id, today) }
 

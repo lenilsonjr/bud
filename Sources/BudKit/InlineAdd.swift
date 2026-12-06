@@ -128,3 +128,40 @@ public struct InlineAdd: Equatable, Sendable {
         parent == rootID ? "Add a thread" : "Add under \(tree.title(of: parent))"
     }
 }
+
+/// The day page's "Add a to-do" line: what is typed and the link waiting for its title. A line
+/// that is only a GitHub, Linear or ClickUp link with no title in it sets the link and empties
+/// for the title, as the canvas bar does.
+public struct DayAddLine: Equatable, Sendable {
+    public var text = ""
+    public private(set) var waiting: WaitingLink?
+
+    public init() {}
+
+    /// The waiting link's address.
+    public var link: URL? { waiting?.url }
+
+    /// What Return plants: the title and the link it carries; nil while there is nothing to plant
+    /// or a link now waits for its title.
+    public mutating func take() -> (title: String, link: URL?)? {
+        switch InlineAdd.read(text, link: link) {
+        case .plant(let title, let link)?:
+            return (title, link)
+        case .waitForTitle(let found, let item)?:
+            waiting = WaitingLink(url: found, item: item)
+            text = ""
+            return nil
+        case nil:
+            return nil
+        }
+    }
+
+    /// A to-do was planted: the line empties and the link goes with it.
+    public mutating func planted() {
+        text = ""
+        waiting = nil
+    }
+
+    /// Lets go of a waiting link, as the link mark's clear button does.
+    public mutating func dropLink() { waiting = nil }
+}
