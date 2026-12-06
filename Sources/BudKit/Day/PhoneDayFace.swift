@@ -30,11 +30,17 @@ struct PhoneDayFace: View {
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbarBackground(Theme.canvas, for: .navigationBar)
                         .toolbar {
-                            ToolbarItem(placement: .topBarTrailing) {
+                            // The bar's trailing group: Capture, then Settings; the rail's
+                            // toggle goes after Settings, at the end.
+                            ToolbarItemGroup(placement: .topBarTrailing) {
                                 Button { store.perform(.capture) } label: {
                                     Image(systemName: "plus").foregroundStyle(Theme.text)
                                 }
                                 .accessibilityLabel("Capture")
+                                Button { store.openSettings() } label: {
+                                    Image(systemName: "gearshape").foregroundStyle(Theme.text)
+                                }
+                                .accessibilityLabel("Settings")
                             }
                         }
                 }
