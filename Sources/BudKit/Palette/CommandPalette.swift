@@ -20,6 +20,8 @@ struct CommandPalette: View {
     private enum Row: Hashable {
         case bud(SearchHit)
         case destination(Destination)
+        /// A row of the groups listed with nothing typed, and the group it sits in.
+        case entry(PaletteEntry, PaletteSection.Kind)
     }
 
     /// On a phone a tap goes where you are: Files selects the hit, the canvas centers it.
@@ -27,15 +29,20 @@ struct CommandPalette: View {
 
     private var browsing: Bool { query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
-    /// With a query, the buds that match and then the places; with none, the places and lenses
-    /// and then the recent buds.
+    /// With a query, the buds that match and then the places; with none, the places, the views,
+    /// the saved views and the pages opened lately.
     private var rows: [Row] {
+        if browsing {
+            let sections = PaletteGroups.sections(tree: store.tree, views: store.savedViews, recent: store.recentPages)
+            return sections.flatMap { section in section.entries.map { Row.entry($0, section.kind) } }
+        }
         let hits = TreeSearcher(tree: store.tree).search(query, limit: 30).map(Row.bud)
         let places = Destination.matching(query).map(Row.destination)
-        return browsing ? places + hits : hits + places
+        return hits + places
     }
 
-    /// The row to start on: the first bud, so Return goes somewhere specific.
+    /// The row to start on: the first bud, so Return goes somewhere specific; with nothing
+    /// typed, the first row.
     private func firstPick(in rows: [Row]) -> Int {
         rows.firstIndex { if case .bud = $0 { return true } else { return false } } ?? 0
     }
@@ -135,8 +142,9 @@ struct CommandPalette: View {
 
     private func heading(_ row: Row) -> String {
         switch row {
-        case .bud: return browsing ? "Recent" : "Buds"
-        case .destination(let d): return d.isPlace ? "Places" : "Lenses"
+        case .bud: return "Buds"
+        case .destination(let d): return d.isPlace ? "Places" : "Views"
+        case .entry(_, let kind): return kind.rawValue
         }
     }
 
@@ -166,6 +174,18 @@ struct CommandPalette: View {
                 Text(d.rawValue)
                     .textRole(.body)
                     .foregroundStyle(Theme.text)
+            case .entry(let entry, _):
+                entryMark(entry.target)
+                Text(entry.title)
+                    .textRole(.body)
+                    .lineLimit(1)
+                    .foregroundStyle(picked ? Theme.leaf : Theme.text)
+                if let detail = entry.detail {
+                    Text(detail)
+                        .textRole(.caption)
+                        .lineLimit(1)
+                        .foregroundStyle(Theme.text3)
+                }
             }
             Spacer()
         }
@@ -175,10 +195,29 @@ struct CommandPalette: View {
         .contentShape(Rectangle())
     }
 
+    /// The mark before a row of the groups: the place's or view's glyph, a bookmark for a saved
+    /// view, the bud's own mark for a page.
+    @ViewBuilder private func entryMark(_ target: PaletteEntry.Target) -> some View {
+        switch target {
+        case .destination(let d):
+            Image(systemName: glyph(d))
+                .frame(width: 14)
+                .foregroundStyle(Theme.text2)
+        case .savedView:
+            Image(systemName: "bookmark")
+                .frame(width: 14)
+                .foregroundStyle(Theme.text2)
+        case .bud(let id):
+            if let bud = store.tree.bud(id) {
+                RowMark(bud: bud)
+            }
+        }
+    }
+
     private func glyph(_ d: Destination) -> String {
         switch d {
         case .inbox: return "tray"
-        case .everything: return "leaf.fill"
+        case .everything: return "square.3.layers.3d"
         case .archive: return "archivebox"
         case .trash: return "trash"
         case .today: return "sun.max"
@@ -198,6 +237,12 @@ struct CommandPalette: View {
         switch rows[picked] {
         case .bud(let hit): pick = .bud(hit.id)
         case .destination(let d): pick = .destination(d)
+        case .entry(let entry, _):
+            switch entry.target {
+            case .destination(let d): pick = .destination(d)
+            case .savedView(let id): pick = .savedView(id)
+            case .bud(let id): pick = .bud(id)
+            }
         }
         withAnimation(.spring(duration: 0.8, bounce: 0.12)) { store.go(pick, inFiles: inFiles) }
         (onGo ?? onClose)()
