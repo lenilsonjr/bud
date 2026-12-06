@@ -180,22 +180,33 @@ final class SearchCache {
     }
 }
 
-/// The New to-do link at the top right of a calendar, opening the sheet for `day`.
+/// The New to-do link at the top right of a calendar, opening the sheet for `day`; in the
+/// rail's head, where room is short, a plus.
 struct NewTodoButton: View {
     @ObservedObject var store: BudStore
     let day: Date
+    var glyph = false
     @State private var open = false
 
     var body: some View {
-        Button("New to-do") { open = true }
-            .buttonStyle(.plain)
-            .textStyle(TextStyle(typeface: .text, size: 13, weight: 500))
-            .foregroundStyle(Theme.leaf)
-            .help("A to-do for a slot, with to-dos linked inside")
-            .accessibilityIdentifier("calendar-new-todo")
-            .sheet(isPresented: $open) {
-                NewTodoSheet(store: store, draft: .on(day, now: store.now, calendar: store.calendar)) { open = false }
+        Button { open = true } label: {
+            if glyph {
+                Image(systemName: "plus")
+                    .frame(width: 24, height: 28)
+                    .contentShape(Rectangle())
+            } else {
+                Text("New to-do")
             }
+        }
+        .buttonStyle(.plain)
+        .textStyle(TextStyle(typeface: .text, size: 13, weight: 500))
+        .foregroundStyle(Theme.leaf)
+        .help("A to-do for a slot, with to-dos linked inside")
+        .accessibilityLabel("New to-do")
+        .accessibilityIdentifier("calendar-new-todo")
+        .sheet(isPresented: $open) {
+            NewTodoSheet(store: store, draft: .on(day, now: store.now, calendar: store.calendar)) { open = false }
+        }
     }
 }
 

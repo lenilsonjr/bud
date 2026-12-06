@@ -78,24 +78,34 @@ public enum Rail {
 }
 
 /// Where a drag over the rail would land, read as the pointer moves: a to-do from a page made
-/// time for in a slot, a block moved to another slot, or a block taken off the rail onto the
-/// page, which keeps its day.
+/// time for in a slot, or a project, an area, a document or a file given a to-do in it, by
+/// its name; a block moved to another slot, or a block taken off the rail onto the page, which
+/// keeps its day.
 public enum RailLanding: Hashable, Sendable {
-    case makeTime(HourSlot)
+    case makeTime(HourSlot, for: String? = nil)
     case move(HourSlot)
     case unschedule(day: Date)
 
-    /// The hint beside the pointer: "Make time · 15:00, 30 min", or "Drop to unschedule · stays
-    /// on Monday". A block moved inside the rail shows its ghost alone.
+    /// The hint beside the pointer: "Make time · 15:00, 30 min", "Make time for Contractor
+    /// contracts · 17:00, 1h", or "Drop to unschedule · stays on Monday". A block moved inside
+    /// the rail shows its ghost alone.
     public func hint(calendar: Calendar) -> String? {
         switch self {
-        case .makeTime(let slot):
-            return "Make time · \(CalendarDays.time(slot.start)), \(Self.length(slot.length))"
+        case .makeTime(let slot, let name):
+            let what = name.map { "Make time for \($0)" } ?? "Make time"
+            return "\(what) · \(CalendarDays.time(slot.start)), \(Self.length(slot.length))"
         case .move:
             return nil
         case .unschedule(let day):
             return "Drop to unschedule · stays on \(DayPlan.format("EEEE", day, calendar))"
         }
+    }
+
+    /// The hint on a touch screen while a row held from the page is over the hours: "Hold and
+    /// drag · 15:00". Nil for anything but making time.
+    public var touchHint: String? {
+        guard case .makeTime(let slot, _) = self else { return nil }
+        return "Hold and drag · \(CalendarDays.time(slot.start))"
     }
 
     /// A length as the hint says it: "30 min", "1h", "1h30".

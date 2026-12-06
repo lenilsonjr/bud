@@ -112,7 +112,12 @@ extension View {
     /// Lets a to-do, a file or a card be dragged by its id, to a list, a folder, a column or a
     /// place in the sidebar.
     func budDraggable(_ id: UUID) -> some View {
-        modifier(BudDraggable(id: id))
+        modifier(BudDraggable(text: id.uuidString))
+    }
+
+    /// Lets a row be dragged by a text of its own, as a file's address.
+    func textDraggable(_ text: String) -> some View {
+        modifier(BudDraggable(text: text))
     }
 }
 
@@ -150,17 +155,17 @@ struct DropHighlight: View {
     }
 }
 
-/// A bud that can be dragged by its id. The picture renderer has no pointer, so a still picture
-/// leaves the drag off.
+/// A bud that can be dragged by its id, or a file by its address. The picture renderer has no
+/// pointer, so a still picture leaves the drag off.
 struct BudDraggable: ViewModifier {
     @Environment(\.stillPicture) private var still
-    let id: UUID
+    let text: String
 
     func body(content: Content) -> some View {
         if still {
             content
         } else {
-            content.draggable(id.uuidString)
+            content.draggable(text)
         }
     }
 }

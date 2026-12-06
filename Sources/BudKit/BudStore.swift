@@ -1282,6 +1282,32 @@ public final class BudStore: ObservableObject {
         return planted
     }
 
+    /// Makes time for a project, an area, a folder, a document or a file dropped on the hours:
+    /// one new to-do in the Inbox, named `name`, at the slot's start for the slot's length, its
+    /// body a link to the thing (or the file's path), and offers to take it back. The thing
+    /// itself is not touched. Nil when nothing was planted.
+    @discardableResult
+    public func makeTime(for target: TimeFor, named name: String, in slot: HourSlot) -> Bud? {
+        var planted: Bud?
+        commit { planted = $0.makeTime(for: target, named: name, in: slot, created: now, calendar: calendar) }
+        guard let planted else { return nil }
+        let id = planted.id
+        write { [self] vault in
+            let path = try await vault.create(
+                parent: vault.inboxPath, title: planted.text, kind: .todo, source: nil, preferredPath: id.uuidString
+            )
+            book.learn(id, at: path)
+            try await edit(id) { try await $0.setWhen($1, planted.when) }
+            try await edit(id) { try await $0.setLength($1, planted.length) }
+            try await edit(id) { try await $0.setBody($1, planted.body) }
+        }
+        let label = "\(DayText.short(slot.day, calendar: calendar)), \(CalendarDays.time(slot.start))"
+        toasts.show(Undoable(message: "Made time for \(planted.text) on \(label)", systemImage: "calendar") { [weak self] in
+            Task { @MainActor in self?.remove(id) }
+        })
+        return planted
+    }
+
     // MARK: Tags
 
     /// Adds a tag to a bud's own list, unless the bud carries it already.
