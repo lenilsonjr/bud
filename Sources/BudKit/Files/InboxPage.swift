@@ -1,18 +1,16 @@
 #if canImport(SwiftUI) && !os(tvOS)
 import SwiftUI
 
-/// The Inbox (B3): the workbench. Captures grouped by day, newest first, each with its source
-/// and time, a tag for raw or enriched, Enrich and Move to…. Nothing here gets sorted for you;
-/// filing is the last step, by Move to… or by dragging a row onto a bud in the sidebar. A click
-/// rings a row and the arrows move the ring; Move to…'s key files the ringed row. On the iPhone
-/// a row swipes left to Move to….
+/// The Inbox (B3): captures grouped by day, newest first, each with its source and time and
+/// Move to…. Filing is by Move to… or by dragging a row onto a bud in the sidebar. A click rings
+/// a row and the arrows move the ring; Move to…'s key files the ringed row. On the iPhone a row
+/// swipes left to Move to….
 struct InboxPage: View {
     @ObservedObject var store: BudStore
     @Environment(\.compact) private var compact
     @Environment(\.keys) private var keys
     /// A still picture draws no system list, so it shows the plain column instead.
     @Environment(\.stillPicture) private var still
-    @State private var filter: InboxFilter = .all
     @State private var moving: Bud? = nil
     @State private var hovered: UUID?
     /// The ringed row: Move to…'s key files it.
@@ -21,19 +19,16 @@ struct InboxPage: View {
 
     var body: some View {
         let count = store.tree.inbox().count
-        let groups = store.tree.inboxGroups(filter, now: store.now)
+        let groups = store.tree.inboxGroups(now: store.now)
         let shown = groups.flatMap(\.buds).map(\.id)
         Group {
             if compact && !still {
                 phoneList(count: count, groups: groups)
             } else {
                 PlacePage(title: "Inbox", store: store) {
-                    PlaceHead(PlaceText.inbox(count: count, compact: compact)) {
-                        if !compact { filterControl }
-                    }
-                    if compact { filterControl }
+                    PlaceHead(PlaceText.inbox(count: count))
                     if groups.isEmpty {
-                        empty(count: count)
+                        empty
                     } else {
                         ForEach(groups, id: \.day) { group in
                             VStack(alignment: .leading, spacing: 0) {
@@ -43,7 +38,6 @@ struct InboxPage: View {
                                 }
                             }
                         }
-                        if compact { hint }
                     }
                 }
                 .focusable()
@@ -57,28 +51,20 @@ struct InboxPage: View {
         .sheet(item: $moving) { bud in MoveToPicker(store: store, bud: bud) }
     }
 
-    private var filterControl: some View {
-        Segmented(selection: $filter, options: InboxFilter.allCases) { $0.rawValue }
-            .fixedSize()
-    }
-
-    private var hint: some View {
-        Text(PlaceText.inboxSwipeHint)
-            .textRole(.caption)
+    private var empty: some View {
+        Text(PlaceText.inboxEmpty)
+            .textRole(.body)
             .foregroundStyle(Theme.text3)
     }
 
     /// The iPhone's list: the same rows in a system list, so a row swipes left to Move to….
     private func phoneList(count: Int, groups: [InboxGroup]) -> some View {
         List {
-            VStack(alignment: .leading, spacing: 16) {
-                PlaceHead(PlaceText.inbox(count: count, compact: true))
-                filterControl
-            }
-            .padding(.vertical, 16)
-            .plainListRow()
+            PlaceHead(PlaceText.inbox(count: count))
+                .padding(.vertical, 16)
+                .plainListRow()
             if groups.isEmpty {
-                empty(count: count)
+                empty
                     .plainListRow()
             } else {
                 ForEach(groups, id: \.day) { group in
@@ -97,19 +83,11 @@ struct InboxPage: View {
                         dayLabel(group)
                     }
                 }
-                hint
-                    .plainListRow()
             }
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(Theme.canvas)
-    }
-
-    private func empty(count: Int) -> some View {
-        Text(count == 0 ? "Nothing waiting. Capture a line and it lands here." : "Nothing \(filter.rawValue.lowercased()) right now.")
-            .textRole(.body)
-            .foregroundStyle(Theme.text3)
     }
 
     private func dayLabel(_ group: InboxGroup) -> some View {
@@ -120,7 +98,6 @@ struct InboxPage: View {
     }
 
     private func row(_ bud: Bud) -> some View {
-        let raw = store.tree.isRaw(bud.id)
         let lede = store.tree.lede(of: bud.id)
         let lit = hovered == bud.id
         let ringed = selected == bud.id
@@ -144,15 +121,10 @@ struct InboxPage: View {
                     .foregroundStyle(Theme.text3)
             }
             Spacer(minLength: 8)
-            CaptureTag(raw: raw)
             if !compact {
-                // Always there, so the keyboard reaches them; on the Mac they show under the
-                // pointer or on the ringed row.
+                // Always there, so the keyboard reaches it; on the Mac it shows under the pointer
+                // or on the ringed row.
                 HStack(spacing: 8) {
-                    Button { store.modal = .add(parent: bud.id) } label: {
-                        BudButtonLabel(title: "Enrich", systemImage: "plus")
-                    }
-                    .buttonStyle(.budSecondary)
                     Button { moving = bud } label: {
                         HStack(spacing: 6) {
                             BudButtonLabel(title: "Move to…", systemImage: "arrow.turn.down.right")
@@ -185,7 +157,6 @@ struct InboxPage: View {
         }
         .onHover { inside in hovered = inside ? bud.id : (hovered == bud.id ? nil : hovered) }
         .accessibilityActions {
-            Button("Enrich") { store.modal = .add(parent: bud.id) }
             Button("Move to…") { moving = bud }
         }
         .draggable(bud.id.uuidString)

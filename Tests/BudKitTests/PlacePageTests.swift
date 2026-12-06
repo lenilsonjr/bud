@@ -4,32 +4,33 @@ import XCTest
 /// The words of the place pages: the shared head of the Inbox, the Trash and the Archive, a
 /// capture's line, a trashed branch's crumb, and the Archive row's menu.
 final class PlacePageTests: XCTestCase {
-    func testEveryPlaceDrawsTheSharedHeadWithItsEyebrowTitleAndLine() {
-        let inbox = PlaceText.inbox(count: 5, compact: false)
+    func testEveryPlaceDrawsTheSharedHeadWithItsEyebrowTitleAndCount() {
+        let inbox = PlaceText.inbox(count: 5)
         XCTAssertEqual(inbox.eyebrow, "PLACE")
         XCTAssertEqual(inbox.title, "Inbox")
-        XCTAssertEqual(
-            inbox.line,
-            "Captures from ⌘N outside a list, the + on iPhone and the share sheet. Nothing here gets sorted for you.")
+        XCTAssertEqual(inbox.line, "5 captures")
 
-        let trash = PlaceText.trash(count: 4, compact: false)
+        let trash = PlaceText.trash(count: 4)
         XCTAssertEqual(trash.eyebrow, "PLACE")
         XCTAssertEqual(trash.title, "Trash")
-        XCTAssertEqual(trash.line, "Every branch trashed and not yet restored, newest first. Restore puts it back where it was.")
+        XCTAssertEqual(trash.line, "4 in the Trash")
 
-        let archive = PlaceText.archive(count: 6, compact: false)
+        let archive = PlaceText.archive(count: 6)
         XCTAssertEqual(archive.eyebrow, "PLACE")
         XCTAssertEqual(archive.title, "Archive")
-        XCTAssertEqual(archive.line, "6 finished chapters. Closing a thread files it here; reopening it takes it back to its area.")
+        XCTAssertEqual(archive.line, "6 finished chapters")
     }
 
-    func testTheIPhoneHeadCountsWhatWaits() {
-        XCTAssertEqual(PlaceText.inbox(count: 5, compact: true).line, "5 captures to file")
-        XCTAssertEqual(PlaceText.inbox(count: 1, compact: true).line, "1 capture to file")
-        XCTAssertEqual(PlaceText.inbox(count: 0, compact: true).line, "Nothing to file")
-        XCTAssertEqual(PlaceText.archive(count: 6, compact: true).line, "6 finished chapters")
-        XCTAssertEqual(PlaceText.archive(count: 1, compact: false).line.prefix(19), "1 finished chapter.")
-        XCTAssertEqual(PlaceText.trash(count: 1, compact: true).line, "1 trashed branch")
+    func testOneIsSingularAndAnEmptyPlaceHasNoCountButOneShortSentence() {
+        XCTAssertEqual(PlaceText.inbox(count: 1).line, "1 capture")
+        XCTAssertEqual(PlaceText.archive(count: 1).line, "1 finished chapter")
+        XCTAssertEqual(PlaceText.trash(count: 1).line, "1 in the Trash")
+        XCTAssertNil(PlaceText.inbox(count: 0).line)
+        XCTAssertNil(PlaceText.trash(count: 0).line)
+        XCTAssertNil(PlaceText.archive(count: 0).line)
+        XCTAssertEqual(PlaceText.inboxEmpty, "Nothing in the Inbox.")
+        XCTAssertEqual(PlaceText.trashEmpty, "The Trash is empty.")
+        XCTAssertEqual(PlaceText.archiveEmpty, "No finished chapters yet.")
     }
 
     func testACaptureSaysWhereItCameFromAndWhen() {
@@ -39,8 +40,6 @@ final class PlacePageTests: XCTestCase {
         XCTAssertEqual(CaptureSource.deviceName("share"), "share", "An unknown word reads as recorded")
         XCTAssertEqual(PlaceText.captureCaption(source: "ipad", time: "08:10"), "from iPad · 08:10")
         XCTAssertEqual(PlaceText.captureCaption(source: nil, time: "21:05"), "21:05")
-        XCTAssertEqual(PlaceText.captureTag(raw: true), "raw")
-        XCTAssertEqual(PlaceText.captureTag(raw: false), "enriched")
     }
 
     func testACaptureIsMarkedByItsKind() {

@@ -6,13 +6,12 @@ import SwiftUI
 /// them. What asks is `TrashAction.asks`.
 struct TrashPage: View {
     @ObservedObject var store: BudStore
-    @Environment(\.compact) private var compact
     @State private var hovered: UUID?
 
     var body: some View {
         let branches = Array(store.tree.trashed.reversed())
         PlacePage(title: "Trash", store: store) {
-            PlaceHead(PlaceText.trash(count: branches.count, compact: compact)) {
+            PlaceHead(PlaceText.trash(count: branches.count)) {
                 if !branches.isEmpty {
                     Button { perform(.emptyTrash) } label: {
                         BudButtonLabel(title: TrashAction.emptyTrash.title, systemImage: "trash")
@@ -21,7 +20,7 @@ struct TrashPage: View {
                 }
             }
             if branches.isEmpty {
-                Text("Nothing in the trash. A trashed branch waits here until you restore it or delete it for good.")
+                Text(PlaceText.trashEmpty)
                     .textRole(.body)
                     .foregroundStyle(Theme.text3)
             } else {

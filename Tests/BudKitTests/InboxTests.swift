@@ -117,7 +117,7 @@ final class InboxTests: XCTestCase {
         let inbox = t.inbox()
         XCTAssertEqual(inbox.count, 2)
         XCTAssertTrue(inbox.allSatisfy { $0.source != nil && $0.parent == inboxID && !$0.isTodo })
-        XCTAssertEqual(inbox.map { t.isRaw($0.id) }, [false, true], "One capture has something inside already")
+        XCTAssertEqual(inbox.map { t.hasChildren($0.id) }, [true, false], "One capture has something inside already")
         XCTAssertEqual(t.inboxGroups().map(\.label), ["Today", "Yesterday"])
     }
 
@@ -137,10 +137,7 @@ final class InboxTests: XCTestCase {
         XCTAssertEqual(groups.map(\.label), ["Today", "Yesterday", "Fri 30 Oct"])
         XCTAssertEqual(groups[0].buds.map(\.id), [late.id, early.id], "Newest first within a day")
         XCTAssertEqual(groups[1].buds.map(\.id), [yesterday.id])
-        XCTAssertEqual(t.inboxGroups(.raw, now: now, calendar: calendar).flatMap(\.buds).map(\.id), [late.id, early.id, yesterday.id])
-        XCTAssertEqual(t.inboxGroups(.enriched, now: now, calendar: calendar).flatMap(\.buds).map(\.id), [old.id])
-        XCTAssertTrue(t.isRaw(late.id))
-        XCTAssertFalse(t.isRaw(old.id))
+        XCTAssertEqual(groups[2].buds.map(\.id), [old.id], "A capture with something inside stays in its day")
     }
 }
 
