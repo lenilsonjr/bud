@@ -76,6 +76,58 @@ final class DayPageTests: XCTestCase {
         XCTAssertEqual(DayPlan.today(now, calendar: calendar), day(0))
     }
 
+    func testDueSoonListsOpenToDosDueWithinSevenDaysWhileTheRailIsClosed() {
+        var world = planned()
+        world.tree.setDue(world.today.id, day(2))
+        world.tree.setDue(world.tomorrow.id, day(7))
+        world.tree.setDue(world.yesterday.id, day(9))
+        world.tree.setDue(world.done.id, day(1))
+        let due = world.tree.dueSoon(on: now, calendar: calendar)
+        let strip = Rail.dueSoon(due, railOpen: false, kind: .today)
+        XCTAssertTrue(strip.contains { $0.id == world.today.id })
+        XCTAssertTrue(strip.contains { $0.id == world.tomorrow.id }, "Seven days on is still soon")
+        XCTAssertFalse(strip.contains { $0.id == world.yesterday.id }, "Nine days on is not")
+        XCTAssertFalse(strip.contains { $0.id == world.done.id }, "A done to-do is not due")
+        XCTAssertEqual(Rail.dueSoon(due, railOpen: false, kind: .future).map(\.id), strip.map(\.id))
+    }
+
+    func testDueSoonIsAbsentWhileTheRailIsOpenAndOnAPastDay() {
+        var world = planned()
+        world.tree.setDue(world.today.id, day(2))
+        let due = world.tree.dueSoon(on: now, calendar: calendar)
+        XCTAssertFalse(due.isEmpty)
+        XCTAssertEqual(Rail.dueSoon(due, railOpen: true, kind: .today), [])
+        XCTAssertEqual(Rail.dueSoon(due, railOpen: false, kind: .past), [])
+        XCTAssertEqual(Rail.dueSoon([], railOpen: false, kind: .today), [], "Nothing due, no strip")
+    }
+
+    // MARK: The rail
+
+    func testTheRailFollowsTheDayPageAndKeepsItsOwnDayElsewhere() {
+        XCTAssertTrue(Rail.showsDayPage(opened: .today, project: nil, page: nil))
+        XCTAssertTrue(Rail.showsDayPage(opened: .area(UUID()), project: nil, page: nil), "An area with no page shows the day")
+        XCTAssertFalse(Rail.showsDayPage(opened: .area(UUID()), project: nil, page: UUID()))
+        XCTAssertFalse(Rail.showsDayPage(opened: .today, project: UUID(), page: nil), "A project is over the day")
+        XCTAssertFalse(Rail.showsDayPage(opened: .calendar, project: nil, page: nil))
+        XCTAssertEqual(Rail.day(followsDayPage: true, shownDay: day(3), own: day(-2), today: day(0)), day(3))
+        XCTAssertEqual(Rail.day(followsDayPage: false, shownDay: day(3), own: day(-2), today: day(0)), day(-2))
+        XCTAssertEqual(Rail.day(followsDayPage: false, shownDay: day(3), own: nil, today: day(0)), day(0), "Today until stepped")
+        XCTAssertNil(Rail.own(showing: day(0, hour: 15), today: day(0), calendar: calendar), "Today is no day of its own")
+        XCTAssertEqual(Rail.own(showing: day(1, hour: 9), today: day(0), calendar: calendar), day(1))
+    }
+
+    func testTheRailReadsItsDayAndWeek() {
+        XCTAssertEqual(Rail.title(now, calendar: calendar), "Monday 30 November")
+        XCTAssertEqual(Rail.toggleLabel(now, calendar: calendar), "Mon 30")
+        var monday = calendar
+        monday.firstWeekday = 2
+        let week = Rail.week(containing: day(2), calendar: monday)
+        XCTAssertEqual(week, (0..<7).map { day($0) }, "Monday 30 to Sunday 6")
+        XCTAssertEqual(week.map { Rail.weekdayLetter($0, calendar: monday) }, ["M", "T", "W", "T", "F", "S", "S"])
+        XCTAssertEqual(Rail.progress(done: 1, total: 4), "1 of 4")
+        XCTAssertNil(Rail.progress(done: 0, total: 0))
+    }
+
     func testFileOffersTheAreasOnly() {
         let tree = Tree.seed(now: now)
         let areas = tree.children(of: rootID).filter { !$0.isDone }
@@ -196,6 +248,47 @@ final class DayPageStoreVaultTests: XCTestCase {
         XCTAssertEqual(kept, [line])
         let saved = try await vault.snapshot()
         XCTAssertFalse(saved.contains { $0.title == line.text && $0.place != .trash })
+    }
+
+    func testTheRailOpensOnItsKeyAndStaysOpenAcrossARelaunch() throws {
+        let defaults = try freshDefaults()
+        let tree = Tree.seed(now: Tree.stillNow)
+        let store = BudStore(vault: MemoryVault(tree: tree), tree: tree, defaults: defaults)
+        store.dayFace = true
+        XCTAssertFalse(store.railOpen)
+        XCTAssertTrue(store.perform(.toggleRail))
+        XCTAssertTrue(store.railOpen)
+        XCTAssertTrue(BudStore(vault: MemoryVault(tree: tree), tree: tree, defaults: defaults).railOpen, "Kept across a relaunch")
+        XCTAssertTrue(store.perform(.toggleRail))
+        XCTAssertFalse(store.railOpen)
+        XCTAssertFalse(BudStore(vault: MemoryVault(tree: tree), tree: tree, defaults: defaults).railOpen)
+    }
+
+    func testTheRailStepsWithTheDayPageAndOnItsOwnElsewhere() async throws {
+        let (store, _) = try await loaded()
+        store.dayFace = true
+        store.show(.today)
+        store.stepRail(by: 1)
+        XCTAssertEqual(store.shownDay, store.calendar.date(byAdding: .day, value: 1, to: store.today))
+        XCTAssertEqual(store.railDay, store.shownDay)
+        store.showToday()
+        store.show(.projects)
+        XCTAssertEqual(store.railDay, store.today)
+        store.stepRail(by: -1)
+        XCTAssertEqual(store.railDay, store.calendar.date(byAdding: .day, value: -1, to: store.today))
+        XCTAssertEqual(store.shownDay, store.today, "The day page stays where it was")
+        store.showRailToday()
+        XCTAssertEqual(store.railDay, store.today)
+    }
+
+    func testDueSoonGoesWhileTheRailIsOpen() async throws {
+        let (store, _) = try await loaded()
+        let todo = try XCTUnwrap(store.tree.walk(under: rootID).first { $0.isTodo && $0.state == .open })
+        store.setDue(todo.id, store.calendar.date(byAdding: .day, value: 2, to: store.today))
+        store.railOpen = false
+        XCTAssertTrue(store.dueSoonStrip.contains { $0.id == todo.id })
+        store.railOpen = true
+        XCTAssertEqual(store.dueSoonStrip, [])
     }
 
     func testJournalKeysStayWithTheirLines() {

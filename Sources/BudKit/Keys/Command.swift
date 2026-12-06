@@ -111,7 +111,7 @@ public struct Command: Hashable, Identifiable, Sendable {
         case rowDown, rowUp, choose, openInFiles, close
         case open, back, nextMatch, previousMatch, soil, nest, rise
         case closeOrReopen, read, linkAsTyped
-        case newTodo, today, dayCalendar, projects, firstArea, nextSidebarRow, previousSidebarRow
+        case newTodo, today, dayCalendar, projects, firstArea, nextSidebarRow, previousSidebarRow, toggleRail
         case check, trash, closeProject, reopenInArea, copyLink, moveTo
         case preview, openBelow, upALevel, nextCard, previousCard
         case previousRange, nextRange, calendarToday
@@ -171,6 +171,7 @@ public struct Command: Hashable, Identifiable, Sendable {
         Command(id: .firstArea, name: "Areas, in the sidebar's order", scope: .everywhere, key: Key("4", .command), face: .day),
         Command(id: .nextSidebarRow, name: "Next sidebar row", scope: .everywhere, key: Key(.downArrow, .option), inPlace: true, face: .day),
         Command(id: .previousSidebarRow, name: "Previous sidebar row", scope: .everywhere, key: Key(.upArrow, .option), inPlace: true, face: .day),
+        Command(id: .toggleRail, name: "Show or hide the calendar", scope: .everywhere, key: Key("r", .command), face: .day),
         Command(id: .check, name: "Check", scope: .list, key: Key(.space), inPlace: true, face: .day),
         Command(id: .trash, name: "Move to the Trash", scope: .list, key: Key(.delete, .command), inPlace: true, face: .day),
         Command(id: .closeProject, name: "Close the project", scope: .list, key: Key("[", .command), inPlace: true, face: .day),

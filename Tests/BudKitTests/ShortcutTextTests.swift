@@ -64,7 +64,7 @@ final class ShortcutTextTests: XCTestCase {
         let groups = ShortcutText.groups(dayFace: true)
         XCTAssertEqual(groups.map(\.title), ["Everywhere", "On a page", "On the day page", "In a list", "In an area", "In the calendar", ShortcutText.systemWideTitle])
         let everywhere = try XCTUnwrap(groups.first).commands.map(\.id)
-        XCTAssertEqual(everywhere, [.goAnywhere, .undo, .shortcuts, .rowDown, .rowUp, .choose, .close, .newTodo, .today, .dayCalendar, .projects, .firstArea, .nextSidebarRow, .previousSidebarRow])
+        XCTAssertEqual(everywhere, [.goAnywhere, .undo, .shortcuts, .rowDown, .rowUp, .choose, .close, .newTodo, .today, .dayCalendar, .projects, .firstArea, .nextSidebarRow, .previousSidebarRow, .toggleRail])
         let keys = groups.flatMap(\.commands)
         for gone in [Command.ID.canvas, .files, .board, .calendar, .newUnderThis, .openInFiles, .open, .soil] {
             XCTAssertFalse(keys.contains { $0.id == gone }, "\(gone) does nothing on the sidebar's face")

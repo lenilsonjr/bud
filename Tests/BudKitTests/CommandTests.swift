@@ -37,6 +37,7 @@ final class CommandTests: XCTestCase {
             .firstArea: ("Areas, in the sidebar's order", .everywhere, Key("4", .command)),
             .nextSidebarRow: ("Next sidebar row", .everywhere, Key(.downArrow, .option)),
             .previousSidebarRow: ("Previous sidebar row", .everywhere, Key(.upArrow, .option)),
+            .toggleRail: ("Show or hide the calendar", .everywhere, Key("r", .command)),
             .check: ("Check", .list, Key(.space)),
             .trash: ("Move to the Trash", .list, Key(.delete, .command)),
             .closeProject: ("Close the project", .list, Key("[", .command)),
@@ -109,7 +110,7 @@ final class CommandTests: XCTestCase {
         XCTAssertTrue(listed.allSatisfy { !$0.inPlace })
         XCTAssertEqual(Command.menuScopes(), [.everywhere, .canvas, .document], "Files has no row of its own yet")
         let day = Command.menuScopes(dayFace: true).flatMap { Command.menu(in: $0, dayFace: true) }
-        XCTAssertEqual(day.map(\.id), [.goAnywhere, .capture, .goAnywhereDesktop, .shortcuts, .today, .dayCalendar, .projects, .firstArea, .closeOrReopen, .read])
+        XCTAssertEqual(day.map(\.id), [.goAnywhere, .capture, .goAnywhereDesktop, .shortcuts, .today, .dayCalendar, .projects, .firstArea, .toggleRail, .closeOrReopen, .read])
         XCTAssertEqual(Command.menuScopes(dayFace: true), [.everywhere, .document])
         XCTAssertEqual(Command.fileMenu(dayFace: true).map(\.id), [.newTodo], "New to-do takes New Window's place")
         XCTAssertEqual(Command.fileMenu(dayFace: false), [], "The classic face keeps New Window")

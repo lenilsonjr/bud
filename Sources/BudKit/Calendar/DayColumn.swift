@@ -64,9 +64,108 @@ public struct DayColumn: Equatable, Sendable {
 
 #if canImport(SwiftUI) && !os(tvOS)
 import SwiftUI
+import UniformTypeIdentifiers
 
-/// The day column the day page embeds: the hour labels down the left, a line each, timed to-dos
-/// on their thread's soft fill with an accent edge, events neutral, the now line where the clock is.
+/// The rail: the day column with its head, the day's name with Today and the arrows, the week
+/// strip with the shown day marked, then the hours. It follows the day page's shown day while
+/// that page is open; elsewhere it keeps a day of its own.
+struct RailView: View {
+    @ObservedObject var store: BudStore
+    /// Says where a block in hand or a to-do over the hours is, so the page can draw what
+    /// leaves the rail; nil when it lets go.
+    var onCarry: ((RailCarry?) -> Void)? = nil
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            RailHead(store: store)
+            MaybeScroll {
+                DayColumnView(column: store.railColumn, store: store, showsHead: false, onCarry: onCarry)
+                    .padding(.bottom, 24)
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 20)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(Theme.canvas)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("calendar-rail")
+    }
+}
+
+/// The rail's head: "Monday 30 November", Today and the arrows to the days around it, and the
+/// week strip under them.
+struct RailHead: View {
+    @ObservedObject var store: BudStore
+
+    var body: some View {
+        let day = store.railDay, calendar = store.calendar
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 6) {
+                Text(Rail.title(day, calendar: calendar))
+                    .textRole(.heading)
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                Button("Today") { store.showRailToday() }
+                    .buttonStyle(.budSecondary)
+                    .help("Back to today")
+                arrow("chevron.left", label: "Previous day") { store.stepRail(by: -1) }
+                arrow("chevron.right", label: "Next day") { store.stepRail(by: 1) }
+            }
+            HStack(spacing: 0) {
+                ForEach(Rail.week(containing: day, calendar: calendar), id: \.self) { date in
+                    weekDay(date, shown: calendar.isDate(date, inSameDayAs: day), calendar: calendar)
+                }
+            }
+            Theme.line.frame(height: 1)
+        }
+    }
+
+    private func weekDay(_ date: Date, shown: Bool, calendar: Calendar) -> some View {
+        Button { store.showRailDay(date) } label: {
+            VStack(spacing: 2) {
+                Text(Rail.weekdayLetter(date, calendar: calendar))
+                    .textStyle(TextStyle(typeface: .mono, size: 10, weight: 400))
+                    .foregroundStyle(shown ? Theme.onLeaf : Theme.text3)
+                Text("\(calendar.component(.day, from: date))")
+                    .textStyle(TextStyle(typeface: .text, size: 15, weight: 600))
+                    .foregroundStyle(shown ? Theme.onLeaf : Theme.text)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
+            .background(shown ? Theme.leafFill : .clear, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Rail.title(date, calendar: calendar))
+        .accessibilityAddTraits(shown ? .isSelected : [])
+    }
+
+    private func arrow(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .textRole(.label)
+                .foregroundStyle(Theme.text2)
+                .frame(width: 24, height: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(label)
+        .accessibilityLabel(label)
+    }
+}
+
+/// What the rail hands the page while something is in hand: a block's body, drawn under the
+/// pointer once it leaves the rail, or a to-do over the hours; the hint beside the pointer.
+/// The point is in the page's space, `Rail.pageSpace`.
+struct RailCarry: Equatable {
+    var entry: DayColumn.Entry?
+    var point: CGPoint
+    var hint: String?
+}
+
+/// The day column: the hour labels down the left, a line each, timed to-dos on their thread's
+/// soft fill with an accent edge, events neutral, the now line where the clock is.
 struct DayColumnView: View {
     let column: DayColumn
     /// The store the column's New to-do, a to-do dropped on it, or a block's edge pulled writes
@@ -74,9 +173,14 @@ struct DayColumnView: View {
     var store: BudStore? = nil
     /// Whether the column draws its own head with New to-do; off where the page draws one.
     var showsHead = true
+    /// Says where a block in hand or a to-do over the hours is, so the page can draw the block
+    /// off the column and the hint; nil when it lets go.
+    var onCarry: ((RailCarry?) -> Void)? = nil
     /// The block whose body is in hand and the slot it would land in; no slot while it is off
     /// the hours.
     @State private var carrying: (id: String, slot: HourSlot?)? = nil
+    /// The slot a to-do over the hours would land in.
+    @State private var hovering: HourSlot? = nil
 
     static let gutter: CGFloat = 32
     static let hourHeight: CGFloat = 52
@@ -101,6 +205,7 @@ struct DayColumnView: View {
         let span = Self.hourHeight * CGFloat(DayColumn.lastHour - DayColumn.firstHour)
         GeometryReader { geo in
             let width = geo.size.width - Self.gutter
+            let origin = geo.frame(in: .named(Rail.pageSpace)).origin
             ZStack(alignment: .topLeading) {
                 ForEach(Array(DayColumn.hours.enumerated()), id: \.offset) { index, label in
                     let top = Self.inset + CGFloat(index) * Self.hourHeight
@@ -112,14 +217,14 @@ struct DayColumnView: View {
                 }
                 ForEach(column.entries) { entry in
                     let top = Self.y(entry.start, span: span)
-                    ColumnBlock(entry: entry)
+                    ColumnBlock(entry: entry, progress: progress(entry))
                         // A to-do's block carries the bud menu; an event none.
                         .budMenu(ifAny: entry.isEvent ? nil : entry.block.entry, store: store, block: !entry.block.isDue)
                         // An event's block opens its details instead.
                         .eventDetails(entry.block.event, store: store)
                         .frame(width: max(10, width / CGFloat(entry.block.lanes) - 2), height: max(16, Self.y(entry.end, span: span) - top - 2))
                         .opacity(carrying?.id == entry.id ? Self.liftedOpacity : 1)
-                        .gesture(carry(entry, span: span), including: store?.carries(entry.block) == true ? .all : .subviews)
+                        .gesture(carry(entry, span: span, origin: origin), including: store?.carries(entry.block) == true ? .all : .subviews)
                         .overlay(alignment: .bottom) {
                             if let store, entry.block.event == nil, entry.end == entry.block.end,
                                store.tree.bud(entry.block.entry)?.stretches(calendar: store.calendar) == true {
@@ -130,8 +235,15 @@ struct DayColumnView: View {
                 }
                 if let carrying, let slot = carrying.slot, let entry = column.entries.first(where: { $0.id == carrying.id }) {
                     let top = Self.y(slot.start, span: span)
-                    ColumnBlock(entry: entry)
+                    ColumnBlock(entry: entry, progress: nil)
                         .overlay(RoundedRectangle(cornerRadius: Radius.chip, style: .continuous).stroke(Theme.leaf, lineWidth: 1.5))
+                        .frame(width: max(10, width - 2), height: max(16, Self.y(slot.start + slot.length, span: span) - top - 2))
+                        .offset(x: Self.gutter, y: top + 1)
+                        .allowsHitTesting(false)
+                }
+                if let slot = hovering {
+                    let top = Self.y(slot.start, span: span)
+                    GhostSlot(slot: slot)
                         .frame(width: max(10, width - 2), height: max(16, Self.y(slot.start + slot.length, span: span) - top - 2))
                         .offset(x: Self.gutter, y: top + 1)
                         .allowsHitTesting(false)
@@ -149,8 +261,12 @@ struct DayColumnView: View {
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
             .clipped()
             .coordinateSpace(name: Self.space)
-            .modifier(HourDrop(store: store) { point, length in
-                column.slot(atFraction: Double((point.y - Self.inset) / span), length: length)
+            .modifier(RailHourDrop(store: store, hovering: $hovering) { point in
+                column.railSlot(atFraction: Double((point.y - Self.inset) / span))
+            } onHover: { point, slot in
+                guard let point else { onCarry?(nil); return }
+                let hint = slot.flatMap { RailLanding.makeTime($0).hint(calendar: column.calendar) }
+                onCarry?(RailCarry(entry: nil, point: CGPoint(x: origin.x + point.x, y: origin.y + point.y), hint: hint))
             })
         }
         .frame(height: span + 2 * Self.inset)
@@ -167,24 +283,40 @@ struct DayColumnView: View {
         HourSlot.perMinute(span: span, hours: DayColumn.lastHour - DayColumn.firstHour)
     }
 
+    /// "1 of 4" on a to-do's block when it has to-dos inside.
+    private func progress(_ entry: DayColumn.Entry) -> String? {
+        guard let store, !entry.isEvent else { return nil }
+        let inside = store.tree.todosInside(entry.block.entry)
+        return Rail.progress(done: inside.filter(\.isDone).count, total: inside.count)
+    }
+
     /// The drag on a block's body: the ghost at the slot it would land in while it moves, the
     /// move when it lets go in the hours, and the time taken off when it lets go off the
-    /// column's leading edge, on the list or Pull from beside it.
-    private func carry(_ entry: DayColumn.Entry, span: CGFloat) -> some Gesture {
+    /// column's leading edge, on the page beside it. Off the column the page draws the block
+    /// under the pointer with the hint the landing gives.
+    private func carry(_ entry: DayColumn.Entry, span: CGFloat, origin: CGPoint) -> some Gesture {
         let perMinute = Self.perMinute(span)
-        func slot(_ value: DragGesture.Value) -> HourSlot? {
-            guard value.location.x >= 0 else { return nil }
-            return column.slot(moving: entry, by: Int((value.translation.height / perMinute).rounded()))
+        func landing(_ value: DragGesture.Value) -> RailLanding? {
+            column.landing(carrying: entry, by: Int((value.translation.height / perMinute).rounded()), onRail: value.location.x >= 0)
         }
         return BlockCarry.gesture(in: .named(Self.space)) { value in
-            carrying = (entry.id, slot(value))
+            let landed = landing(value)
+            if case .move(let slot) = landed {
+                carrying = (entry.id, slot)
+                onCarry?(nil)
+            } else {
+                carrying = (entry.id, nil)
+                let point = CGPoint(x: origin.x + value.location.x, y: origin.y + value.location.y)
+                onCarry?(RailCarry(entry: entry, point: point, hint: landed?.hint(calendar: column.calendar)))
+            }
         } ended: { value in
             carrying = nil
+            onCarry?(nil)
             guard let store else { return }
-            if let slot = slot(value) {
-                store.move(entry.block.entry, to: slot)
-            } else {
-                store.unschedule(entry.block.entry)
+            switch landing(value) {
+            case .move(let slot)?: store.move(entry.block.entry, to: slot)
+            case .unschedule?: store.unschedule(entry.block.entry)
+            case .makeTime?, nil: break
             }
         }
     }
@@ -192,6 +324,84 @@ struct DayColumnView: View {
     /// Where a minute of the day sits down a column of `span` points.
     private static func y(_ minutes: Int, span: CGFloat) -> CGFloat {
         inset + CGFloat(DayColumn.position(ofMinutes: minutes)) * span
+    }
+}
+
+/// Hours that take a to-do dragged from anywhere: while it hovers, the slot under the pointer
+/// shows as a ghost and the page shows the hint; dropped, the to-do takes that slot, half an
+/// hour long. Left off in a still picture, which cannot draw a drop destination.
+private struct RailHourDrop: ViewModifier {
+    @Environment(\.stillPicture) private var still
+    let store: BudStore?
+    @Binding var hovering: HourSlot?
+    let slot: (CGPoint) -> HourSlot?
+    let onHover: (CGPoint?, HourSlot?) -> Void
+
+    func body(content: Content) -> some View {
+        if still || store == nil {
+            content
+        } else {
+            content.onDrop(of: [.text], delegate: Delegate(store: store, hovering: $hovering, slot: slot, onHover: onHover))
+        }
+    }
+
+    private struct Delegate: DropDelegate {
+        let store: BudStore?
+        @Binding var hovering: HourSlot?
+        let slot: (CGPoint) -> HourSlot?
+        let onHover: (CGPoint?, HourSlot?) -> Void
+
+        func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: [.text]) }
+
+        func dropEntered(info: DropInfo) { hover(info) }
+
+        func dropUpdated(info: DropInfo) -> DropProposal? {
+            hover(info)
+            return DropProposal(operation: .move)
+        }
+
+        func dropExited(info: DropInfo) {
+            hovering = nil
+            onHover(nil, nil)
+        }
+
+        func performDrop(info: DropInfo) -> Bool {
+            let target = slot(info.location)
+            hovering = nil
+            onHover(nil, nil)
+            guard let store, let target, let provider = info.itemProviders(for: [.text]).first else { return false }
+            _ = provider.loadObject(ofClass: NSString.self) { object, _ in
+                guard let text = object as? NSString, let id = UUID(uuidString: text as String) else { return }
+                Task { @MainActor in
+                    guard store.tree.bud(id)?.isTodo == true else { return }
+                    _ = store.schedule(id, in: target)
+                }
+            }
+            return true
+        }
+
+        private func hover(_ info: DropInfo) {
+            let under = slot(info.location)
+            if under != hovering { hovering = under }
+            onHover(info.location, under)
+        }
+    }
+}
+
+/// The slot a to-do over the hours would land in: a leaf outline with the time it would take.
+private struct GhostSlot: View {
+    let slot: HourSlot
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Radius.chip, style: .continuous)
+        Text("\(CalendarDays.time(slot.start))-\(CalendarDays.time(slot.start + slot.length))")
+            .textStyle(TextStyle(typeface: .mono, size: 11, weight: 500))
+            .foregroundStyle(Theme.leaf)
+            .padding(.leading, 10)
+            .padding(.top, 3)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(Theme.leafSoft, in: shape)
+            .overlay(shape.stroke(Theme.leaf, lineWidth: 1.5))
     }
 }
 
@@ -216,28 +426,41 @@ enum BlockCarry {
 }
 
 /// One block of the column: a to-do in its thread's tone with a bar down its leading edge, an
-/// event in the neutral fill, read only.
-private struct ColumnBlock: View {
+/// event in the neutral fill, read only. Its time under the title where the block is tall
+/// enough, with "1 of 4" after it when the to-do has to-dos inside.
+struct ColumnBlock: View {
     let entry: DayColumn.Entry
+    var progress: String? = nil
 
     var body: some View {
         let block = entry.block
         let tone = entry.isEvent ? Theme.lineStrong : block.isLate ? Theme.rose : Color(block.tone.tone)
+        let ink = entry.isEvent ? Theme.text : block.isDone ? Theme.text3 : tone
         let shape = RoundedRectangle(cornerRadius: Radius.chip, style: .continuous)
-        Text(block.title)
-            .textStyle(TextStyle(typeface: .text, size: 12, weight: 500))
-            .foregroundStyle(entry.isEvent ? Theme.text : block.isDone ? Theme.text3 : tone)
-            .strikethrough(block.isDone, color: Theme.text3)
-            .lineLimit(1)
+        GeometryReader { geo in
+            VStack(alignment: .leading, spacing: 2) {
+                Text(block.title)
+                    .textStyle(TextStyle(typeface: .text, size: 12, weight: 500))
+                    .foregroundStyle(ink)
+                    .strikethrough(block.isDone, color: Theme.text3)
+                    .lineLimit(1)
+                if geo.size.height >= 36 {
+                    Text([block.time, progress].compactMap { $0 }.joined(separator: " · "))
+                        .textStyle(TextStyle(typeface: .mono, size: 10, weight: 400))
+                        .foregroundStyle(entry.isEvent ? Theme.text3 : ink)
+                        .lineLimit(1)
+                }
+            }
             .padding(.leading, 10)
             .padding(.trailing, 6)
             .padding(.top, 5)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(entry.isEvent ? Theme.line : Color(block.tone.soft), in: shape)
-            .overlay(alignment: .leading) { tone.frame(width: 2) }
-            .clipShape(shape)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(block.accessibilityText)
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+        }
+        .background(entry.isEvent ? Theme.line : Color(block.tone.soft), in: shape)
+        .overlay(alignment: .leading) { tone.frame(width: 2) }
+        .clipShape(shape)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(block.accessibilityText)
     }
 }
 #endif

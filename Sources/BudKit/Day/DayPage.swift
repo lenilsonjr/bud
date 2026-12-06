@@ -3,11 +3,11 @@ import SwiftUI
 
 /// A day: the date and the weekday with the arrows to the days around it, Left from when anything
 /// is, the to-dos whose `when` is the day with a line to add one, the journal below, Pull from
-/// when shown, and the day's calendar on the right. Today is the page as it opens; a past day
+/// when shown. The day's calendar is the rail beside the page, which follows the day shown;
+/// while it is closed, Due soon sits under Left from. Today is the page as it opens; a past day
 /// shows only what was done on it and its journal, read only; a future day takes to-dos for it
-/// and its journal opens on the day. A narrow page gives the list its room first: Pull from
-/// takes the calendar's place, or the calendar goes; at a compact width, an iPhone, neither
-/// shows beside the list and the calendar has its own row.
+/// and its journal opens on the day. At a compact width, an iPhone, Pull from does not show
+/// beside the list.
 struct DayPage: View {
     @ObservedObject var store: BudStore
     @Environment(\.compact) private var compact
@@ -15,7 +15,6 @@ struct DayPage: View {
     @State private var newTodo = ""
     @State private var newLine = ""
     @State private var filing: Bud?
-    @State private var width: CGFloat = .infinity
     /// Whether a bud hovers over the list, or over the page around it.
     @State private var overList = false
     @State private var overPage = false
@@ -36,6 +35,10 @@ struct DayPage: View {
                     header(plan)
                     if !plan.leftFrom.isEmpty {
                         leftFrom(plan).padding(.bottom, 20)
+                    }
+                    let due = store.dueSoonStrip
+                    if !due.isEmpty {
+                        dueSoon(due).padding(.bottom, 20)
                     }
                     VStack(alignment: .leading, spacing: 0) {
                         // A past day is read only: its rows take no click and no key. The list comes
@@ -64,19 +67,6 @@ struct DayPage: View {
                     .frame(width: PullFromColumn.width)
                     .frame(maxHeight: .infinity, alignment: .top)
                     .overlay(alignment: .leading) { Theme.line.frame(width: 1) }
-            }
-            if showsCalendar {
-                calendarColumn
-                    .frame(width: Self.calendarWidth)
-                    .frame(maxHeight: .infinity, alignment: .top)
-                    .overlay(alignment: .leading) { Theme.line.frame(width: 1) }
-            }
-        }
-        .background {
-            GeometryReader { proxy in
-                Color.clear
-                    .onAppear { width = proxy.size.width }
-                    .onChange(of: proxy.size.width) { _, now in width = now }
             }
         }
         // Read again on another day, and at midnight with the page open.
@@ -110,39 +100,8 @@ struct DayPage: View {
         }
     }
 
-    static let calendarWidth: CGFloat = 320
-    static let listMinWidth: CGFloat = 520
-
     /// Pull from beside the list when asked for, at any width but a compact one.
     private var showsPullFrom: Bool { !compact && store.pullFromShown }
-
-    /// The calendar beside the list where the list keeps its room: beside Pull from on a wide
-    /// page, in its place on a narrower one, and gone below that.
-    private var showsCalendar: Bool {
-        guard !compact else { return false }
-        let beside = Self.listMinWidth + Self.calendarWidth + (showsPullFrom ? PullFromColumn.width : 0)
-        return width >= beside
-    }
-
-    /// The day's calendar: today's timed to-dos and events by the hour.
-    private var calendarColumn: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Calendar")
-                    .textRole(.cardTitle)
-                    .foregroundStyle(Theme.text2)
-                Spacer(minLength: 8)
-                // A past day takes no new to-do, from the calendar either.
-                if store.shownKind != .past, let day = store.shownDayColumn.day { NewTodoButton(store: store, day: day) }
-            }
-            MaybeScroll {
-                DayColumnView(column: store.shownDayColumn, store: store, showsHead: false)
-            }
-        }
-        .padding(.horizontal, 20)
-        .padding(.top, 40)
-        .background(Theme.canvas)
-    }
 
     /// Each journal line with a key that stays with it: its place in the day as written, its
     /// time and its text.
@@ -232,6 +191,50 @@ struct DayPage: View {
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+    }
+
+    /// The open to-dos due within seven days, each with its area and deadline and Today. Not
+    /// shown while the rail is open beside the page.
+    private func dueSoon(_ buds: [Bud]) -> some View {
+        let lookup = store.pullFromLookup
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "flag").foregroundStyle(Theme.rose)
+                Text("Due soon").foregroundStyle(Theme.text2)
+            }
+            .textRole(.cardTitle)
+            ForEach(buds) { bud in
+                let parts = TodoRowParts(bud, in: lookup, mixesAreas: true, now: store.now, calendar: store.calendar)
+                HStack(spacing: 12) {
+                    Text(bud.text)
+                        .textRole(.body)
+                        .foregroundStyle(Theme.text)
+                        .lineLimit(1)
+                    if let area = parts.area {
+                        Text(area.shown)
+                            .textRole(.label)
+                            .foregroundStyle(Theme.text3)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 12)
+                    if let deadline = parts.deadline {
+                        Label(deadline.text, systemImage: "flag")
+                            .textRole(.label)
+                            .foregroundStyle(deadline.tone == .plain ? Theme.text3 : Theme.rose)
+                    }
+                    leftFromAction("Today", ink: Theme.leaf) { store.planToday(bud.id) }
+                        .disabled(bud.when.map { store.calendar.isDate($0, inSameDayAs: store.today) } ?? false)
+                }
+                .contentShape(Rectangle())
+                .budDraggable(bud.id)
+                .budMenu(bud.id, store: store, template: false)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("due-soon")
     }
 
     private func leftFromAction(_ title: String, ink: Color, action: @escaping () -> Void) -> some View {
