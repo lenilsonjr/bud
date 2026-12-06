@@ -18,7 +18,7 @@ extension BudStore {
                 Task { @MainActor in self?.putFile(new, back: path) }
             })
             return true
-        } catch VaultFiles.Failure.badName {
+        } catch VaultFiles.Failure.sameName {
             return false
         } catch VaultFiles.Failure.taken(let target) {
             toasts.show(Undoable(message: "“\(Self.fileName(target))” is already there", systemImage: "exclamationmark.triangle"))
@@ -64,11 +64,17 @@ extension BudStore {
             filesChanged += 1
             toasts.show(Undoable(message: "Trashed \(name)") { [weak self] in
                 Task { @MainActor in
-                    guard let trashed else { return }
-                    let back = root.appendingPathComponent(path)
-                    try? FileManager.default.createDirectory(at: back.deletingLastPathComponent(), withIntermediateDirectories: true)
-                    try? FileManager.default.moveItem(at: trashed, to: back)
-                    self?.filesChanged += 1
+                    guard let self else { return }
+                    do {
+                        guard let trashed else { throw VaultFiles.Failure.missing(path) }
+                        let back = root.appendingPathComponent(path)
+                        guard !FileManager.default.fileExists(atPath: back.path) else { throw VaultFiles.Failure.taken(path) }
+                        try FileManager.default.createDirectory(at: back.deletingLastPathComponent(), withIntermediateDirectories: true)
+                        try FileManager.default.moveItem(at: trashed, to: back)
+                        self.filesChanged += 1
+                    } catch {
+                        self.couldNotPutBack(path)
+                    }
                 }
             })
             #else
@@ -86,9 +92,17 @@ extension BudStore {
     /// Undo of a rename, a move or a trash: the file goes back where it was, if nothing has
     /// taken its place.
     private func putFile(_ path: String, back target: String) {
-        guard let root = vaultFolder else { return }
-        try? VaultFiles.move(path, to: target, in: root)
-        filesChanged += 1
+        guard let root = vaultFolder else { return couldNotPutBack(target) }
+        do {
+            try VaultFiles.move(path, to: target, in: root)
+            filesChanged += 1
+        } catch {
+            couldNotPutBack(target)
+        }
+    }
+
+    private func couldNotPutBack(_ path: String) {
+        toasts.show(Undoable(message: "Could not put back “\(Self.fileName(path))”", systemImage: "exclamationmark.triangle"))
     }
 
     private static func fileName(_ path: String) -> String {

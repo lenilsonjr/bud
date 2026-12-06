@@ -141,3 +141,59 @@ public enum FileMenuModel {
         }
     }
 }
+
+/// A menu item's words and its SF Symbol: one table for the bud menu and the file menu, so an
+/// item both carry reads and looks the same in each.
+public struct MenuLabel: Hashable, Sendable {
+    public let title: String
+    public let symbol: String
+
+    static let open = MenuLabel(title: "Open", symbol: "arrow.up.left.and.arrow.down.right")
+    static let rename = MenuLabel(title: "Rename…", symbol: "pencil")
+    static let moveTo = MenuLabel(title: "Move to…", symbol: "arrow.turn.down.right")
+    static let trash = MenuLabel(title: "Trash", symbol: "trash")
+}
+
+extension BudMenuItem {
+    public var label: MenuLabel {
+        switch self {
+        case .open: return .open
+        case .openAsFile: return MenuLabel(title: "Open as file", symbol: "doc.text")
+        case .rename: return .rename
+        case .chooseEmoji: return MenuLabel(title: "Choose an emoji…", symbol: "face.smiling")
+        case .removeEmoji: return MenuLabel(title: "Remove the emoji", symbol: "xmark.circle")
+        case .close: return MenuLabel(title: "Close", symbol: "checkmark.circle")
+        case .reopen: return MenuLabel(title: "Reopen", symbol: "circle")
+        case .today: return MenuLabel(title: "Today", symbol: "sun.max")
+        case .unschedule: return MenuLabel(title: "Unschedule", symbol: "clock.badge.xmark")
+        case .makeTodo: return MenuLabel(title: "Make a to-do", symbol: "checkmark.square")
+        case .addInside: return MenuLabel(title: "Add inside…", symbol: "plus")
+        case .moveEarlier: return MenuLabel(title: "Move earlier", symbol: "arrow.backward")
+        case .moveLater: return MenuLabel(title: "Move later", symbol: "arrow.forward")
+        case .moveTo: return .moveTo
+        case .tag: return MenuLabel(title: "Tag…", symbol: "number")
+        case .keepAsTemplate: return MenuLabel(title: "Keep as template", symbol: "square.on.square.dashed")
+        case .archive: return MenuLabel(title: "Archive", symbol: "archivebox")
+        case .trash: return .trash
+        }
+    }
+
+    /// Trash takes things away; every other item is plain.
+    public var destructive: Bool { self == .trash }
+}
+
+extension FileMenuItem {
+    public var label: MenuLabel {
+        switch self {
+        case .open: return .open
+        case .preview: return MenuLabel(title: "Preview", symbol: "eye")
+        case .reveal: return MenuLabel(title: "Reveal in Finder", symbol: "folder")
+        case .rename: return .rename
+        case .moveTo: return .moveTo
+        case .trash: return .trash
+        case .copyPath: return MenuLabel(title: "Copy path", symbol: "doc.on.doc")
+        }
+    }
+
+    public var destructive: Bool { self == .trash }
+}

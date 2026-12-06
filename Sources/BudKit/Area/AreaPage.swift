@@ -231,7 +231,7 @@ struct AreaPage: View {
         .opacity(gone ? 0.5 : 1)
         .background(selected == row.id ? Theme.leafSoft : Color.clear)
         .contentShape(Rectangle())
-        .modifier(Opens(row: row, select: { select(row) }, open: { open(row) }))
+        .modifier(Opens(row: row, renaming: renamingFile == row.id, select: { select(row) }, open: { open(row) }))
         .modifier(Drags(row: row, store: store))
         .modifier(menu(row))
         .accessibilityHint(gone ? AreaListing.awayText : "")
@@ -257,23 +257,26 @@ struct AreaPage: View {
     }
 
     /// Selecting a row or a card on a tap, opening it on a double tap, as List and Gallery share.
+    /// While the row's name is a field, the field takes every click and the row none.
     private struct Opens: ViewModifier {
         let row: ListingRow
+        var renaming = false
         let select: () -> Void
         let open: () -> Void
 
         func body(content: Content) -> some View {
+            let mask: GestureMask = renaming ? .subviews : .all
             content
                 #if os(macOS)
-                .onTapGesture(count: 2, perform: open)
-                .onTapGesture(perform: select)
+                .gesture(TapGesture(count: 2).onEnded(open), including: mask)
+                .gesture(TapGesture().onEnded(select), including: mask)
                 #else
                 // A tap opens on a touch screen; it selects as well, so Space previews from a
                 // keyboard.
-                .onTapGesture {
+                .gesture(TapGesture().onEnded {
                     select()
                     open()
-                }
+                }, including: mask)
                 #endif
                 .accessibilityElement(children: .combine)
                 .accessibilityAction { open() }
@@ -331,7 +334,7 @@ struct AreaPage: View {
         .background(
             RoundedRectangle(cornerRadius: 14, style: .continuous).fill(selected == row.id ? Theme.leafSoft : Color.clear))
         .contentShape(Rectangle())
-        .modifier(Opens(row: row, select: { select(row) }, open: { open(row) }))
+        .modifier(Opens(row: row, renaming: renamingFile == row.id, select: { select(row) }, open: { open(row) }))
         .modifier(Drags(row: row, store: store))
         .modifier(menu(row))
     }
@@ -437,35 +440,11 @@ struct AreaPage: View {
                 content.contextMenu {
                     ForEach(items, id: \.self) { item in
                         if item == .trash { Divider() }
-                        Button(Self.title(item), systemImage: Self.icon(item), role: item == .trash ? .destructive : nil) {
+                        Button(item.label.title, systemImage: item.label.symbol, role: item.destructive ? .destructive : nil) {
                             perform(item)
                         }
                     }
                 }
-            }
-        }
-
-        static func title(_ item: FileMenuItem) -> String {
-            switch item {
-            case .open: return "Open"
-            case .preview: return "Preview"
-            case .reveal: return "Reveal in Finder"
-            case .rename: return "Rename…"
-            case .moveTo: return "Move to…"
-            case .trash: return "Trash"
-            case .copyPath: return "Copy path"
-            }
-        }
-
-        static func icon(_ item: FileMenuItem) -> String {
-            switch item {
-            case .open: return "arrow.up.left.and.arrow.down.right"
-            case .preview: return "eye"
-            case .reveal: return "folder"
-            case .rename: return "pencil"
-            case .moveTo: return "arrow.turn.down.right"
-            case .trash: return "trash"
-            case .copyPath: return "doc.on.doc"
             }
         }
     }

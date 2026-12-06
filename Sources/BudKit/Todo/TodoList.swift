@@ -57,7 +57,8 @@ public struct TodoRowParts: Hashable, Sendable {
 
     public init(_ bud: Bud, in lookup: TodoLookup, mixesAreas: Bool, now: Date, calendar: Calendar = .current) {
         id = bud.id
-        title = bud.text
+        // Its own emoji before the name, as a rename from its card keeps one the name starts with.
+        title = AreaRow(bud).shown
         done = bud.isDone
         hasNote = lookup.note(of: bud.id) != nil
         count = TodoText.count(lookup.progress(of: bud.id))

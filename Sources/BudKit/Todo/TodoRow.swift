@@ -204,7 +204,8 @@ struct TodoCard: View {
         .shadow(color: Theme.shadow, radius: 8, y: 2)
         .onAppear { take() }
         .onChange(of: focus.renaming) { _, _ in take() }
-        .onChange(of: bud.id) { _, _ in draft = nil }
+        // The card shows another to-do: a name typed for the one before is kept, on that one.
+        .onChange(of: bud.id) { old, _ in commit(on: old) }
     }
 
     /// The title, or the field it becomes.
@@ -230,11 +231,11 @@ struct TodoCard: View {
                 }
                 .onAppear { naming = true }
         } else {
-            Text(bud.text)
+            Text(AreaRow(bud).shown)
                 .textRole(.heading)
                 .foregroundStyle(bud.isDone ? Theme.text3 : Theme.text)
                 .contentShape(Rectangle())
-                .onTapGesture { if store != nil { draft = bud.text } else { focus.close() } }
+                .onTapGesture { if store != nil { draft = AreaRow(bud).shown } else { focus.close() } }
                 .accessibilityAddTraits(.isButton)
                 .accessibilityHint(store != nil ? "Renames it" : "")
         }
@@ -244,13 +245,13 @@ struct TodoCard: View {
     private func take() {
         guard store != nil, focus.renaming == bud.id else { return }
         focus.renaming = nil
-        draft = bud.text
+        draft = AreaRow(bud).shown
     }
 
-    private func commit() {
+    private func commit(on id: UUID? = nil) {
         guard let text = draft else { return }
         draft = nil
-        store?.rename(bud.id, to: text)
+        store?.rename(id ?? bud.id, to: text)
     }
 }
 

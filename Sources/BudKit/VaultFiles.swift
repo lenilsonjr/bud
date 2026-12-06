@@ -5,25 +5,44 @@ import Foundation
 /// the vault's watch reads each change back.
 public enum VaultFiles {
     public enum Failure: Error, Equatable, Sendable {
-        /// The name is empty, the same, or not a file's name.
+        /// The name is empty, or not a file's name.
         case badName
+        /// The name is the one the file has: nothing to do.
+        case sameName
         /// Something already has that name.
         case taken(String)
         /// The file is not where the listing said.
         case missing(String)
     }
 
-    /// The name a file takes when it is renamed to `name`: typed without an extension, it keeps
-    /// its own. Nil for an empty name, one that names a folder path or a hidden file, or the name
-    /// it has.
+    /// The name a file takes when it is renamed to `name`: typed without its extension, it keeps
+    /// its own, so a dot inside a name ("Issue 2.5") is no extension unless it is the file's own
+    /// or one the system knows. Nil for an empty name, one that names a folder path or a hidden
+    /// file, or the name it has.
     public static func renamed(_ path: String, to name: String) -> String? {
+        try? checked(path, to: name)
+    }
+
+    /// `renamed`, saying why a name is refused: `sameName` for the name it has, `badName` for one
+    /// no file can take.
+    static func checked(_ path: String, to name: String) throws -> String {
         let typed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !typed.isEmpty, !typed.contains("/"), !typed.hasPrefix("."), typed != ".." else { return nil }
+        guard !typed.isEmpty, !typed.contains("/"), !typed.hasPrefix(".") else { throw Failure.badName }
         let old = (path as NSString).lastPathComponent
         let ext = (old as NSString).pathExtension
-        let new = (typed as NSString).pathExtension.isEmpty && !ext.isEmpty ? "\(typed).\(ext)" : typed
-        return new == old ? nil : new
+        let typedExt = (typed as NSString).pathExtension.lowercased()
+        let keepsTyped = ext.isEmpty || typedExt == ext.lowercased() || knownExtensions.contains(typedExt)
+        let new = keepsTyped ? typed : "\(typed).\(ext)"
+        guard new != old else { throw Failure.sameName }
+        return new
     }
+
+    /// The extensions a typed name may change a file to: the kinds the listing names, and a few
+    /// common documents beside them.
+    static let knownExtensions: Set<String> = [
+        "pdf", "png", "jpg", "jpeg", "gif", "heic", "webp", "tiff", "svg", "mov", "mp4", "m4v", "mp3", "m4a", "wav",
+        "aiff", "txt", "md", "csv", "xlsx", "numbers", "zip", "docx", "pages", "key", "pptx", "json", "html", "rtf",
+    ]
 
     /// The path `path` takes beside itself under the name `name`.
     public static func sibling(_ path: String, named name: String) -> String {
@@ -35,7 +54,7 @@ public enum VaultFiles {
     /// path.
     @discardableResult
     public static func rename(_ path: String, to name: String, in root: URL, files: FileManager = .default) throws -> String {
-        guard let new = renamed(path, to: name) else { throw Failure.badName }
+        let new = try checked(path, to: name)
         let target = sibling(path, named: new)
         try move(path, to: target, in: root, files: files)
         return target
@@ -67,7 +86,10 @@ public enum VaultFiles {
     public static func move(_ path: String, to target: String, in root: URL, files: FileManager = .default) throws {
         let source = root.appendingPathComponent(path), destination = root.appendingPathComponent(target)
         guard files.fileExists(atPath: source.path) else { throw Failure.missing(path) }
-        guard !files.fileExists(atPath: destination.path) else { throw Failure.taken(target) }
+        // On a volume that ignores case, a rename that changes only the case finds the file
+        // itself there: that is no other file taking the name.
+        let sameFile = target.lowercased() == path.lowercased()
+        guard sameFile || !files.fileExists(atPath: destination.path) else { throw Failure.taken(target) }
         try files.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
         try files.moveItem(at: source, to: destination)
     }

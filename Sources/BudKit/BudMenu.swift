@@ -25,12 +25,6 @@ struct BudMenu: ViewModifier {
     /// Offers Keep as template: where the menu offered it before the day face's rows had one.
     var template = true
 
-    #if !os(tvOS)
-    @State private var moving: Bud? = nil
-    @State private var tagging: Bud? = nil
-    @State private var choosing: Bud? = nil
-    #endif
-
     func body(content: Content) -> some View {
         if id == rootID {
             content
@@ -56,32 +50,14 @@ struct BudMenu: ViewModifier {
     #else
     private func attach(_ content: Content) -> some View {
         content
+            // Move to…, Tag… and Choose an emoji… open on the window's one modal card, so a row
+            // holds no presenter of its own.
             .contextMenu {
                 BudMenuItems(
                     id: id, store: store, onAdd: onAdd, onOpen: onOpen, reorder: reorder, onRename: onRename,
-                    template: template, onMove: { moving = store.tree.bud(id) }, onTag: { tagging = store.tree.bud(id) },
-                    onEmoji: { choosing = store.tree.bud(id) }
+                    template: template, onMove: { store.modal = .moveTo(id: id) }, onTag: { store.modal = .tag(id: id) },
+                    onEmoji: { store.modal = .emoji(id: id) }
                 )
-            }
-            .popover(item: $choosing) { bud in
-                AreaEmojiPicker(current: AreaRow(bud).emoji) { picked in
-                    store.pickEmoji(bud.id, picked)
-                    choosing = nil
-                }
-                #if os(iOS)
-                .presentationCompactAdaptation(.popover)
-                #endif
-            }
-            .sheet(item: $moving) { bud in MoveToPicker(store: store, bud: bud) }
-            .sheet(item: $tagging) { bud in
-                TagPicker(carried: bud.allTags, counts: store.tree.tagCounts()) { tag in
-                    store.addTag(bud.id, tag)
-                    tagging = nil
-                }
-                .padding(10)
-                #if os(iOS)
-                .presentationDetents([.medium])
-                #endif
             }
     }
     #endif
@@ -159,54 +135,38 @@ struct BudMenuItems: View {
         }
     }
 
-    @ViewBuilder private func button(_ item: BudMenuItem) -> some View {
+    private func button(_ item: BudMenuItem) -> some View {
+        Button(item.label.title, systemImage: item.label.symbol, role: item.destructive ? .destructive : nil) {
+            perform(item)
+        }
+    }
+
+    private func perform(_ item: BudMenuItem) {
         switch item {
         case .open:
-            Button("Open", systemImage: "arrow.up.left.and.arrow.down.right") {
-                if let onOpen { onOpen() } else if store.dayFace { store.openPage(id) } else { store.openAsFile(id) }
-            }
-        case .openAsFile:
-            Button("Open as file", systemImage: "doc.text") { store.openAsFile(id) }
+            if let onOpen { onOpen() } else if store.dayFace { store.openPage(id) } else { store.openAsFile(id) }
+        case .openAsFile: store.openAsFile(id)
         case .rename:
-            Button("Rename…", systemImage: "pencil") {
-                if let onRename { onRename() } else { store.rename(page: id) }
-            }
-        case .chooseEmoji:
-            Button("Choose an emoji…", systemImage: "face.smiling") { onEmoji?() }
-        case .removeEmoji:
-            Button("Remove the emoji", systemImage: "xmark.circle") { store.pickEmoji(id, nil) }
-        case .close:
-            Button("Close", systemImage: "checkmark.circle") { store.tick(id) }
-        case .reopen:
-            Button("Reopen", systemImage: "circle") { store.tick(id) }
-        case .today:
-            // What a drag on Today does, for a phone, where a list and Today are never on screen
-            // together.
-            Button("Today", systemImage: "sun.max") { store.land(id, on: .today) }
-        case .unschedule:
-            // What dragging a block off the hours does.
-            Button("Unschedule", systemImage: "clock.badge.xmark") { store.unschedule(id) }
-        case .makeTodo:
-            Button("Make a to-do", systemImage: "checkmark.square") { store.makeTodo(id) }
+            if let onRename { onRename() } else { store.rename(page: id) }
+        case .chooseEmoji: onEmoji?()
+        case .removeEmoji: store.pickEmoji(id, nil)
+        case .close, .reopen: store.tick(id)
+        // What a drag on Today does, for a phone, where a list and Today are never on screen
+        // together.
+        case .today: store.land(id, on: .today)
+        // What dragging a block off the hours does.
+        case .unschedule: store.unschedule(id)
+        case .makeTodo: store.makeTodo(id)
         case .addInside:
-            Button("Add inside…", systemImage: "plus") {
-                if let onAdd { onAdd() } else { store.modal = .add(parent: id) }
-            }
-        case .moveEarlier:
-            Button("Move earlier", systemImage: "arrow.backward") { store.shift(id, by: -1) }
-        case .moveLater:
-            Button("Move later", systemImage: "arrow.forward") { store.shift(id, by: 1) }
-        case .moveTo:
-            Button("Move to…", systemImage: "arrow.turn.down.right", action: onMove)
-        case .tag:
-            Button("Tag…", systemImage: "number") { onTag?() }
-        case .keepAsTemplate:
-            Button("Keep as template", systemImage: "square.on.square.dashed") { store.keepAsTemplate(id) }
-        case .archive:
-            // What a drop on the Archive row does, with its dialog and its Undo.
-            Button("Archive", systemImage: "archivebox") { store.fileInArchive(id) }
-        case .trash:
-            Button("Trash", systemImage: "trash", role: .destructive) { store.trash(id) }
+            if let onAdd { onAdd() } else { store.modal = .add(parent: id) }
+        case .moveEarlier: store.shift(id, by: -1)
+        case .moveLater: store.shift(id, by: 1)
+        case .moveTo: onMove()
+        case .tag: onTag?()
+        case .keepAsTemplate: store.keepAsTemplate(id)
+        // What a drop on the Archive row does, with its dialog and its Undo.
+        case .archive: store.fileInArchive(id)
+        case .trash: store.trash(id)
         }
     }
 }
