@@ -23,8 +23,10 @@ struct SourceEditor {
     var focusRequest = 0
     /// A key pressed with no modifier, before the text view acts on it; true when the page used it.
     let onKey: (KeyEquivalent) -> Bool
-    /// On iOS, the bar above the keyboard's way into the text view: a `SourceEditHandle`.
-    var editHandle: AnyObject?
+    #if os(iOS)
+    /// The bar above the keyboard's way into the text view.
+    var editHandle: SourceEditHandle?
+    #endif
 
     /// The read mode's shortest page, so switching does not move what is under the body.
     static let minHeight: CGFloat = 80
@@ -383,6 +385,15 @@ final class SourceTextView: NSTextView {
 // MARK: iOS
 
 #if os(iOS)
+extension SourceEditor {
+    /// The editor with the bar above the keyboard wired into its text view.
+    func editing(with handle: SourceEditHandle) -> SourceEditor {
+        var editor = self
+        editor.editHandle = handle
+        return editor
+    }
+}
+
 extension SourceEditor: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -410,7 +421,7 @@ extension SourceEditor: UIViewRepresentable {
         view.typingAttributes = coordinator.styler.base
         storage.setAttributedString(NSAttributedString(string: text, attributes: coordinator.styler.base))
         view.onKey = onKey
-        (editHandle as? SourceEditHandle)?.view = view
+        editHandle?.view = view
         _ = view.registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (view: SourceUITextView, _: UITraitCollection) in
             // A new text size: every font is made again at it.
             coordinator.styler.repaintAll(view.textStorage)
@@ -423,7 +434,7 @@ extension SourceEditor: UIViewRepresentable {
         let coordinator = context.coordinator
         coordinator.parent = self
         view.onKey = onKey
-        (editHandle as? SourceEditHandle)?.view = view
+        editHandle?.view = view
         let storage = view.textStorage
         coordinator.follow(tree, version: treeVersion, in: storage)
         if coordinator.differs(text, from: storage) {

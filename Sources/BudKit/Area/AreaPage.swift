@@ -492,9 +492,9 @@ struct AreaPage: View {
 
     static func icon(_ kind: ListingRow.Kind) -> String {
         switch kind {
-        case .folder: return "folder"
-        case .project: return "checklist"
-        case .document: return "doc.text"
+        case .folder: return PageKind.folder.symbol
+        case .project: return PageKind.project.symbol
+        case .document: return PageKind.document.symbol
         case .file: return "doc"
         case .repository: return "arrow.triangle.branch"
         }

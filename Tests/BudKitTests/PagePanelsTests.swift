@@ -325,17 +325,17 @@ final class PagePanelsStoreTests: XCTestCase {
         let (store, _) = await loaded()
         let threads = store.tree.children(of: rootID)
         let target = threads[0], from = threads[1]
-        XCTAssertEqual(store.backlinks(to: target.id), [])
+        XCTAssertEqual(store.linkedFrom(target.id), [])
         store.setBody(from.id, "Settle [[\(target.text)]] first.")
         await store.settle()
-        let rows = store.backlinks(to: target.id)
-        XCTAssertEqual(rows.map(\.from), [from.id])
-        XCTAssertEqual(rows, store.tree.backlinks(to: target.id))
+        let rows = store.linkedFrom(target.id)
+        XCTAssertEqual(rows.map(\.source), [.bud(from.id)])
+        XCTAssertEqual(rows, store.tree.linkedFrom(target.id))
         store.center = target.id
-        XCTAssertEqual(store.backlinks(to: target.id), rows, "The same rows until the tree changes")
+        XCTAssertEqual(store.linkedFrom(target.id), rows, "The same rows until the tree changes")
         store.setBody(from.id, "Nothing links any more.")
         await store.settle()
-        XCTAssertEqual(store.backlinks(to: target.id), [])
+        XCTAssertEqual(store.linkedFrom(target.id), [])
     }
 
     func testTheSourcePanelReadsTheFileThroughTheVault() async throws {

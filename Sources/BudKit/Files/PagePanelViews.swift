@@ -265,7 +265,8 @@ struct WhereItLivesPanel: View {
 }
 
 /// The buds whose body links to this page, each with where it lives; a click goes to that bud,
-/// and the sentence the link sits in is its help. The store keeps the rows between changes of
+/// and the line the link sits in is its help. The rows are the pages of `linkedFrom`, the same
+/// read the list under the body draws. The store keeps the rows between changes of
 /// the tree, so a publish while typing does not read every bud again.
 struct LinkedFromPanel: View {
     let id: UUID
@@ -274,19 +275,22 @@ struct LinkedFromPanel: View {
 
     var body: some View {
         if store.tree.bud(id) != nil {
-            let links = store.backlinks(to: id)
+            let links: [(UUID, String)] = store.linkedFrom(id).compactMap { row in
+                if case .bud(let from) = row.source { return (from, row.line) }
+                return nil
+            }
             PanelView(panel: .linkedFrom, store: store, meta: links.isEmpty ? nil : "\(links.count)") {
                 VStack(alignment: .leading, spacing: 1) {
-                    ForEach(links) { link in
+                    ForEach(links, id: \.0) { from, line in
                         PanelRow(
-                            title: store.tree.title(of: link.from), meta: store.tree.trail(of: link.from).last ?? "",
-                            action: { store.center = link.from }
+                            title: store.tree.title(of: from), meta: store.tree.trail(of: from).last ?? "",
+                            action: { store.center = from }
                         ) {
                             Image(systemName: "arrow.turn.down.right")
                                 .textRole(.caption)
                                 .foregroundStyle(Theme.text3)
                         }
-                        .help(link.sentence)
+                        .help(line)
                     }
                     if links.isEmpty {
                         Text("Nothing links here yet.")

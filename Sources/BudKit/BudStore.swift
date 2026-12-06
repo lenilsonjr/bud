@@ -26,7 +26,6 @@ public final class BudStore: ObservableObject {
         didSet {
             treeGeneration += 1
             links = LinkGraph(tree)
-            backlinkCache = [:]
             linkedCache = [:]
             projectCache = nil
             projectKnown = [:]
@@ -40,11 +39,8 @@ public final class BudStore: ObservableObject {
     }
     /// Which buds link to which, read again whenever the tree changes.
     @Published public private(set) var links = LinkGraph()
-    /// The rows of Linked from, kept from the first ask until the tree changes, so a page does
-    /// not read every body again on each publish.
-    private var backlinkCache: [UUID: [Backlink]] = [:]
-    /// The rows under a page's body, pages and journal lines, kept until the tree or a journal
-    /// read changes.
+    /// The rows of Linked from, pages and journal lines, kept from the first ask until the tree
+    /// or a journal read changes, so a page does not read every body again on each publish.
     private var linkedCache: [UUID: [LinkedLine]] = [:]
     /// The Projects view's lines for a day, kept until the tree or the day changes.
     private var projectCache: (day: Date, lines: [Tree.ProjectLine])?
@@ -246,7 +242,8 @@ public final class BudStore: ObservableObject {
     @Published public private(set) var pastJournal: [String: [JournalLine]] = [:] {
         didSet { linkedCache = [:] }
     }
-    /// The day `pastJournal` was read on, so it is read once a day.
+    /// The day `pastJournal` was read on, so it is read once a day; nil until it is read, and
+    /// again after a read that failed, so the next ask reads it.
     private var pastJournalRead: String?
     /// The moment `journal` was read for: its lines belong to that day.
     public private(set) var journalDate: Date?
@@ -451,6 +448,7 @@ public final class BudStore: ObservableObject {
                 await self?.reload()
                 await self?.reloadJournal()
                 await self?.reloadShownJournal()
+                await self?.rereadPastJournal()
                 await self?.soil?.reloadShared()
                 await self?.reloadTriggers()
                 await self?.reloadLayout()
@@ -523,6 +521,7 @@ public final class BudStore: ObservableObject {
                 await self?.reload()
                 await self?.reloadJournal()
                 await self?.reloadShownJournal()
+                await self?.rereadPastJournal()
             }
         }
     }
@@ -632,19 +631,12 @@ public final class BudStore: ObservableObject {
 
     public var centerTrail: [UUID] { Array(tree.ancestors(of: center).reversed()) + [center] }
 
-    /// The buds whose body links to a page, read once per change of the tree.
-    public func backlinks(to id: UUID) -> [Backlink] {
-        if let known = backlinkCache[id] { return known }
-        let found = tree.backlinks(to: id)
-        backlinkCache[id] = found
-        return found
-    }
-
     /// How many days before today a page's Linked from reads the journal.
     public static let linkedJournalDays = 90
 
-    /// Reads the journal of today and the days before for Linked from, once a day. A day the vault
-    /// cannot read counts as one with no lines.
+    /// Reads the journal of today and the days before for Linked from, once a day, the days side
+    /// by side. A day the vault cannot read keeps what was read of it before and leaves the
+    /// journal unread, so the next ask reads it again.
     public func readPastJournal() async {
         let today = JournalLine.day(now)
         guard pastJournalRead != today else { return }
@@ -652,13 +644,36 @@ public final class BudStore: ObservableObject {
         await settle()
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .current
+        let dates = (0...Self.linkedJournalDays).compactMap { calendar.date(byAdding: .day, value: -$0, to: now) }
+        let vault = self.vault
+        let read = await withTaskGroup(of: (String, [JournalLine]?).self) { group in
+            for date in dates {
+                group.addTask { (JournalLine.day(date), try? await vault.journal(date)) }
+            }
+            var out: [(String, [JournalLine]?)] = []
+            for await day in group { out.append(day) }
+            return out
+        }
         var out: [String: [JournalLine]] = [:]
-        for back in 0...Self.linkedJournalDays {
-            guard let date = calendar.date(byAdding: .day, value: -back, to: now),
-                  let lines = try? await vault.journal(date), !lines.isEmpty else { continue }
-            out[JournalLine.day(date)] = lines
+        var failed = false
+        for (day, lines) in read {
+            if let lines {
+                if !lines.isEmpty { out[day] = lines }
+            } else {
+                failed = true
+                if let known = pastJournal[day] { out[day] = known }
+            }
         }
         pastJournal = out
+        if failed, pastJournalRead == today { pastJournalRead = nil }
+    }
+
+    /// Reads the journal for Linked from again after the vault changed or a sync wrote to it,
+    /// when it has been read before.
+    private func rereadPastJournal() async {
+        guard pastJournalRead != nil else { return }
+        pastJournalRead = nil
+        await readPastJournal()
     }
 
     /// Every page and journal line that links to a page: today's journal as it shows when the
