@@ -10,8 +10,8 @@ public struct EverythingRow: Hashable, Sendable, Identifiable {
     public let kind: Kind
     public let name: String
     public let emoji: String?
-    /// "48" beside an area or a folder, what it holds; "6 to-dos" beside a project, its open
-    /// to-dos. Nil for none.
+    /// "48" beside an area or a folder, everything it holds, to-dos included; "6 to-dos" beside a
+    /// project, its open to-dos. Nil for none.
     public let count: String?
     /// Whether the row has rows inside it, so a chevron opens it.
     public let opens: Bool
@@ -19,9 +19,10 @@ public struct EverythingRow: Hashable, Sendable, Identifiable {
 }
 
 /// The whole vault as one tree, told from the tree alone so it tests on any platform: each area
-/// in the sidebar's order, and inside an open area or folder its folders first, then its
-/// projects and documents in their order. A plain to-do is no page and is left to the To-dos
-/// view; a closed bud is in the Archive.
+/// in the sidebar's order, and inside any open row its folders first, then its projects and
+/// documents in their order, so every page is reachable, a page under a document or a project
+/// too. A plain to-do is no page and is left to the To-dos view; a closed bud is in the Archive.
+/// The count beside an area or a folder is everything held below it, to-dos included.
 public enum EverythingTree {
     public static func rows(
         tree: Tree, isFolder: (UUID) -> Bool, isProject: (UUID) -> Bool, open: Set<UUID>
@@ -46,7 +47,7 @@ public enum EverythingTree {
         var out: [EverythingRow] = []
         func add(_ bud: Bud, _ kind: EverythingRow.Kind, depth: Int) {
             let named = AreaRow(bud)
-            let below = kind == .area || kind == .folder ? inside(bud.id) : []
+            let below = inside(bud.id)
             let isOpen = !below.isEmpty && open.contains(bud.id)
             let count: String?
             switch kind {
