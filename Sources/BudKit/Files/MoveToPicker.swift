@@ -23,7 +23,7 @@ struct MoveToPicker: View {
         self.store = store
         subject = bud.text
         heading = "Move to…"
-        action = "move here"
+        action = "move"
         find = { tree, query in MoveTargets(tree: tree).matching(query, for: bud.id) }
         pick = { [store] parent in store.move(bud.id, under: parent) }
     }
@@ -34,7 +34,7 @@ struct MoveToPicker: View {
         self.store = store
         subject = name
         heading = "Move to…"
-        action = "move here"
+        action = "move"
         // Only an area or a folder holds files; any other bud is a file of its own.
         find = { [store] tree, query in VaultFiles.targets(MoveTargets(tree: tree).matching(query, for: UUID()), isFolder: { store.isFolder($0) }) }
         pick = { [store] parent in store.moveFile(path, into: parent) }

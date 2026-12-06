@@ -2,71 +2,104 @@
 import SwiftUI
 
 /// The Archive: finished chapters, the threads under Everything that are closed. Nothing is moved
-/// here by hand: closing a thread files it, reopening it takes it back out. A tap opens it.
+/// here by hand: closing a thread files it, reopening it takes it back out. A tap opens it; its
+/// menu opens it, reopens it, copies its link or moves it to the Trash.
 struct ArchivePage: View {
     @ObservedObject var store: BudStore
+    @Environment(\.compact) private var compact
 
     var body: some View {
         let threads = store.tree.archived()
-        MaybeScroll {
-            VStack(alignment: .leading, spacing: 24) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("PLACE")
-                        .textRole(.eyebrow)
-                        .foregroundStyle(Theme.leaf)
-                    Text("Archive")
-                        .textRole(.title)
-                        .foregroundStyle(Theme.text)
-                    Text(threads.count == 1 ? "1 finished chapter" : "\(threads.count) finished chapters")
-                        .textRole(.caption)
-                        .foregroundStyle(Theme.text3)
-                }
-                if threads.isEmpty {
-                    Text("No finished chapters yet. Close a thread and it lands here; reopen it and it goes back.")
-                        .textRole(.body)
-                        .foregroundStyle(Theme.text3)
-                } else {
-                    VStack(alignment: .leading, spacing: 2) {
-                        ForEach(threads) { thread in
-                            row(thread)
-                        }
+        PlacePage(title: "Archive", store: store) {
+            PlaceHead(PlaceText.archive(count: threads.count, compact: compact))
+            if threads.isEmpty {
+                Text("Close a thread and it lands here; reopen it and it goes back.")
+                    .textRole(.body)
+                    .foregroundStyle(Theme.text3)
+            } else {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(threads) { thread in
+                        row(thread)
                     }
                 }
             }
-            .pageColumn()
         }
     }
 
     private func row(_ thread: Bud) -> some View {
         let inside = store.tree.descendants(of: thread.id).count
         let lede = store.tree.lede(of: thread.id)
-        return HStack(alignment: .top, spacing: 8) {
+        // Neither the area a chapter came from nor the day it closed is recorded yet; the line
+        // and the menu name them once the tree keeps them.
+        let caption = PlaceText.archiveCaption(area: nil, closed: nil, inside: inside, compact: compact)
+        return HStack(alignment: .top, spacing: 12) {
             RowMark(bud: thread, onTick: { store.tick(thread.id) })
             VStack(alignment: .leading, spacing: 2) {
                 Text(thread.text)
                     .textRole(.body)
-                    .strikethrough()
-                    .foregroundStyle(Theme.text3)
-                if !lede.isEmpty {
+                    .foregroundStyle(Theme.text2)
+                if !compact, !lede.isEmpty {
                     Text(lede)
-                        .textRole(.caption)
+                        .textRole(.body)
                         .lineLimit(2)
                         .foregroundStyle(Theme.text3)
                 }
+                if !caption.isEmpty {
+                    Text(caption)
+                        .textRole(.mono)
+                        .foregroundStyle(Theme.text3)
+                }
             }
-            Spacer()
-            if inside > 0 {
-                NeutralTag(inside == 1 ? "1 inside" : "\(inside) inside")
+            Spacer(minLength: 8)
+            if !compact, inside > 0 {
+                CountBadge(count: inside)
             }
         }
-        .textRole(.label)
-        .padding(.vertical, 10)
-        .padding(.leading, 10)
-        .padding(.trailing, 8)
+        .padding(.vertical, 12)
+        .padding(.horizontal, 12)
         .rowHairline()
         .contentShape(Rectangle())
         .onTapGesture { store.openAsFile(thread.id) }
-        .budMenu(thread.id, store: store)
+        .contextMenu { ArchiveMenuItems(id: thread.id, area: nil, store: store) }
+    }
+}
+
+/// A finished chapter's menu, from `ArchiveMenuModel.items`: Open, Reopen in its area, Copy
+/// link, a line, Move to Trash, each with its keys.
+struct ArchiveMenuItems: View {
+    let id: UUID
+    let area: String?
+    @ObservedObject var store: BudStore
+
+    var body: some View {
+        ForEach(MenuLayout.rows(ArchiveMenuModel.items(area: area)), id: \.item) { row in
+            if row.dividerBefore { Divider() }
+            Button(row.item.label.title, systemImage: row.item.label.symbol, role: row.item.destructive ? .destructive : nil) {
+                perform(row.item)
+            }
+            .keyboardShortcut(Self.keys(row.item))
+        }
+    }
+
+    private func perform(_ item: ArchiveMenuItem) {
+        switch item {
+        // Under the Archive's row, the chapter's page, as a tap opens it.
+        case .open: store.openAsFile(id)
+        case .reopen: store.tick(id)
+        case .copyLink:
+            if let bud = store.tree.bud(id) { copyToPasteboard(PlaceText.link(to: bud, in: store.tree)) }
+        case .trash: store.trash(id)
+        }
+    }
+
+    /// The keys `ArchiveMenuItem.shortcut` names.
+    static func keys(_ item: ArchiveMenuItem) -> KeyboardShortcut {
+        switch item {
+        case .open: return KeyboardShortcut(.return, modifiers: [])
+        case .reopen: return KeyboardShortcut("r", modifiers: [.command, .shift])
+        case .copyLink: return KeyboardShortcut("l", modifiers: .command)
+        case .trash: return KeyboardShortcut(.delete, modifiers: .command)
+        }
     }
 }
 #endif

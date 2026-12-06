@@ -2,73 +2,100 @@
 import SwiftUI
 
 /// The Trash: every branch trashed and not yet restored or deleted, newest first. Restore puts a
-/// branch back where it was; Delete and Empty trash ask first, since nothing undoes them.
+/// branch back where it was and Delete… drops one for good, neither asking; Empty Trash… asks
+/// once, since it takes everything.
 struct TrashPage: View {
     @ObservedObject var store: BudStore
+    @Environment(\.compact) private var compact
+    @State private var hovered: UUID?
 
     var body: some View {
-        let branches = store.tree.trashed.reversed()
-        MaybeScroll {
-            VStack(alignment: .leading, spacing: 24) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("PLACE")
-                        .textRole(.eyebrow)
-                        .foregroundStyle(Theme.leaf)
-                    Text("Trash")
-                        .textRole(.title)
-                        .foregroundStyle(Theme.text)
-                    Text(branches.count == 1 ? "1 branch" : "\(branches.count) branches")
-                        .textRole(.caption)
-                        .foregroundStyle(Theme.text3)
-                }
-                if branches.isEmpty {
-                    Text("Nothing in the trash. A trashed branch waits here until you restore it or delete it for good.")
-                        .textRole(.body)
-                        .foregroundStyle(Theme.text3)
-                } else {
-                    VStack(alignment: .leading, spacing: 2) {
-                        ForEach(Array(branches)) { branch in
-                            row(branch)
-                        }
+        let branches = Array(store.tree.trashed.reversed())
+        PlacePage(title: "Trash", store: store) {
+            PlaceHead(PlaceText.trash(count: branches.count, compact: compact)) {
+                if !branches.isEmpty {
+                    Button { perform(.emptyTrash) } label: {
+                        BudButtonLabel(title: TrashAction.emptyTrash.title, systemImage: "trash")
                     }
-                    HStack {
-                        Spacer()
-                        Button { store.modal = .deleteForever(id: nil) } label: { BudButtonLabel(title: "Empty trash") }
-                            .buttonStyle(.budSecondary)
+                    .buttonStyle(.budDangerSecondary)
+                }
+            }
+            if branches.isEmpty {
+                Text("Nothing in the trash. A trashed branch waits here until you restore it or delete it for good.")
+                    .textRole(.body)
+                    .foregroundStyle(Theme.text3)
+            } else {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(branches) { branch in
+                        row(branch)
                     }
                 }
             }
-            .pageColumn()
+        }
+    }
+
+    /// Restore and Delete… act at once; Empty Trash… raises the one dialog that asks.
+    private func perform(_ action: TrashAction) {
+        switch action {
+        case .restore(let id): store.restore(id)
+        case .delete(let id): store.deleteForever(id)
+        case .emptyTrash: store.modal = .deleteForever(id: nil)
         }
     }
 
     private func row(_ branch: TrashedBranch) -> some View {
-        HStack(alignment: .top, spacing: 8) {
-            Image(systemName: "trash")
-                .textRole(.caption)
+        let shows = hovered == branch.id || !Self.hovers
+        return HStack(alignment: .top, spacing: 12) {
+            Image(systemName: Self.symbol(branch))
+                .textRole(.body)
                 .foregroundStyle(Theme.text3)
-                .frame(width: 16, height: 18)
+                .frame(width: 18, height: 20)
             VStack(alignment: .leading, spacing: 2) {
+                if let crumb = PlaceText.trashCrumb(branch, in: store.tree) {
+                    Text(crumb)
+                        .textRole(.caption)
+                        .foregroundStyle(Theme.text3)
+                }
                 Text(branch.head.text)
                     .textRole(.body)
                     .foregroundStyle(Theme.text)
                 Text(Self.caption(branch, now: store.now))
-                    .textRole(.caption)
+                    .textRole(.mono)
                     .foregroundStyle(Theme.text3)
             }
-            Spacer()
-            Button("Restore") { store.restore(branch.id) }
-                .buttonStyle(.bordered)
-            Button("Delete") { store.modal = .deleteForever(id: branch.id) }
-                .buttonStyle(.bordered)
-                .tint(Theme.rose)
+            Spacer(minLength: 8)
+            if shows {
+                Button { perform(.restore(branch.id)) } label: {
+                    BudButtonLabel(title: TrashAction.restore(branch.id).title, systemImage: "arrow.uturn.backward")
+                }
+                .buttonStyle(.budSecondary)
+                Button { perform(.delete(branch.id)) } label: {
+                    BudButtonLabel(title: TrashAction.delete(branch.id).title, systemImage: "xmark")
+                }
+                .buttonStyle(.budDangerSecondary)
+            }
         }
-        .textRole(.label)
-        .padding(.vertical, 10)
-        .padding(.leading, 10)
-        .padding(.trailing, 8)
+        .padding(.vertical, 12)
+        .padding(.horizontal, 12)
+        .background(hovered == branch.id ? Theme.raised : .clear, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
         .rowHairline()
         .contentShape(Rectangle())
+        .onHover { inside in hovered = inside ? branch.id : (hovered == branch.id ? nil : hovered) }
+    }
+
+    /// Whether the row's buttons wait for the pointer: the Mac. Touch shows them always.
+    private static var hovers: Bool {
+        #if os(macOS)
+        return true
+        #else
+        return false
+        #endif
+    }
+
+    /// The branch's kind: a to-do's box, a folder for one with buds inside, a page otherwise.
+    static func symbol(_ branch: TrashedBranch) -> String {
+        if branch.head.isTodo { return "square" }
+        return branch.inside > 0 ? "folder" : "doc.text"
     }
 
     /// "Trashed Today · 09:14 · 3 inside"; a lone bud has no count.
@@ -104,7 +131,7 @@ struct DeleteForeverDialog: View {
                 Button { store.modal = nil } label: { BudButtonLabel(title: "Keep") }
                     .buttonStyle(.budSecondary)
                     .keyboardShortcut(.cancelAction)
-                Button(action: delete) { BudButtonLabel(title: id == nil ? "Empty trash" : "Delete") }
+                Button(action: delete) { BudButtonLabel(title: id == nil ? "Empty Trash" : "Delete") }
                     .buttonStyle(.budDestructive)
                     .keyboardShortcut(.defaultAction)
             }
