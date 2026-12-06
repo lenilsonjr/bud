@@ -52,7 +52,13 @@ struct InlineAddBar: View {
             .accessibilityLabel(bar.todo ? "Switch to note" : "Switch to to-do")
             .accessibilityValue(bar.todo ? "To-do" : "Note")
             .accessibilityIdentifier("inline-add-kind")
-            TextField(placeholder, text: $bar.text)
+            if let link = bar.link, let item = LinkParser.parse(link) {
+                // The pasted link, set, while its title is typed.
+                Button { bar.dropLink() } label: { LinkedItemChip(item: item, shown: item.shown ?? item.service.name) }
+                    .buttonStyle(.plain)
+                    .help("Remove the link")
+            }
+            TextField(bar.link == nil ? placeholder : "Title", text: $bar.text)
                 .textFieldStyle(.plain)
                 .textRole(.body)
                 .foregroundStyle(Theme.text)

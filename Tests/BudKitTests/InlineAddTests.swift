@@ -55,3 +55,64 @@ final class InlineAddTests: XCTestCase {
         XCTAssertEqual(InlineAdd(under: thread.id, todo: false).placeholder(in: t), "Add under \(thread.text)")
     }
 }
+
+final class InlineAddLinkTests: XCTestCase {
+    func testALinearLinkPlantsTitledFromItsSlugWithTheLinkSet() {
+        var bar = InlineAdd(under: rootID, todo: true)
+        bar.text = "  https://linear.app/fieldnotes/issue/ABC-123/fix-the-welcome-email "
+        let typed = bar.take()
+        XCTAssertEqual(typed?.title, "Fix the welcome email")
+        XCTAssertEqual(typed?.link, URL(string: "https://linear.app/fieldnotes/issue/ABC-123/fix-the-welcome-email"))
+    }
+
+    func testALinkWithNoTitleWaitsForOneAndGoesOnTheNextLine() {
+        var bar = InlineAdd(under: rootID, todo: true)
+        bar.text = "https://github.com/fieldnotes/press/pull/482"
+        XCTAssertNil(bar.take(), "no title yet: nothing is planted")
+        XCTAssertEqual(bar.text, "", "the field empties for the title")
+        XCTAssertEqual(bar.link, URL(string: "https://github.com/fieldnotes/press/pull/482"))
+        bar.text = "Review the archive pull request"
+        let typed = bar.take()
+        XCTAssertEqual(typed?.title, "Review the archive pull request")
+        XCTAssertEqual(typed?.link, URL(string: "https://github.com/fieldnotes/press/pull/482"))
+        bar.planted(UUID())
+        XCTAssertNil(bar.link, "the next line starts with no link")
+    }
+
+    func testOtherLinesAndNotesStayPlain() {
+        XCTAssertEqual(InlineAdd.read("https://example.org/drafts/7", link: nil), .plant(title: "https://example.org/drafts/7", link: nil))
+        XCTAssertEqual(InlineAdd.read("Write the welcome email", link: nil), .plant(title: "Write the welcome email", link: nil))
+        XCTAssertNil(InlineAdd.read("   ", link: nil))
+        XCTAssertEqual(InlineAdd.read("app.clickup.com/t/86b1xq7rd", link: nil), .waitForTitle(link: URL(string: "https://app.clickup.com/t/86b1xq7rd")!), "typed without its scheme")
+        var note = InlineAdd(under: rootID, todo: false)
+        note.text = "https://github.com/fieldnotes/press/pull/482"
+        XCTAssertEqual(note.take()?.title, "https://github.com/fieldnotes/press/pull/482", "a note keeps the link as its text")
+        XCTAssertNil(note.link)
+    }
+
+    func testDroppingAWaitingLinkLeavesAPlainTitle() {
+        var bar = InlineAdd(under: rootID, todo: true)
+        bar.text = "https://app.clickup.com/t/86b1xq7rd"
+        _ = bar.take()
+        bar.dropLink()
+        bar.text = "Quote the sponsor slot"
+        XCTAssertNil(bar.take()?.link)
+    }
+}
+
+#if canImport(SwiftUI)
+@MainActor
+final class InlineAddStoreTests: XCTestCase {
+    func testAddingALinkedItemSavesTheLinkOnTheTodo() async throws {
+        let store = BudStore(vault: MemoryVault(tree: Tree.seed()))
+        await store.reload()
+        let link = try XCTUnwrap(URL(string: "https://linear.app/fieldnotes/issue/ABC-123/fix-the-welcome-email"))
+        let bud = try XCTUnwrap(store.addToday("Fix the welcome email", link: link))
+        XCTAssertEqual(bud.text, "Fix the welcome email")
+        XCTAssertEqual(TodoText.firstURL(in: bud.body), link)
+        let row = TodoRowParts(bud, in: TodoLookup(store.tree), mixesAreas: false, now: store.now)
+        XCTAssertEqual(row.linked?.shown, "ABC-123")
+        await store.settle()
+    }
+}
+#endif

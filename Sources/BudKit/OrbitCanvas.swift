@@ -524,8 +524,10 @@ public struct OrbitCanvas: View {
     }
 
     private func plantFromBar() {
-        guard var current = bar, let line = current.line else { return }
-        guard let bud = store.add(line, todo: current.todo, under: current.parent) else { return }
+        guard var current = bar else { return }
+        // A pasted link with no title waits in the bar for one; the bar keeps the field.
+        guard let typed = current.take() else { bar = current; return }
+        guard let bud = store.add(typed.title, todo: current.todo, under: current.parent, link: typed.link) else { return }
         current.planted(bud.id)
         bar = current
     }

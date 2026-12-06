@@ -49,6 +49,35 @@ final class TodoRowSnapshotTests: XCTestCase {
             }
         }
     }
+    /// Linked items beside a plain link: each service's mark and id in place of the host.
+    func testRendersLinkedItems() throws {
+        let folder = try pictureFolder()
+        let store = stillStore()
+        let todos = store.tree.walk(under: rootID).filter { $0.state == .open && store.tree.todosInside($0.id).isEmpty }
+        XCTAssertGreaterThanOrEqual(todos.count, 5)
+        let links = [
+            "https://github.com/fieldnotes/press/pull/482",
+            "https://github.com/fieldnotes/press/issues/17",
+            "https://linear.app/fieldnotes/issue/ABC-123/fix-the-welcome-email",
+            "https://app.clickup.com/t/86b1xq7rd",
+            "https://www.example.org/drafts/7",
+        ]
+        let ids = zip(todos, links).map { bud, link in
+            store.setLink(bud.id, URL(string: link))
+            return bud.id
+        }
+        for scheme in [ColorScheme.light, .dark] {
+            let view = TodoList(store: store, focus: TodoFocus(), ids: ids)
+                .padding(24)
+                .frame(width: 760)
+                .background(Theme.canvas)
+            let data = try png(stillImage(view, scheme: scheme, scale: 2))
+            let file = folder.appendingPathComponent("todo-linked-\(scheme == .dark ? "dark" : "light").png")
+            try data.write(to: file)
+            XCTAssertGreaterThan(data.count, 5_000, "\(file.lastPathComponent) looks empty")
+        }
+    }
+
     /// The card's pickers drawn open, each on the raised panel a popover gives it, since a
     /// picture cannot draw a popover.
     func testRendersTheCardsPickers() throws {
