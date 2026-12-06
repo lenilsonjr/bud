@@ -121,6 +121,44 @@ final class InlineAddLinkTests: XCTestCase {
     }
 }
 
+/// The day page's add line: a pasted known link becomes a linked item, as on the canvas bar.
+final class DayAddLineTests: XCTestCase {
+    func testALinkWithASlugPlantsAtOnceWithTheSlugAsTitle() throws {
+        var line = DayAddLine()
+        line.text = " https://linear.app/fieldnotes/issue/ABC-123/fix-the-welcome-email "
+        let typed = try XCTUnwrap(line.take())
+        XCTAssertEqual(typed.title, "Fix the welcome email")
+        XCTAssertEqual(typed.link?.absoluteString, "https://linear.app/fieldnotes/issue/ABC-123/fix-the-welcome-email")
+        line.planted()
+        XCTAssertEqual(line, DayAddLine())
+    }
+
+    func testALinkWithNoTitleWaitsAndTheNextLineTakesIt() throws {
+        var line = DayAddLine()
+        line.text = "https://github.com/fieldnotes/press/pull/42"
+        XCTAssertNil(line.take(), "The link waits for its title")
+        XCTAssertEqual(line.text, "")
+        XCTAssertEqual(line.link?.absoluteString, "https://github.com/fieldnotes/press/pull/42")
+        XCTAssertNotNil(line.waiting?.item)
+        line.text = "Review the masthead pull request"
+        let typed = try XCTUnwrap(line.take())
+        XCTAssertEqual(typed.title, "Review the masthead pull request")
+        XCTAssertEqual(typed.link?.absoluteString, "https://github.com/fieldnotes/press/pull/42")
+    }
+
+    func testAPlainLinePlantsAsItIsAndAnEmptyOneNothing() {
+        var line = DayAddLine()
+        XCTAssertNil(line.take())
+        line.text = "Order paper"
+        XCTAssertEqual(line.take()?.title, "Order paper")
+        XCTAssertNil(line.take()?.link)
+        line.text = "https://github.com/fieldnotes/press/pull/42"
+        _ = line.take()
+        line.dropLink()
+        XCTAssertNil(line.link)
+    }
+}
+
 #if canImport(SwiftUI)
 @MainActor
 final class InlineAddStoreTests: XCTestCase {
@@ -134,6 +172,21 @@ final class InlineAddStoreTests: XCTestCase {
         let row = TodoRowParts(bud, in: TodoLookup(store.tree), mixesAreas: false, now: store.now)
         XCTAssertEqual(row.linked?.shown, "ABC-123")
         await store.settle()
+    }
+
+    func testAKnownLinkPastedOnTheDayPageSavesALinkedTodoOnTheShownDay() async throws {
+        let store = BudStore(vault: MemoryVault(tree: Tree.seed()))
+        await store.reload()
+        store.stepDay(by: 1)
+        var line = DayAddLine()
+        line.text = "https://linear.app/fieldnotes/issue/ABC-123/fix-the-welcome-email"
+        let typed = try XCTUnwrap(line.take())
+        let bud = try XCTUnwrap(store.addOnShownDay(typed.title, link: typed.link))
+        XCTAssertEqual(bud.text, "Fix the welcome email")
+        XCTAssertEqual(bud.when, store.shownDay)
+        XCTAssertEqual(TodoText.firstURL(in: bud.body), typed.link)
+        await store.settle()
+        XCTAssertEqual(TodoText.firstURL(in: store.tree.bud(bud.id)?.body ?? ""), typed.link, "The vault keeps the link")
     }
 }
 #endif
