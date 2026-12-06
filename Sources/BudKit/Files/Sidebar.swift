@@ -39,7 +39,7 @@ struct Sidebar: View {
                     .frame(height: 0)
                     eyebrow("Places")
                     place("Inbox", glyph: "tray", count: store.tree.inbox().count, selected: store.place == .inbox) { store.openInbox() }
-                    place("Everything", glyph: "leaf.fill", count: nil, selected: onPage(rootID)) { store.center = rootID; store.lens = nil; store.place = nil; store.savedLens = nil }
+                    place("Everything", glyph: "leaf.fill", count: nil, selected: onPage(rootID)) { store.center = rootID; store.lens = nil; store.place = nil; store.savedLens = nil; store.savedView = nil }
                         .budDrop { store.move($0, under: rootID) }
                     ForEach(store.tree.outline(expanded: expanded), id: \.self) { row in
                         if let bud = store.tree.bud(row.id) {
@@ -49,7 +49,7 @@ struct Sidebar: View {
                                 depth: row.depth,
                                 selected: onPage(bud.id),
                                 expanded: expanded.contains(bud.id),
-                                onSelect: { store.center = bud.id; store.lens = nil; store.place = nil; store.savedLens = nil },
+                                onSelect: { store.center = bud.id; store.lens = nil; store.place = nil; store.savedLens = nil; store.savedView = nil },
                                 onDisclose: { toggle(bud.id) }
                             )
                             .budMenu(bud.id, store: store)
@@ -84,9 +84,9 @@ struct Sidebar: View {
         }
     }
 
-    /// Whether Files shows the page of `id`: no place or lens over it.
+    /// Whether Files shows the page of `id`: no place, lens or saved view over it.
     private func onPage(_ id: UUID) -> Bool {
-        store.place == nil && store.lens == nil && store.savedLens == nil && store.center == id
+        store.place == nil && store.lens == nil && store.savedLens == nil && store.savedView == nil && store.center == id
     }
 
     /// A saved lens: a row that opens its page, or the field that renames it.

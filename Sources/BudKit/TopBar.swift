@@ -212,10 +212,11 @@ struct TopBar: View {
         #endif
     }
 
-    /// The lens or the Inbox when Files shows one instead of the center's page.
+    /// The place, the lens or the saved view when Files shows one instead of the center's page.
     private var placeName: String? {
         guard store.surface == .files else { return nil }
-        return store.place?.rawValue ?? store.lens?.rawValue ?? store.savedLens.flatMap(store.saved)?.name
+        return store.place?.rawValue ?? store.lens?.rawValue ?? store.savedView.flatMap { store.view($0) }?.name
+            ?? store.savedLens.flatMap(store.saved)?.name
     }
 
     private var breadcrumb: some View {
