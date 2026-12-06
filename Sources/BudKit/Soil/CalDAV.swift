@@ -73,7 +73,7 @@ public struct CalDAV: Sendable {
         </c:calendar-query>
         """
         let tree = try await xml("REPORT", at: calendar, depth: 1, body: body)
-        return tree.all("calendar-data").flatMap { ICS.events(in: $0.text) }.map(\.item)
+        return tree.all("calendar-data").flatMap { ICS.events(in: $0.text) }.map { $0.item(me: user) }
     }
 
     // MARK: requests
@@ -212,18 +212,25 @@ enum ICS {
         var cancelled: Bool
         /// Its URL: a meeting link, or the event's page.
         var url: URL? = nil
-        /// How many ATTENDEE lines it has: the person reading it among them.
-        var attendees = 0
+        /// The addresses of the people it invites who have not declined, lowercased; a room or a
+        /// resource is no person. An attendee with no address counts as an empty one.
+        var attendees: [String] = []
         /// Its DESCRIPTION, line breaks kept.
         var notes: String? = nil
 
+        var item: SourceItem { item(me: nil) }
+
         /// One occurrence is one item: a repeat carries its occurrence in the id. With no URL of
-        /// its own, a location that is a web address is its link.
-        var item: SourceItem {
+        /// its own, a location that starts with a web address has that address as its link. `me`
+        /// is the account's own address, which says whether the reader is among those invited.
+        func item(me: String?) -> SourceItem {
             let id = recurrence.map { "\(uid)/\($0)" } ?? uid
+            let me = me?.lowercased()
             return SourceItem(
                 id: id, title: summary, detail: location, date: start, end: end, cancelled: cancelled,
-                url: url ?? location.flatMap(ICS.webAddress), attendees: attendees == 0 ? nil : attendees, notes: notes)
+                link: url ?? location.flatMap(ICS.webAddress), attendees: attendees.isEmpty ? nil : attendees.count,
+                invitesYou: attendees.isEmpty ? nil : me.map { !$0.isEmpty && attendees.contains($0) } ?? false,
+                notes: notes)
         }
     }
 
@@ -261,7 +268,12 @@ enum ICS {
             case "SUMMARY": if !value.isEmpty { current?.summary = unescape(value) }
             case "LOCATION": current?.location = value.isEmpty ? nil : unescape(value)
             case "URL": current?.url = webAddress(value)
-            case "ATTENDEE": current?.attendees += 1
+            case "ATTENDEE":
+                // A room or a resource is no person, and one who declined is not coming.
+                let kind = params["CUTYPE"]?.uppercased() ?? "INDIVIDUAL"
+                guard kind == "INDIVIDUAL", params["PARTSTAT"]?.uppercased() != "DECLINED" else { break }
+                let address = value.lowercased().hasPrefix("mailto:") ? String(value.dropFirst(7)) : value
+                current?.attendees.append(address.trimmingCharacters(in: .whitespaces).lowercased())
             case "DESCRIPTION":
                 let notes = unescape(value, keepingLines: true).trimmingCharacters(in: .whitespacesAndNewlines)
                 current?.notes = notes.isEmpty ? nil : notes
@@ -346,21 +358,33 @@ enum ICS {
         return number.isEmpty ? (Int(sign * days), sign * total) : nil
     }
 
-    /// A web address, http or https, from a value; nil for anything else.
+    /// A web address, http or https, from the first word of a value, so a room or a passcode
+    /// after it stays out of the link; nil for anything else.
     static func webAddress(_ value: String) -> URL? {
-        let trimmed = value.trimmingCharacters(in: .whitespaces)
-        guard let url = URL(string: trimmed), let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http",
+        guard let first = value.split(whereSeparator: { $0.isWhitespace }).first, let url = URL(string: String(first)), let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http",
               url.host != nil else { return nil }
         return url
     }
 
-    /// Text with its escapes read: a line break becomes a space, or stays one with `keepingLines`.
+    /// Text with its escapes read in one pass, so an escaped backslash stays a backslash: a line
+    /// break becomes a space, or stays one with `keepingLines`.
     static func unescape(_ value: String, keepingLines: Bool = false) -> String {
-        let lineBreak = keepingLines ? "\n" : " "
-        return value.replacingOccurrences(of: "\\n", with: lineBreak)
-            .replacingOccurrences(of: "\\N", with: lineBreak)
-            .replacingOccurrences(of: "\\,", with: ",")
-            .replacingOccurrences(of: "\\;", with: ";")
-            .replacingOccurrences(of: "\\\\", with: "\\")
+        var out = ""
+        var escaped = false
+        for char in value {
+            if escaped {
+                switch char {
+                case "n", "N": out.append(keepingLines ? "\n" : " ")
+                default: out.append(char)
+                }
+                escaped = false
+            } else if char == "\\" {
+                escaped = true
+            } else {
+                out.append(char)
+            }
+        }
+        if escaped { out.append("\\") }
+        return out
     }
 }

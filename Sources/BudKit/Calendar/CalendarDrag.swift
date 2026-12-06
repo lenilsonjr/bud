@@ -23,14 +23,6 @@ public enum DateKey: String, CaseIterable, Sendable {
         calendar.date(byAdding: .day, value: days, to: date) ?? date
     }
 
-    /// A block moved to the next day, Move to tomorrow: its `when` a day on at the same time of
-    /// day; a timed `due` on the same day, which ends the block, goes with it, and any other
-    /// `due` stays where it is.
-    public static func tomorrow(when: Date, due: Date?, calendar: Calendar) -> (when: Date, due: Date?) {
-        let ends = due.map { calendar.isDate($0, inSameDayAs: when) && CalendarDays.isTimed($0, calendar: calendar) } ?? false
-        return (moved(when, byDays: 1, calendar: calendar), ends ? due.map { moved($0, byDays: 1, calendar: calendar) } : due)
-    }
-
     /// The symbol the day draws with: the arrow for when, the flag for due.
     public var symbol: String { self == .when ? "arrow.right" : "flag" }
 }
@@ -214,6 +206,15 @@ extension Bud {
     public func movesByHour(calendar: Calendar) -> Bool {
         guard isTodo, let when else { return false }
         return CalendarDays.isTimed(when, calendar: calendar)
+    }
+
+    /// The due that ends its block: one with a time on the same day as its `when`. A block
+    /// moved takes it along; any other due is a deadline and stays.
+    public func blockEnd(calendar: Calendar) -> Date? {
+        guard let when, let due, calendar.isDate(due, inSameDayAs: when), CalendarDays.isTimed(due, calendar: calendar) else {
+            return nil
+        }
+        return due
     }
 }
 

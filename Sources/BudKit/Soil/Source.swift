@@ -61,8 +61,13 @@ public struct SourceItem: Hashable, Codable, Sendable, Identifiable {
     /// Calendar: the event was cancelled. The soil leaves it out; a bud planted from it says so.
     public var cancelled: Bool
     public var url: URL?
-    /// Calendar: how many people it invites, the person reading it among them; nil for none.
+    /// Calendar: the meeting link or page the event carries, which its details open. Apart from
+    /// `url`, which a planted bud keeps to open the item where it came from.
+    public var link: URL?
+    /// Calendar: how many people it invites who have not declined; nil for none.
     public var attendees: Int?
+    /// Calendar: whether the account's own address is among those invited; nil with no one invited.
+    public var invitesYou: Bool?
     /// Calendar: the event's description.
     public var notes: String?
 
@@ -76,7 +81,7 @@ public struct SourceItem: Hashable, Codable, Sendable, Identifiable {
     public init(
         id: String, title: String, detail: String? = nil, date: Date? = nil, end: Date? = nil, unread: Bool = false,
         role: Role? = nil, priority: Int? = nil, todo: Bool = false, cancelled: Bool = false, url: URL? = nil,
-        attendees: Int? = nil, notes: String? = nil
+        link: URL? = nil, attendees: Int? = nil, invitesYou: Bool? = nil, notes: String? = nil
     ) {
         self.cancelled = cancelled
         self.id = id
@@ -89,7 +94,9 @@ public struct SourceItem: Hashable, Codable, Sendable, Identifiable {
         self.priority = priority
         self.todo = todo
         self.url = url
+        self.link = link
         self.attendees = attendees
+        self.invitesYou = invitesYou
         self.notes = notes
     }
 }

@@ -31,6 +31,8 @@ final class CalendarEventsTests: XCTestCase {
     ATTENDEE;CN=Designer:mailto:designer@example.com\r
     ATTENDEE;CN=Printer:mailto:printer@example.org\r
     ATTENDEE;CN=First reader:mailto:reader@example.net\r
+    ATTENDEE;CN=Second reader;PARTSTAT=DECLINED:mailto:second@example.net\r
+    ATTENDEE;CN=Studio;CUTYPE=ROOM:mailto:studio@example.com\r
     DESCRIPTION:Agenda: the masthead\\, the first issue\\nand the sender.\r
     BEGIN:VALARM\r
     ACTION:EMAIL\r
@@ -43,7 +45,7 @@ final class CalendarEventsTests: XCTestCase {
     SUMMARY:Call the printer\r
     DTSTART:20261201T090000Z\r
     DURATION:PT30M\r
-    LOCATION:https://call.example.org/printer\r
+    LOCATION:https://call.example.org/printer Room 2\\, passcode 4410\r
     END:VEVENT\r
     BEGIN:VEVENT\r
     UID:launch-day\r
@@ -57,19 +59,29 @@ final class CalendarEventsTests: XCTestCase {
     func testTheParserKeepsAnEventsLinkAttendeesAndDescription() throws {
         let events = ICS.events(in: fixture)
         XCTAssertEqual(events.map(\.uid), ["issue-sync", "printer-call", "launch-day"])
-        let sync = events[0].item
-        XCTAssertEqual(sync.url, URL(string: "https://meet.example.com/newsletter-sync"))
-        XCTAssertEqual(sync.attendees, 4, "the alarm's attendee is not the event's")
+        let sync = events[0].item(me: "Editor@example.com")
+        XCTAssertEqual(sync.link, URL(string: "https://meet.example.com/newsletter-sync"))
+        XCTAssertNil(sync.url, "a planted bud's own link stays the calendar's")
+        XCTAssertEqual(sync.attendees, 4, "the alarm's attendee, a room and one who declined are not counted")
+        XCTAssertEqual(sync.invitesYou, true)
+        XCTAssertEqual(events[0].item(me: "sam").invitesYou, false, "a user name that is no address is not found")
         XCTAssertEqual(sync.notes, "Agenda: the masthead, the first issue\nand the sender.")
         let call = events[1].item
-        XCTAssertEqual(call.url, URL(string: "https://call.example.org/printer"), "a location that is a link is the link")
+        XCTAssertEqual(call.link, URL(string: "https://call.example.org/printer"), "the room and passcode stay out of the link")
         XCTAssertNil(call.attendees)
         XCTAssertNil(call.notes)
-        XCTAssertNil(events[2].item.url)
+        XCTAssertNil(events[2].item.link)
+    }
+
+    func testEscapesAreReadInOnePass() {
+        XCTAssertEqual(ICS.unescape(#"C:\\new\, then\nnext"#, keepingLines: true), "C:\\new, then\nnext")
+        XCTAssertEqual(ICS.unescape(#"one\Ntwo"#), "one two")
+        XCTAssertNil(ICS.webAddress("Room 2"))
+        XCTAssertNil(ICS.webAddress("https:// nowhere"))
     }
 
     func testTheEventsCarryTheirDetailsAndTheirCalendarsName() throws {
-        let items = ICS.events(in: fixture).map(\.item)
+        let items = ICS.events(in: fixture).map { $0.item(me: "editor@example.com") }
         let account = SourceAccount(id: "work", kind: .calendar, name: "Work", items: items)
         let events = CalendarEvent.list(in: [account], calendar: utc)
         let sync = try XCTUnwrap(events.first { $0.title == "Newsletter sync" })
@@ -80,7 +92,7 @@ final class CalendarEventsTests: XCTestCase {
     }
 
     func testThePopoverReadsWhereWhenTheLinkAndWhoIsInvited() throws {
-        let items = ICS.events(in: fixture).map(\.item)
+        let items = ICS.events(in: fixture).map { $0.item(me: "editor@example.com") }
         let events = CalendarEvent.list(in: [SourceAccount(id: "work", kind: .calendar, name: "Work", items: items)], calendar: utc)
         let sync = EventDetails(try XCTUnwrap(events.first { $0.title == "Newsletter sync" }), calendar: utc)
         XCTAssertEqual(sync.source, "Work · from your calendar")
@@ -93,8 +105,10 @@ final class CalendarEventsTests: XCTestCase {
         XCTAssertNil(call.notes)
         let launch = EventDetails(CalendarEvent(id: "work/launch-day", title: "Launch day", start: date(3, month: 12), calendar: utc), calendar: utc)
         XCTAssertEqual(launch.when, "Thursday 3 December", "an all-day event is its day")
-        XCTAssertEqual(EventDetails.people(2), "You and 1 other")
-        XCTAssertNil(EventDetails.people(1))
+        XCTAssertEqual(EventDetails.people(2, includingYou: true), "You and 1 other")
+        XCTAssertNil(EventDetails.people(1, includingYou: true))
+        XCTAssertEqual(EventDetails.people(4, includingYou: false), "4 people", "a reader it cannot find is not assumed")
+        XCTAssertEqual(EventDetails.people(1, includingYou: false), "1 person")
     }
 
     func testOpenInCalendarOpensTheSystemCalendarAtTheStart() {
@@ -103,13 +117,12 @@ final class CalendarEventsTests: XCTestCase {
             EventDetails.calendarURL(for: event)?.absoluteString, "calshow:\(Int(date(30, 16).timeIntervalSinceReferenceDate))")
     }
 
-    func testMoveToTomorrowKeepsTheTimeAndTheBlocksEnd() {
-        let moved = DateKey.tomorrow(when: date(30, 10), due: date(30, 11), calendar: utc)
-        XCTAssertEqual(moved.when, date(1, 10, month: 12), "the same time, a day on")
-        XCTAssertEqual(moved.due, date(1, 11, month: 12), "a due that ends the block goes with it")
-        let deadline = DateKey.tomorrow(when: date(30, 10, 15), due: date(4, month: 12), calendar: utc)
-        XCTAssertEqual(deadline.when, date(1, 10, 15, month: 12))
-        XCTAssertEqual(deadline.due, date(4, month: 12), "a deadline on another day stays")
-        XCTAssertNil(DateKey.tomorrow(when: date(30, 10), due: nil, calendar: utc).due)
+    func testABlocksEndIsATimedDueOnItsDay() {
+        let block = Bud(text: "Proof the issue", state: .open, order: 0, when: date(30, 10), due: date(30, 11))
+        XCTAssertEqual(block.blockEnd(calendar: utc), date(30, 11))
+        let deadline = Bud(text: "Send the issue", state: .open, order: 0, when: date(30, 10), due: date(4, month: 12))
+        XCTAssertNil(deadline.blockEnd(calendar: utc), "a due on another day is a deadline")
+        let dayDue = Bud(text: "Verify the address", state: .open, order: 0, when: date(30, 10), due: date(30))
+        XCTAssertNil(dayDue.blockEnd(calendar: utc), "a due with no time ends no block")
     }
 }

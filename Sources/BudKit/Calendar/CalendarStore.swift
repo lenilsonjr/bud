@@ -43,15 +43,17 @@ extension BudStore {
 
     /// Moves both of a bud's days by whole `days`, each keeping its time of day, and offers to
     /// move them back: a bar's body dragged on the month. A routine shown on its stamped day
-    /// gets a `when` of its own, as `moveDate` gives it.
-    public func moveDates(of id: UUID, byDays days: Int) {
-        guard days != 0, let bud = tree.bud(id) else { return }
+    /// gets a `when` of its own, as `moveDate` gives it. With `due` false the due stays where it
+    /// is. False when nothing moved.
+    @discardableResult
+    public func moveDates(of id: UUID, byDays days: Int, due: Bool = true) -> Bool {
+        guard days != 0, let bud = tree.bud(id) else { return false }
         // A routine is drawn from its stamp only when it has neither day of its own.
         let stamped = bud.when == nil && bud.due == nil ? bud.from.flatMap(Tree.stampOccurrence) : nil
         let (oldWhen, oldDue) = (bud.when, bud.due)
         func shift(_ date: Date?) -> Date? { date.map { DateKey.moved($0, byDays: days, calendar: calendar) } }
-        let (newWhen, newDue) = (shift(oldWhen ?? stamped), shift(oldDue))
-        guard let shown = newWhen ?? newDue else { return }
+        let (newWhen, newDue) = (shift(oldWhen ?? stamped), due ? shift(oldDue) : oldDue)
+        guard let shown = newWhen ?? newDue else { return false }
         if newWhen != oldWhen { setWhen(id, newWhen) }
         if newDue != oldDue { setDue(id, newDue) }
         toasts.show(Undoable(message: "Moved \(bud.text) to \(DayText.short(shown, calendar: calendar))", systemImage: "calendar") { [weak self] in
@@ -60,6 +62,7 @@ extension BudStore {
                 if newDue != oldDue { self?.setDue(id, oldDue) }
             }
         })
+        return true
     }
 
     /// Moves a block's body to the slot's start, and offers to move it back. Its length stays
@@ -71,8 +74,7 @@ extension BudStore {
         let new = slot.when(calendar: calendar)
         guard new != oldWhen else { return }
         let oldDue = bud.due
-        let ends = oldDue.map { calendar.isDate($0, inSameDayAs: oldWhen) && CalendarDays.isTimed($0, calendar: calendar) } ?? false
-        let newDue = ends ? oldDue.map { $0.addingTimeInterval(new.timeIntervalSince(oldWhen)) } : oldDue
+        let newDue = bud.blockEnd(calendar: calendar) != nil ? oldDue.map { $0.addingTimeInterval(new.timeIntervalSince(oldWhen)) } : oldDue
         setWhen(id, new)
         if newDue != oldDue { setDue(id, newDue) }
         let label = "\(DayText.short(new, calendar: calendar)), \(CalendarDays.time(slot.start))"
@@ -84,23 +86,13 @@ extension BudStore {
         })
     }
 
-    /// Move to tomorrow, from a block's menu: the same time of day, the day after the block's, and Undo puts
-    /// it back. A timed due that ends the block goes with it. A bud with no `when` changes
-    /// nothing; false then.
+    /// Move to tomorrow, from a block's menu: the same time of day, the day after the block's,
+    /// and Undo puts it back. A timed due that ends the block goes with it; a deadline on
+    /// another day stays. A bud with no `when` changes nothing; false then.
     @discardableResult
     public func moveToTomorrow(_ id: UUID) -> Bool {
-        guard let bud = tree.bud(id), bud.isTodo, let oldWhen = bud.when else { return false }
-        let oldDue = bud.due
-        let new = DateKey.tomorrow(when: oldWhen, due: oldDue, calendar: calendar)
-        setWhen(id, new.when)
-        if new.due != oldDue { setDue(id, new.due) }
-        toasts.show(Undoable(message: "Moved \(bud.text) to \(DayText.short(new.when, calendar: calendar))", systemImage: "calendar") { [weak self] in
-            Task { @MainActor in
-                self?.setWhen(id, oldWhen)
-                if new.due != oldDue { self?.setDue(id, oldDue) }
-            }
-        })
-        return true
+        guard let bud = tree.bud(id), bud.isTodo, bud.when != nil else { return false }
+        return moveDates(of: id, byDays: 1, due: bud.blockEnd(calendar: calendar) != nil)
     }
 
     /// Whether a block's body drags in the hours: a to-do placed by its own timed `when`;
