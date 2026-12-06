@@ -239,8 +239,8 @@ struct AreaPage: View {
     }
 
     /// A bud's row or card drags by its id, and a folder's takes a bud dropped on it. A file
-    /// drags by its address, onto the calendar's hours to make time for it; a repository stays
-    /// where it is.
+    /// drags by its path in the vault, which only the calendar's hours take, to make time for
+    /// it; a repository stays where it is.
     private struct Drags: ViewModifier {
         let row: ListingRow
         let store: BudStore
@@ -252,8 +252,8 @@ struct AreaPage: View {
                 } else {
                     content.budDraggable(id)
                 }
-            } else if row.kind == .file, case .path(let path) = row.target, let folder = store.vaultFolder {
-                content.textDraggable(folder.appendingPathComponent(path).absoluteString)
+            } else if row.kind == .file, case .path(let path) = row.target {
+                content.textDraggable(VaultFileDrag.text(path))
             } else {
                 content
             }

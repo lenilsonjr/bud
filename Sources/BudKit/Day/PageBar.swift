@@ -32,12 +32,15 @@ struct PageBar<Content: View>: View {
             GeometryReader { geo in
                 let beside = Self.railBeside && Rail.fitsBeside(pageWidth: geo.size.width)
                 let over = store.railOpen && !beside
+                // Only where the rail always lies over the page, the iPad: on a narrow Mac
+                // window a click in the page is meant for the page.
+                let tapCloses = over && !Self.railBeside
                 HStack(spacing: 0) {
                     content()
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        // A tap on the page closes the rail lying over it, and still reaches
-                        // the page, so a row held there still drags onto the rail.
-                        .simultaneousGesture(TapGesture().onEnded { store.railOpen = false }, including: over ? .all : .subviews)
+                        // On the iPad a tap on the page closes the rail lying over it, and
+                        // still reaches the page, so a row held there still drags onto it.
+                        .simultaneousGesture(TapGesture().onEnded { store.railOpen = false }, including: tapCloses ? .all : .subviews)
                     if store.railOpen && beside { rail }
                 }
                 // Where the page would lose its room, and always on the iPad, the rail lies
