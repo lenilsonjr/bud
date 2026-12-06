@@ -2,8 +2,8 @@
 import SwiftUI
 
 /// The Trash: every branch trashed and not yet restored or deleted, newest first. Restore puts a
-/// branch back where it was and Delete… drops one for good, neither asking; Empty Trash… asks
-/// once, since it takes everything.
+/// branch back where it was at once; Delete… and Empty Trash… ask once, since nothing undoes
+/// them. What asks is `TrashAction.asks`.
 struct TrashPage: View {
     @ObservedObject var store: BudStore
     @Environment(\.compact) private var compact
@@ -34,17 +34,18 @@ struct TrashPage: View {
         }
     }
 
-    /// Restore and Delete… act at once; Empty Trash… raises the one dialog that asks.
+    /// An action that asks raises the delete dialog for its branch, or for the whole Trash;
+    /// the one that does not is Restore, done at once with its Undo.
     private func perform(_ action: TrashAction) {
-        switch action {
-        case .restore(let id): store.restore(id)
-        case .delete(let id): store.deleteForever(id)
-        case .emptyTrash: store.modal = .deleteForever(id: nil)
+        if action.asks {
+            store.modal = .deleteForever(id: action.branch)
+        } else if let id = action.branch {
+            store.restore(id)
         }
     }
 
     private func row(_ branch: TrashedBranch) -> some View {
-        let shows = hovered == branch.id || !Self.hovers
+        let shows = hovered == branch.id || !Platform.mac
         return HStack(alignment: .top, spacing: 12) {
             Image(systemName: Self.symbol(branch))
                 .textRole(.body)
@@ -64,7 +65,8 @@ struct TrashPage: View {
                     .foregroundStyle(Theme.text3)
             }
             Spacer(minLength: 8)
-            if shows {
+            // Always there, so the keyboard reaches them; on the Mac they show under the pointer.
+            HStack(spacing: 8) {
                 Button { perform(.restore(branch.id)) } label: {
                     BudButtonLabel(title: TrashAction.restore(branch.id).title, systemImage: "arrow.uturn.backward")
                 }
@@ -74,6 +76,7 @@ struct TrashPage: View {
                 }
                 .buttonStyle(.budDangerSecondary)
             }
+            .opacity(shows ? 1 : 0)
         }
         .padding(.vertical, 12)
         .padding(.horizontal, 12)
@@ -81,15 +84,10 @@ struct TrashPage: View {
         .rowHairline()
         .contentShape(Rectangle())
         .onHover { inside in hovered = inside ? branch.id : (hovered == branch.id ? nil : hovered) }
-    }
-
-    /// Whether the row's buttons wait for the pointer: the Mac. Touch shows them always.
-    private static var hovers: Bool {
-        #if os(macOS)
-        return true
-        #else
-        return false
-        #endif
+        .accessibilityActions {
+            Button(TrashAction.restore(branch.id).title) { perform(.restore(branch.id)) }
+            Button(TrashAction.delete(branch.id).title) { perform(.delete(branch.id)) }
+        }
     }
 
     /// The branch's kind: a to-do's box, a folder for one with buds inside, a page otherwise.

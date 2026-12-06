@@ -368,15 +368,9 @@ struct AreaPage: View {
     /// repository.
     private func menu(_ row: ListingRow) -> some ViewModifier {
         RowMenu(
-            row: row, store: store, items: FileMenuModel.items(for: row, mac: Self.mac, away: isAway(row)),
+            row: row, store: store, items: FileMenuModel.items(for: row, mac: Platform.mac, away: isAway(row)),
             perform: { perform($0, on: row) })
     }
-
-    #if os(macOS)
-    static let mac = true
-    #else
-    static let mac = false
-    #endif
 
     /// What a file's or a repository's menu item does.
     private func perform(_ item: FileMenuItem, on row: ListingRow) {
@@ -405,12 +399,7 @@ struct AreaPage: View {
             store.trashFile(path)
         case .copyPath:
             guard let url = fileURL(path) else { return }
-            #if os(macOS)
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(url.path, forType: .string)
-            #elseif os(iOS)
-            UIPasteboard.general.string = url.path
-            #endif
+            Platform.copy(url.path)
         }
     }
 

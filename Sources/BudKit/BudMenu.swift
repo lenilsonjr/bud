@@ -136,7 +136,8 @@ struct BudMenuItems: View {
         }
     }
 
-    private func perform(_ item: BudMenuItem) {
+    /// What an item does; the Archive's menu runs the bud menu's items through it too.
+    func perform(_ item: BudMenuItem) {
         switch item {
         case .open:
             if let onOpen { onOpen() } else if store.dayFace { store.openPage(id) } else { store.openAsFile(id) }
@@ -174,12 +175,24 @@ struct BudMenuItems: View {
 /// file's menu both draw through it. On the Mac an item with a key shows it at the right; the
 /// key works there only while the menu is open, as the list answers to it on its own.
 struct MenuButtons<Item: MenuLabeled>: View {
-    let items: [Item]
+    let rows: [MenuRow<Item>]
     let perform: (Item) -> Void
+    /// The key an item shows beside it, where it has one.
     var shortcut: (Item) -> Key? = { _ in nil }
 
+    init(items: [Item], perform: @escaping (Item) -> Void, shortcut: @escaping (Item) -> Key? = { _ in nil }) {
+        self.init(rows: MenuLayout.rows(items), perform: perform, shortcut: shortcut)
+    }
+
+    /// Rows laid out by the menu's own rule.
+    init(rows: [MenuRow<Item>], perform: @escaping (Item) -> Void, shortcut: @escaping (Item) -> Key? = { _ in nil }) {
+        self.rows = rows
+        self.perform = perform
+        self.shortcut = shortcut
+    }
+
     var body: some View {
-        ForEach(MenuLayout.rows(items), id: \.item) { row in
+        ForEach(rows, id: \.item) { row in
             if row.dividerBefore { Divider() }
             button(row.item)
         }

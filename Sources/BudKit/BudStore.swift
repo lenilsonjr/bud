@@ -799,14 +799,7 @@ public final class BudStore: ObservableObject {
     }
 
     /// What a person calls this device: "Mac", "iPad", "iPhone" or "TV".
-    nonisolated public static var deviceName: String {
-        switch platformSource {
-        case "mac": return "Mac"
-        case "ipad": return "iPad"
-        case "iphone": return "iPhone"
-        default: return "TV"
-        }
-    }
+    nonisolated public static var deviceName: String { CaptureSource.deviceName(platformSource) }
 
     /// The word a capture carries for the device it was made on.
     nonisolated public static var platformSource: String {
@@ -1905,7 +1898,7 @@ public final class BudStore: ObservableObject {
         case .undo, .rowDown, .rowUp, .choose, .openInFiles, .close, .nest, .rise, .linkAsTyped,
              .check, .trash, .closeProject, .preview, .openBelow, .upALevel, .nextCard, .previousCard,
              .previousRange, .nextRange, .calendarToday, .nextSidebarRow, .previousSidebarRow,
-             .previousDay, .nextDay, .backToToday:
+             .previousDay, .nextDay, .backToToday, .reopenInArea, .copyLink, .moveTo:
             return false
         }
         performed += 1

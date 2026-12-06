@@ -113,14 +113,4 @@ struct CountBadge: View {
             .accessibilityLabel(count == 1 ? "1 inside" : "\(count) inside")
     }
 }
-
-/// Puts a line on the system pasteboard.
-func copyToPasteboard(_ text: String) {
-    #if os(macOS)
-    NSPasteboard.general.clearContents()
-    NSPasteboard.general.setString(text, forType: .string)
-    #elseif os(iOS)
-    UIPasteboard.general.string = text
-    #endif
-}
 #endif

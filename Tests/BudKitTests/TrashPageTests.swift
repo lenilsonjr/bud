@@ -1,8 +1,8 @@
 import XCTest
 @testable import BudKit
 
-/// The Trash page's buttons: Restore puts a branch back where it was, Delete… drops one, and
-/// neither asks; Empty Trash… asks once.
+/// The Trash page's buttons: Restore puts a branch back where it was without asking; Delete…
+/// and Empty Trash… ask once.
 final class TrashPageTests: XCTestCase {
     private func world() -> (Tree, folder: Bud, draft: Bud) {
         var t = Tree()
@@ -28,12 +28,13 @@ final class TrashPageTests: XCTestCase {
         XCTAssertTrue(t.trashed.isEmpty)
     }
 
-    func testDeleteDropsOneBranchWithoutAsking() {
+    func testDeleteAsksOnceAndDropsOneBranch() {
         var (t, folder, draft) = world()
         t.trash(draft.id)
         t.trash(folder.id)
         let action = TrashAction.delete(draft.id)
-        XCTAssertFalse(action.asks)
+        XCTAssertTrue(action.asks)
+        XCTAssertEqual(action.branch, draft.id, "The dialog names the branch")
         XCTAssertEqual(action.title, "Delete…")
         action.apply(to: &t)
         XCTAssertEqual(t.trashed.map(\.id), [folder.id])
@@ -45,6 +46,7 @@ final class TrashPageTests: XCTestCase {
         t.trash(folder.id)
         let action = TrashAction.emptyTrash
         XCTAssertTrue(action.asks)
+        XCTAssertNil(action.branch, "The dialog names the whole Trash")
         XCTAssertEqual(action.title, "Empty Trash…")
         action.apply(to: &t)
         XCTAssertTrue(t.trashed.isEmpty)
@@ -66,14 +68,13 @@ final class TrashPageStoreTests: XCTestCase {
         XCTAssertNil(store.modal, "Restore asks nothing")
     }
 
-    func testDeleteFromTheStoreAsksNothingAndEmptyTrashTakesEverything() throws {
+    func testDeleteForeverAndEmptyTrashFromTheStore() throws {
         let store = BudStore(fileURL: nil)
         let threads = store.tree.children(of: rootID)
         store.trash(threads[0].id)
         store.trash(threads[1].id)
         store.deleteForever(threads[0].id)
         XCTAssertEqual(store.tree.trashed.map(\.id), [threads[1].id])
-        XCTAssertNil(store.modal)
         store.emptyTrash()
         XCTAssertTrue(store.tree.trashed.isEmpty)
     }
