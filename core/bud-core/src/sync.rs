@@ -1017,6 +1017,17 @@ impl Vault {
         self.set_shared("lenses", id, lens)
     }
 
+    /// The views the person saved from the To-dos view, as the app wrote them: one per view
+    /// under its own id, so every replica offers the same.
+    pub fn views(&self) -> Result<Vec<(String, String)>> {
+        self.shared("views")
+    }
+
+    /// Keep one saved view; none deletes it.
+    pub fn set_view(&mut self, id: &str, view: Option<&str>) -> Result<()> {
+        self.set_shared("views", id, view)
+    }
+
     /// A map of text the tree document carries beside the buds, sorted by key.
     fn shared(&self, name: &str) -> Result<Vec<(String, String)>> {
         let tree = self.load_tree()?;

@@ -317,7 +317,8 @@ public protocol Vault: Sendable {
     /// connected source's settings (never a token), `leases` which device keeps an account's
     /// planted buds live, `layout` how the panels around a page are arranged, `board` which tag
     /// columns a bud's board shows, under the bud's id, `lenses` the lenses the person named
-    /// and kept, under each lens's id.
+    /// and kept, under each lens's id, `views` the views saved from the To-dos view, under each
+    /// view's id.
     func shared(_ map: SharedMap) async throws -> [String: String]
     /// Nil removes the key.
     func setShared(_ map: SharedMap, _ key: String, _ value: String?) async throws
@@ -345,7 +346,7 @@ public protocol Vault: Sendable {
 
 /// The maps a vault keeps beside the buds.
 public enum SharedMap: String, Sendable {
-    case sources, leases, triggers, layout, board, lenses
+    case sources, leases, triggers, layout, board, lenses, views
 }
 
 extension Vault {

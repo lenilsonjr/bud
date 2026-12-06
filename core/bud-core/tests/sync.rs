@@ -775,6 +775,25 @@ fn a_saved_lens_reaches_the_peer_and_a_rename_or_delete_there_comes_back() {
 }
 
 #[test]
+fn a_saved_view_reaches_the_peer_and_a_delete_there_comes_back() {
+    let (mut a, mut b) = pair();
+    assert!(a.vault.views().unwrap().is_empty());
+    let waiting =
+        r##"{"filters":["open","#waiting"],"name":"Waiting on others","saved":"2026-11-12"}"##;
+    a.vault.set_view("view-1", Some(waiting)).unwrap();
+    exchange(&mut a, &mut b);
+    assert_eq!(
+        b.vault.views().unwrap(),
+        [("view-1".to_string(), waiting.to_string())]
+    );
+    assert!(b.vault.lenses().unwrap().is_empty(), "a view is not a lens");
+
+    b.vault.set_view("view-1", None).unwrap();
+    exchange(&mut a, &mut b);
+    assert!(a.vault.views().unwrap().is_empty());
+}
+
+#[test]
 fn a_folder_file_deleted_outside_leaves_the_bud_at_its_folder_with_its_identity() {
     let (mut a, mut b) = pair();
     a.write("Routines.md", "---\npinned: true\n---\nWritten elsewhere\n");

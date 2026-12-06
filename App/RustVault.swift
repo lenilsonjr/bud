@@ -76,6 +76,7 @@ final class RustVault: BudKit.Vault {
         case .layout: entries = try core.layout()
         case .board: entries = try core.board()
         case .lenses: entries = try core.lenses()
+        case .views: entries = try core.views()
         }
         return Dictionary(entries.map { ($0.key, $0.value) }, uniquingKeysWith: { a, _ in a })
     }
@@ -88,6 +89,7 @@ final class RustVault: BudKit.Vault {
         case .layout: try core.setLayout(key: key, layout: value)
         case .board: try core.setBoard(key: key, columns: value)
         case .lenses: try core.setLens(id: key, lens: value)
+        case .views: try core.setView(id: key, view: value)
         }
     }
 
