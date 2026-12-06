@@ -343,7 +343,7 @@ struct DayColumnView: View {
 
     /// Where a minute of the day sits down a column of `span` points.
     private func y(_ minutes: Int, span: CGFloat) -> CGFloat {
-        inset + CGFloat(column.position(ofMinutes: minutes)) * span
+        Self.inset + CGFloat(column.position(ofMinutes: minutes)) * span
     }
 }
 
