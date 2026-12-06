@@ -54,22 +54,10 @@ public enum PlaceText {
     /// The hint under the iPhone's list.
     public static let inboxSwipeHint = "Swipe left to file; drag onto an area from the iPad sidebar."
 
-    /// The device a capture came from as a person names it: "iPhone", "iPad", "mac", "Apple TV".
-    /// A source this table does not know reads as it was recorded.
-    public static func sourceName(_ source: String) -> String {
-        switch source.lowercased() {
-        case "iphone": return "iPhone"
-        case "ipad": return "iPad"
-        case "mac": return "mac"
-        case "tv": return "Apple TV"
-        default: return source
-        }
-    }
-
     /// "from iPhone · 09:14"; a capture with no source shows the time alone.
     public static func captureCaption(source: String?, time: String) -> String {
         guard let source, !source.isEmpty else { return time }
-        return "from \(sourceName(source)) · \(time)"
+        return "from \(CaptureSource.deviceName(source)) · \(time)"
     }
 
     /// What marks a capture's row: the box of a to-do, a link, a mail, or the dot of a note.
@@ -117,15 +105,43 @@ public enum PlaceText {
     }
 }
 
+/// The word a capture carries for its device, and the name a person calls that device by: one
+/// table for the Inbox's rows and the device's own name.
+public enum CaptureSource {
+    /// "Mac", "iPad", "iPhone" or "TV"; a word this table does not know reads as it was recorded.
+    public static func deviceName(_ source: String) -> String {
+        switch source.lowercased() {
+        case "mac": return "Mac"
+        case "ipad": return "iPad"
+        case "iphone": return "iPhone"
+        case "tv": return "TV"
+        default: return source
+        }
+    }
+}
+
 /// What a button on a Trash row, or the Empty Trash button, does, and whether it asks first.
-/// Restore and Delete act on one branch at once; Empty Trash asks once, since it takes
-/// everything.
+/// Restore acts at once, since Undo takes it back; Delete… and Empty Trash… ask once, since
+/// nothing brings back what they take.
 public enum TrashAction: Equatable, Sendable {
     case restore(UUID)
     case delete(UUID)
     case emptyTrash
 
-    public var asks: Bool { self == .emptyTrash }
+    public var asks: Bool {
+        switch self {
+        case .restore: return false
+        case .delete, .emptyTrash: return true
+        }
+    }
+
+    /// The branch the dialog names, or nil for the whole Trash.
+    public var branch: UUID? {
+        switch self {
+        case .restore(let id), .delete(let id): return id
+        case .emptyTrash: return nil
+        }
+    }
 
     /// The words on the button.
     public var title: String {
@@ -152,13 +168,28 @@ public enum ArchiveMenuItem: Hashable, Sendable {
     /// Back to the area it came from, named when the tree knows it.
     case reopen(area: String?)
     case copyLink
+    /// An item of the bud menu, as every other row carries it.
+    case bud(BudMenuItem)
     case trash
 }
 
-/// The Archive row's menu: Open, Reopen in its area, Copy link, a line, Move to Trash.
+/// The Archive row's menu: Open, Reopen in its area and Copy link, then after a line what the
+/// bud menu offers besides (Rename…, the emoji, Move to…, Tag…, Keep as template), then after
+/// another Move to Trash. `budItems` is `BudMenuModel.items` for the chapter; its Open, its
+/// state items and its Trash are this menu's own.
 public enum ArchiveMenuModel {
-    public static func items(area: String?) -> [ArchiveMenuItem] {
-        [.open, .reopen(area: area), .copyLink, .trash]
+    public static func items(area: String?, budItems: [BudMenuItem] = []) -> [ArchiveMenuItem] {
+        let skipped: Set<BudMenuItem> = [.open, .openAsFile, .close, .reopen, .trash]
+        return [.open, .reopen(area: area), .copyLink] + budItems.filter { !skipped.contains($0) }.map(ArchiveMenuItem.bud)
+            + [.trash]
+    }
+
+    /// The items with a line before the bud menu's group and before Move to Trash.
+    public static func rows(_ items: [ArchiveMenuItem]) -> [MenuRow<ArchiveMenuItem>] {
+        let firstBud = items.firstIndex { if case .bud = $0 { return true } else { return false } }
+        return items.enumerated().map { index, item in
+            MenuRow(item: item, dividerBefore: index > 0 && (index == firstBud || item == .trash))
+        }
     }
 }
 
@@ -169,6 +200,7 @@ extension ArchiveMenuItem: MenuLabeled {
         case .reopen(let area):
             return MenuLabel(title: area.map { "Reopen in \($0)" } ?? "Reopen", symbol: "arrow.counterclockwise")
         case .copyLink: return MenuLabel(title: "Copy link", symbol: "link")
+        case .bud(let item): return item.label
         case .trash: return MenuLabel(title: "Move to Trash", symbol: "trash")
         }
     }
@@ -176,13 +208,14 @@ extension ArchiveMenuItem: MenuLabeled {
     public var destructive: Bool { self == .trash }
     public var partsFromAbove: Bool { self == .trash }
 
-    /// The keys shown beside the item: ↩, ⇧⌘R, ⌘L, ⌘⌫.
-    public var shortcut: String {
+    /// The command whose key the item shows: Return, ⇧⌘R, ⌘L, ⌘⌫ until recorded over.
+    public var command: Command.ID? {
         switch self {
-        case .open: return "↩"
-        case .reopen: return "⇧⌘R"
-        case .copyLink: return "⌘L"
-        case .trash: return "⌘⌫"
+        case .open: return .choose
+        case .reopen: return .reopenInArea
+        case .copyLink: return .copyLink
+        case .bud(let item): return item == .moveTo ? .moveTo : nil
+        case .trash: return .trash
         }
     }
 }

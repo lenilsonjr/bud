@@ -61,12 +61,7 @@ struct TicketSheet: View {
 
     private func copy() {
         guard let text = devices.currentTicket?.text else { return }
-        #if os(macOS)
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
-        #else
-        UIPasteboard.general.string = text
-        #endif
+        Platform.copy(text)
         copied = true
         copyReset?.cancel()
         copyReset = Task {

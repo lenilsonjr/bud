@@ -12,11 +12,12 @@ struct ArchivePage: View {
         let threads = store.tree.archived()
         PlacePage(title: "Archive", store: store) {
             PlaceHead(PlaceText.archive(count: threads.count, compact: compact))
-            if threads.isEmpty {
+            // The Mac's head line already says how a chapter gets here.
+            if threads.isEmpty && compact {
                 Text("Close a thread and it lands here; reopen it and it goes back.")
                     .textRole(.body)
                     .foregroundStyle(Theme.text3)
-            } else {
+            } else if !threads.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(threads) { thread in
                         row(thread)
@@ -64,21 +65,28 @@ struct ArchivePage: View {
     }
 }
 
-/// A finished chapter's menu, from `ArchiveMenuModel.items`: Open, Reopen in its area, Copy
-/// link, a line, Move to Trash, each with its keys.
+/// A finished chapter's menu, from `ArchiveMenuModel`: Open, Reopen in its area, Copy link,
+/// then what the bud menu offers besides, then Move to Trash, each with its command's key.
 struct ArchiveMenuItems: View {
     let id: UUID
     let area: String?
     @ObservedObject var store: BudStore
+    @Environment(\.keys) private var keys
 
     var body: some View {
-        ForEach(MenuLayout.rows(ArchiveMenuModel.items(area: area)), id: \.item) { row in
-            if row.dividerBefore { Divider() }
-            Button(row.item.label.title, systemImage: row.item.label.symbol, role: row.item.destructive ? .destructive : nil) {
-                perform(row.item)
-            }
-            .keyboardShortcut(Self.keys(row.item))
-        }
+        let place = BudMenuPlace(dayFace: store.dayFace, inFiles: store.surface == .files)
+        let budItems = BudMenuModel.items(
+            for: id, in: store.tree, kind: store.pageKind(id), at: place, today: store.today, calendar: store.calendar)
+        MenuButtons(
+            rows: ArchiveMenuModel.rows(ArchiveMenuModel.items(area: area, budItems: budItems)), perform: perform,
+            shortcut: { item in item.command.map { keys.key(for: $0) } })
+    }
+
+    /// The bud menu's own items, as every other row runs them.
+    private var budMenu: BudMenuItems {
+        BudMenuItems(
+            id: id, store: store, onMove: { store.modal = .moveTo(id: id) }, onTag: { store.modal = .tag(id: id) },
+            onEmoji: { store.modal = .emoji(id: id) })
     }
 
     private func perform(_ item: ArchiveMenuItem) {
@@ -87,18 +95,9 @@ struct ArchiveMenuItems: View {
         case .open: store.openAsFile(id)
         case .reopen: store.tick(id)
         case .copyLink:
-            if let bud = store.tree.bud(id) { copyToPasteboard(PlaceText.link(to: bud, in: store.tree)) }
+            if let bud = store.tree.bud(id) { Platform.copy(PlaceText.link(to: bud, in: store.tree)) }
+        case .bud(let item): budMenu.perform(item)
         case .trash: store.trash(id)
-        }
-    }
-
-    /// The keys `ArchiveMenuItem.shortcut` names.
-    static func keys(_ item: ArchiveMenuItem) -> KeyboardShortcut {
-        switch item {
-        case .open: return KeyboardShortcut(.return, modifiers: [])
-        case .reopen: return KeyboardShortcut("r", modifiers: [.command, .shift])
-        case .copyLink: return KeyboardShortcut("l", modifiers: .command)
-        case .trash: return KeyboardShortcut(.delete, modifiers: .command)
         }
     }
 }
