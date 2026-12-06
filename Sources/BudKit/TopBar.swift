@@ -93,7 +93,7 @@ struct TopBar: View {
                 .buttonStyle(.budSecondary)
             }
             #if os(iOS)
-            Button { store.modal = .settings } label: {
+            Button { store.openSettings() } label: {
                 Image(systemName: "gearshape")
                     .foregroundStyle(Theme.text2)
                     .frame(width: 28, height: 28)

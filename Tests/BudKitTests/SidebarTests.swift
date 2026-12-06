@@ -189,5 +189,12 @@ final class SidebarStoreTests: XCTestCase {
         store.show(.calendar)
         XCTAssertEqual(store.opened, .calendar)
     }
+
+    func testTheGearOpensTheSettingsCard() {
+        let store = BudStore(fileURL: nil)
+        XCTAssertNil(store.modal)
+        store.openSettings()
+        XCTAssertEqual(store.modal, .settings)
+    }
 }
 #endif

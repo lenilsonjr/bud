@@ -190,6 +190,10 @@ public final class BudStore: ObservableObject {
     public var surfaceSize: CGSize = .zero
     /// What the window shows over everything else; BudRootView draws it as a scrim and a card.
     @Published var modal: Modal? = nil
+
+    /// Opens the Settings card: every gear on the iPhone and the iPad. The Mac's gear opens the
+    /// Settings window instead, as Command-comma does, so the Mac has one Settings.
+    func openSettings() { modal = .settings }
     /// The bud planted or captured last and when, so the canvas can give it an entry cue.
     @Published public private(set) var lastPlanted: Planted? = nil
 
