@@ -185,6 +185,53 @@ public struct Backlink: Equatable, Sendable, Identifiable {
     public var id: UUID { from }
 }
 
+/// A page or a journal line that links to a page: the bud or the day and time it is written at,
+/// the line that holds the link with links shown as their text, and where that link's text is.
+public struct LinkedLine: Hashable, Sendable, Identifiable {
+    public enum Source: Hashable, Sendable {
+        case bud(UUID)
+        /// A line of the journal of `day`, `2026-11-23`, written at `time`, `21:10`.
+        case journal(day: String, time: String)
+    }
+
+    public var source: Source
+    public var line: String
+    /// Where the link's text is in the line, in characters.
+    public var mark: Range<Int>
+
+    public var id: String {
+        switch source {
+        case .bud(let id): return id.uuidString
+        case .journal(let day, let time): return "\(day) \(time) \(line)"
+        }
+    }
+
+    public init(source: Source, line: String, mark: Range<Int>) {
+        self.source = source
+        self.line = line
+        self.mark = mark
+    }
+    /// What the row is called: the bud's title, or the day the journal line is in, "Monday 23
+    /// November" in the calendar's locale.
+    public func title(in tree: Tree, calendar: Calendar = .current) -> String {
+        switch source {
+        case .bud(let id): return tree.title(of: id)
+        case .journal(let day, _):
+            guard let date = DayText.date(fromFile: day, calendar: calendar) else { return day }
+            return DayText.formatter(template: "EEEE d MMMM", calendar: calendar).string(from: date)
+        }
+    }
+
+    /// Where the row lives, at its right: the bud's folders, "MVP Studium › Handbook", or
+    /// "Journal · 21:10" for a journal line.
+    public func crumb(in tree: Tree) -> String {
+        switch source {
+        case .bud(let id): return tree.breadcrumb(of: id).joined(separator: " › ")
+        case .journal(_, let time): return "Journal · \(time)"
+        }
+    }
+}
+
 extension Tree {
     /// Where a bud lives, as a row under it shows: its folders under Everything, or under the Inbox.
     public func trail(of id: UUID) -> [String] {
@@ -243,21 +290,56 @@ extension Tree {
         return one(named) ?? nil
     }
 
-    /// The buds that link to `id` in their body, one row each, by where they live.
-    public func backlinks(to id: UUID) -> [Backlink] {
-        guard let target = bud(id) else { return [] }
+    /// A test of whether a link's target names bud `id`: only a target that could is resolved,
+    /// each once.
+    func namer(of id: UUID) -> ((String) -> Bool)? {
+        guard let target = bud(id) else { return nil }
         let title = BudLinks.fold(target.text)
         let path = linkPath(of: id)
-        // Only a link that could name this bud is resolved, each target once.
         var seen: [String: Bool] = [:]
-        func names(_ written: String) -> Bool {
+        return { written in
             if let known = seen[written] { return known }
             let bare = written.hasSuffix(".md") ? String(written.dropLast(3)) : written
             let could = BudLinks.fold(written) == title || bare == path
-            let known = could && resolve(written) == id
+            let known = could && self.resolve(written) == id
             seen[written] = known
             return known
         }
+    }
+
+    /// Every page and journal line that links to `id`: one row for each bud whose body holds such
+    /// a link, with the first line that does, by where the bud lives; then each journal line that
+    /// holds one, the latest day first and the day's lines in the order written. `journal` is the
+    /// journal by day, `2026-11-23`.
+    public func linkedFrom(_ id: UUID, journal: [String: [JournalLine]] = [:]) -> [LinkedLine] {
+        guard let names = namer(of: id) else { return [] }
+        var pages: [(String, LinkedLine)] = []
+        for bud in buds where bud.id != id && bud.body.contains("[[") {
+            found: for line in BudLinks.prose(bud.body) {
+                let links = BudLinks.links(in: line.blank)
+                for (link, range) in links where names(link.target) {
+                    let (text, mark) = Self.wholeLine(around: range, in: line, links: links)
+                    pages.append((linkPath(of: bud.id), LinkedLine(source: .bud(bud.id), line: text, mark: mark)))
+                    break found
+                }
+            }
+        }
+        var days: [LinkedLine] = []
+        for day in journal.keys.sorted(by: >) {
+            for entry in journal[day] ?? [] where entry.text.contains("[[") {
+                guard let line = BudLinks.prose(entry.text).first else { continue }
+                let links = BudLinks.links(in: line.blank)
+                guard let hit = links.first(where: { names($0.link.target) }) else { continue }
+                let (text, mark) = Self.wholeLine(around: hit.range, in: line, links: links)
+                days.append(LinkedLine(source: .journal(day: day, time: entry.time), line: text, mark: mark))
+            }
+        }
+        return pages.sorted { $0.0 < $1.0 }.map(\.1) + days
+    }
+
+    /// The buds that link to `id` in their body, one row each, by where they live.
+    public func backlinks(to id: UUID) -> [Backlink] {
+        guard let names = namer(of: id) else { return [] }
         var out: [(String, Backlink)] = []
         for bud in buds where bud.id != id && bud.body.contains("[[") {
             found: for line in BudLinks.prose(bud.body) {
@@ -293,6 +375,23 @@ extension Tree {
             if ends.contains(chars[end]), next == chars.count || chars[next].isWhitespace { end = next; break }
             end = next
         }
+        return shown(line, from: start, to: end, marking: range, links: links)
+    }
+
+    /// The whole of `line` that holds the link at `range`, its links shown as their text and its
+    /// list, quote or heading mark left off, with where that link's text is in it.
+    static func wholeLine(
+        around range: Range<Int>, in line: BudLinks.Line, links: [(link: BudLinks.Written, range: Range<Int>)]
+    ) -> (String, Range<Int>) {
+        shown(line, from: 0, to: line.written.count, marking: range, links: links)
+    }
+
+    /// The characters of `line` from `start` to `end` as a reader sees them, trimmed, with where
+    /// the link at `range` shows in them.
+    private static func shown(
+        _ line: BudLinks.Line, from start: Int, to end: Int, marking range: Range<Int>,
+        links: [(link: BudLinks.Written, range: Range<Int>)]
+    ) -> (String, Range<Int>) {
         var text = ""
         var mark = 0..<0
         var i = start
@@ -380,6 +479,11 @@ public struct LinkPicker: Equatable, Sendable {
             }
             .prefix(limit)
             .map { $0 }
+    }
+
+    /// Where the picker plants a new document from a page: beside it, in its folder.
+    public static func folder(beside id: UUID, in tree: Tree) -> UUID {
+        tree.parent(of: id) ?? rootID
     }
 
     /// What a link to `bud` says: its title, or its path when another bud has that title too.

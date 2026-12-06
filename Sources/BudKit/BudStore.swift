@@ -27,6 +27,7 @@ public final class BudStore: ObservableObject {
             treeGeneration += 1
             links = LinkGraph(tree)
             backlinkCache = [:]
+            linkedCache = [:]
             projectCache = nil
             projectKnown = [:]
             if let project, tree.bud(project) == nil { self.project = nil }
@@ -42,6 +43,9 @@ public final class BudStore: ObservableObject {
     /// The rows of Linked from, kept from the first ask until the tree changes, so a page does
     /// not read every body again on each publish.
     private var backlinkCache: [UUID: [Backlink]] = [:]
+    /// The rows under a page's body, pages and journal lines, kept until the tree or a journal
+    /// read changes.
+    private var linkedCache: [UUID: [LinkedLine]] = [:]
     /// The Projects view's lines for a day, kept until the tree or the day changes.
     private var projectCache: (day: Date, lines: [Tree.ProjectLine])?
     /// Which buds asked about are projects, kept until the tree changes.
@@ -228,7 +232,15 @@ public final class BudStore: ObservableObject {
     }
     static let soilFoldedKey = "soilFolded"
     /// Today's journal, earliest first, as the vault last gave it.
-    @Published public private(set) var journal: [JournalLine] = []
+    @Published public private(set) var journal: [JournalLine] = [] {
+        didSet { linkedCache = [:] }
+    }
+    /// The journal of today and the days before, by day, read for the lines that link to a page.
+    @Published public private(set) var pastJournal: [String: [JournalLine]] = [:] {
+        didSet { linkedCache = [:] }
+    }
+    /// The day `pastJournal` was read on, so it is read once a day.
+    private var pastJournalRead: String?
     /// The moment `journal` was read for: its lines belong to that day.
     public private(set) var journalDate: Date?
     /// Bumped by every journal change made here, so a read one overtook is read again.
@@ -618,6 +630,38 @@ public final class BudStore: ObservableObject {
         if let known = backlinkCache[id] { return known }
         let found = tree.backlinks(to: id)
         backlinkCache[id] = found
+        return found
+    }
+
+    /// How many days before today a page's Linked from reads the journal.
+    public static let linkedJournalDays = 90
+
+    /// Reads the journal of today and the days before for Linked from, once a day. A day the vault
+    /// cannot read counts as one with no lines.
+    public func readPastJournal() async {
+        let today = JournalLine.day(now)
+        guard pastJournalRead != today else { return }
+        pastJournalRead = today
+        await settle()
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        var out: [String: [JournalLine]] = [:]
+        for back in 0...Self.linkedJournalDays {
+            guard let date = calendar.date(byAdding: .day, value: -back, to: now),
+                  let lines = try? await vault.journal(date), !lines.isEmpty else { continue }
+            out[JournalLine.day(date)] = lines
+        }
+        pastJournal = out
+    }
+
+    /// Every page and journal line that links to a page: today's journal as it shows when the
+    /// day page has read it, every other day as last read.
+    public func linkedFrom(_ id: UUID) -> [LinkedLine] {
+        if let known = linkedCache[id] { return known }
+        var days = pastJournal
+        if let journalDate { days[JournalLine.day(journalDate)] = journal }
+        let found = tree.linkedFrom(id, journal: days)
+        linkedCache[id] = found
         return found
     }
 
