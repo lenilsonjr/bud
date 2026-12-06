@@ -9,6 +9,8 @@ struct PhoneDayFace: View {
     @ObservedObject var store: BudStore
     /// Whether the rows show rather than a page over them; the window holds it.
     @Binding var atRows: Bool
+    /// Whether the rail's sheet is up, from the calendar glyph in the bar.
+    @State private var railShown = false
 
     /// One pushed page: a row's, a bud's inside it, or one with no row (the Inbox, a lens,
     /// Everything).
@@ -30,8 +32,8 @@ struct PhoneDayFace: View {
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbarBackground(Theme.canvas, for: .navigationBar)
                         .toolbar {
-                            // The bar's trailing group: Capture, then Settings; the rail's
-                            // toggle goes after Settings, at the end.
+                            // The bar's trailing group: Capture, then Settings, then the
+                            // rail's toggle at the end.
                             ToolbarItemGroup(placement: .topBarTrailing) {
                                 Button { store.perform(.capture) } label: {
                                     Image(systemName: "plus").foregroundStyle(Theme.text)
@@ -41,11 +43,17 @@ struct PhoneDayFace: View {
                                     Image(systemName: "gearshape").foregroundStyle(Theme.text)
                                 }
                                 .accessibilityLabel("Settings")
+                                Button { railShown = true } label: {
+                                    Image(systemName: "calendar").foregroundStyle(railShown ? Theme.leaf : Theme.text)
+                                }
+                                .accessibilityLabel("Calendar, \(Rail.title(store.railDay, calendar: store.calendar))")
+                                .accessibilityIdentifier("rail-toggle")
                             }
                         }
                 }
         }
         .onChange(of: store.navigations) { _, _ in atRows = false }
+        .sheet(isPresented: $railShown) { PhoneRailSheet(store: store) }
     }
 
     /// What is pushed over the rows for what the store has open.
@@ -117,6 +125,31 @@ struct PhoneDayFace: View {
             if let id = store.savedLens, let lens = store.saved(id) { return lens.name }
             return store.tree.title(of: store.center)
         }
+    }
+}
+
+/// The rail on the iPhone: a sheet from the bottom, half up so the page above it still takes a
+/// long press on a row, which drags it onto the hours. While a row is over them the hint beside
+/// it says to hold and drag, with the hour it would take.
+private struct PhoneRailSheet: View {
+    @ObservedObject var store: BudStore
+    @State private var carry: RailCarry?
+
+    var body: some View {
+        RailView(store: store, onCarry: { carry = $0 }, touchHint: true)
+            .coordinateSpace(name: Rail.pageSpace)
+            .overlay(alignment: .topLeading) {
+                if let carry, let hint = carry.hint {
+                    RailHint(text: hint, symbol: "hand.point.up.left")
+                        .fixedSize()
+                        .position(x: carry.point.x, y: carry.point.y + 40)
+                        .allowsHitTesting(false)
+                }
+            }
+            .presentationDetents([.medium, .large])
+            .presentationBackgroundInteraction(.enabled(upThrough: .medium))
+            .presentationDragIndicator(.visible)
+            .presentationBackground(Theme.canvas)
     }
 }
 #endif

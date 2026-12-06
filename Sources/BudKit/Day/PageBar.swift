@@ -16,22 +16,39 @@ struct PageBar<Content: View>: View {
 
     static var height: CGFloat { 56 }
 
+    /// Whether the rail may sit beside the page: on the Mac where the page keeps its room; the
+    /// iPad lays it over the page.
+    static var railBeside: Bool {
+        #if os(macOS)
+        return true
+        #else
+        return false
+        #endif
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             bar
             GeometryReader { geo in
-                let beside = Rail.fitsBeside(pageWidth: geo.size.width)
+                let beside = Self.railBeside && Rail.fitsBeside(pageWidth: geo.size.width)
+                let over = store.railOpen && !beside
                 HStack(spacing: 0) {
                     content()
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        // A tap on the page closes the rail lying over it, and still reaches
+                        // the page, so a row held there still drags onto the rail.
+                        .simultaneousGesture(TapGesture().onEnded { store.railOpen = false }, including: over ? .all : .subviews)
                     if store.railOpen && beside { rail }
                 }
-                // Where the page would lose its room, the rail lies over it instead.
+                // Where the page would lose its room, and always on the iPad, the rail lies
+                // over it from the right edge instead.
                 .overlay(alignment: .trailing) {
-                    if store.railOpen && !beside {
+                    if over {
                         rail.shadow(color: Theme.shadowStrong, radius: 16, x: -4)
+                            .transition(.move(edge: .trailing))
                     }
                 }
+                .animation(.easeOut(duration: 0.2), value: over)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -174,9 +191,10 @@ struct RailToggle: View {
 /// The hint beside the pointer while something is in hand over or off the rail.
 struct RailHint: View {
     let text: String
+    var symbol = "calendar"
 
     var body: some View {
-        Label(text, systemImage: "calendar")
+        Label(text, systemImage: symbol)
             .textRole(.label)
             .foregroundStyle(Theme.hubInk)
             .padding(.horizontal, 10)

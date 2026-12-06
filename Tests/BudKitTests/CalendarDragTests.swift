@@ -312,6 +312,114 @@ final class CalendarDragTests: XCTestCase {
         XCTAssertEqual(DateKey.moved(date(2026, 11, 9, 7, 30), byDays: -2, calendar: calendar), date(2026, 11, 7, 7, 30))
     }
 
+    /// An area with a project inside (a to-do holding a to-do), a document and a done to-do.
+    private func things() -> (tree: Tree, area: UUID, project: UUID, document: UUID, done: UUID) {
+        var tree = Tree()
+        let area = tree.add("Launch", todo: false, under: rootID)
+        let project = tree.add("Welcome series", todo: true, under: area.id)
+        tree.setEmoji(project.id, "📬")
+        _ = tree.add("Write the second email", todo: true, under: project.id)
+        let document = tree.add("Style guide", todo: false, under: area.id)
+        let done = tree.add("Pick a name", todo: true, under: area.id)
+        tree.toggle(done.id)
+        return (tree, area.id, project.id, document.id, done.id)
+    }
+
+    func testAProjectDroppedOnTheRailMakesOneTodoForAnHourThatLinksToItAndStaysPut() throws {
+        var (tree, area, project, _, _) = things()
+        let drop = try XCTUnwrap(RailDrop.read(project.uuidString, in: tree, vaultFolder: nil))
+        XCTAssertEqual(drop, .makeTime(.bud(project), name: "Welcome series"), "Named without its emoji")
+        let column = DayColumn(CalendarDays.day(containing: now, now: now, entries: [], state: CalendarState(), calendar: calendar))
+        // 17:00 sits nine hours into the twelve the rail draws.
+        let slot = try XCTUnwrap(column.railSlot(atFraction: 9.0 / 12, length: drop.length))
+        XCTAssertEqual(slot, HourSlot(day: date(2026, 11, 3), start: 17 * 60, length: 60))
+        XCTAssertEqual(RailLanding.makeTime(slot, for: drop.name).hint(calendar: calendar), "Make time for Welcome series · 17:00, 1h")
+        XCTAssertEqual(RailLanding.makeTime(slot, for: drop.name).touchHint, "Hold and drag · 17:00")
+
+        let before = tree.walk(under: rootID).count
+        let insideBefore = tree.todosInside(project).map(\.id)
+        let made = try XCTUnwrap(tree.makeTime(for: .bud(project), named: "Welcome series", in: slot, calendar: calendar))
+        XCTAssertEqual(tree.walk(under: rootID).count + tree.children(of: inboxID).count - 1, before, "One to-do, in the Inbox")
+        XCTAssertEqual(made.parent, inboxID)
+        XCTAssertTrue(made.isTodo)
+        XCTAssertEqual(made.text, "Welcome series")
+        XCTAssertEqual(made.when, date(2026, 11, 3, 17))
+        XCTAssertEqual(made.length, 60)
+        XCTAssertEqual(tree.madeTime(for: made.id), .bud(project))
+        XCTAssertEqual(tree.resolve(BudLinks.parse(made.body).first?.target ?? ""), project, "The shared title is named by its path")
+        // The project is not moved and not held inside the new to-do.
+        XCTAssertEqual(tree.bud(project)?.parent, area)
+        XCTAssertEqual(tree.todosInside(project).map(\.id), insideBefore)
+        XCTAssertTrue(tree.todosInside(made.id).isEmpty, "Not a to-do inside: checking it closes nothing else")
+        tree.toggle(made.id)
+        XCTAssertEqual(tree.bud(made.id)?.isDone, true)
+        XCTAssertEqual(tree.bud(project)?.isDone, false, "The project stays open")
+
+        let mark = try XCTUnwrap(MadeTimeMark(made.id, in: tree))
+        XCTAssertEqual(mark.emoji, "📬")
+        XCTAssertEqual(mark.line, "links to the project")
+    }
+
+    func testAFileDroppedOnTheRailMakesATodoThatHoldsItsPath() throws {
+        var tree = things().tree
+        let vault = URL(fileURLWithPath: "/vault")
+        let inside = vault.appendingPathComponent("Launch/Media kit.pdf").absoluteString
+        let drop = try XCTUnwrap(RailDrop.read(inside, in: tree, vaultFolder: vault))
+        XCTAssertEqual(drop, .makeTime(.file("Launch/Media kit.pdf"), name: "Media kit.pdf"), "Its path in the vault")
+        XCTAssertEqual(drop.length, 60)
+        let outside = URL(fileURLWithPath: "/elsewhere/Press photo.png").absoluteString
+        XCTAssertEqual(RailDrop.read(outside, in: tree, vaultFolder: vault), .makeTime(.file("/elsewhere/Press photo.png"), name: "Press photo.png"))
+
+        let slot = HourSlot(day: date(2026, 11, 3), start: 15 * 60, length: 60)
+        let made = try XCTUnwrap(tree.makeTime(for: .file("Launch/Media kit.pdf"), named: "Media kit.pdf", in: slot, calendar: calendar))
+        XCTAssertEqual(made.body, "[[Launch/Media kit.pdf]]\n")
+        XCTAssertEqual(made.when, date(2026, 11, 3, 15))
+        XCTAssertEqual(tree.madeTime(for: made.id), .file("Launch/Media kit.pdf"))
+        XCTAssertEqual(MadeTimeMark(made.id, in: tree)?.line, "links to the file")
+        XCTAssertNil(MadeTimeMark(made.id, in: tree)?.emoji)
+    }
+
+    func testTheRailReadsWhatEachDragCarries() throws {
+        let (tree, area, _, document, done) = things()
+        let todo = try XCTUnwrap(tree.children(of: area).first { $0.text == "Welcome series" }.flatMap { tree.children(of: $0.id).first })
+        XCTAssertEqual(RailDrop.read(todo.id.uuidString, in: tree, vaultFolder: nil), .schedule(todo.id, length: nil))
+        XCTAssertEqual(RailDrop.read(todo.id.uuidString, in: tree, vaultFolder: nil)?.length, 30, "A to-do keeps its half hour")
+        XCTAssertNil(RailDrop.read(todo.id.uuidString, in: tree, vaultFolder: nil)?.name)
+        XCTAssertEqual(RailDrop.read(area.uuidString, in: tree, vaultFolder: nil), .makeTime(.bud(area), name: "Launch"))
+        XCTAssertEqual(RailDrop.read(document.uuidString, in: tree, vaultFolder: nil), .makeTime(.bud(document), name: "Style guide"))
+        XCTAssertNil(RailDrop.read(done.uuidString, in: tree, vaultFolder: nil), "A done to-do")
+        XCTAssertNil(RailDrop.read(inboxID.uuidString, in: tree, vaultFolder: nil), "A place with no page")
+        XCTAssertNil(RailDrop.read(UUID().uuidString, in: tree, vaultFolder: nil))
+        XCTAssertNil(RailDrop.read("A line of text", in: tree, vaultFolder: nil))
+    }
+
+    func testTheRailMarksATodoMadeForAThingAndNoOther() throws {
+        var (tree, area, project, document, _) = things()
+        let slot = HourSlot(day: date(2026, 11, 3), start: 11 * 60, length: 60)
+        let forArea = try XCTUnwrap(tree.makeTime(for: .bud(area), named: "Launch", in: slot, calendar: calendar))
+        let forDocument = try XCTUnwrap(tree.makeTime(for: .bud(document), named: "Style guide", in: slot, calendar: calendar))
+        XCTAssertEqual(MadeTimeMark(forArea.id, in: tree)?.line, "links to the area")
+        XCTAssertEqual(MadeTimeMark(forDocument.id, in: tree)?.line, "links to the document")
+        XCTAssertEqual(MadeTimeMark(forDocument.id, in: tree)?.symbol, "doc.text")
+        // A to-do whose body only mentions a link, or lists it, makes time for nothing.
+        let plain = tree.add("Proof the issue", todo: true, under: area)
+        tree.setBody(plain.id, "Read [[Style guide]] first.\n")
+        XCTAssertNil(tree.madeTime(for: plain.id))
+        tree.setBody(plain.id, "- [[Welcome series]]\n")
+        XCTAssertNil(tree.madeTime(for: plain.id))
+        tree.setBody(plain.id, "[[No such page]]\n")
+        XCTAssertNil(tree.madeTime(for: plain.id))
+        XCTAssertNil(tree.makeTime(for: .bud(UUID()), named: "Gone", in: slot, calendar: calendar))
+        XCTAssertNil(tree.makeTime(for: .bud(project), named: "  ", in: slot, calendar: calendar))
+        // The column reads the marks once.
+        let column = DayColumn(
+            CalendarDays.day(containing: now, now: now, entries: CalendarEntry.all(in: tree, calendar: calendar), state: CalendarState(), calendar: calendar),
+            tree: tree
+        )
+        XCTAssertEqual(column.marks[forArea.id]?.line, "links to the area")
+        XCTAssertNil(column.marks[plain.id])
+    }
+
     func testAKeyDrawsWithItsSymbol() {
         XCTAssertEqual(DateKey.when.symbol, "arrow.right")
         XCTAssertEqual(DateKey.due.symbol, "flag")
@@ -574,6 +682,32 @@ final class CalendarDragStoreTests: XCTestCase {
         XCTAssertEqual(store.tree.bud(issue.id)?.when, date(2026, 11, 6, 9, 30))
         let restored = try await vault.text(issue.id.uuidString)
         XCTAssertEqual(restored, before)
+    }
+
+    func testAProjectDroppedOnTheRailPlantsOneLinkedTodoAndUndoTakesItAway() async throws {
+        let (store, vault) = await loaded()
+        let thread = try XCTUnwrap(store.tree.children(of: rootID).first)
+        let project = try XCTUnwrap(store.add("Welcome series", todo: true, under: thread.id))
+        _ = try XCTUnwrap(store.add("Write the second email", todo: true, under: project.id))
+        await store.settle()
+        let projectBefore = try await vault.text(project.id.uuidString)
+        let slot = HourSlot(day: date(2026, 11, 3), start: 17 * 60, length: 60)
+        let made = try XCTUnwrap(store.makeTime(for: .bud(project.id), named: "Welcome series", in: slot))
+        await store.settle()
+        XCTAssertEqual(store.tree.bud(made.id)?.parent, inboxID)
+        XCTAssertEqual(store.tree.bud(made.id)?.when, date(2026, 11, 3, 17))
+        XCTAssertEqual(store.tree.bud(made.id)?.length, 60)
+        XCTAssertEqual(store.tree.madeTime(for: made.id), .bud(project.id))
+        let saved = try await vault.text(made.id.uuidString)
+        XCTAssertTrue(saved.contains("length: 60"), saved)
+        XCTAssertTrue(saved.contains("[["), saved)
+        let projectAfter = try await vault.text(project.id.uuidString)
+        XCTAssertEqual(projectAfter, projectBefore, "The project is not touched")
+        XCTAssertEqual(store.tree.bud(project.id)?.parent, thread.id)
+
+        store.toasts.undo()
+        await settled(store) { store.tree.bud(made.id) == nil }
+        XCTAssertNil(store.tree.bud(made.id))
     }
 
     func testTheMonthDrawsTheBudWhereADragWouldDropItAndWritesNothing() throws {

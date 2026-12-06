@@ -240,3 +240,155 @@ extension CalendarDays {
         )
     }
 }
+
+/// What a drop on the rail makes time for: a bud with a page of its own (a project, an area, a
+/// folder or a document), or a file by its path.
+public enum TimeFor: Hashable, Sendable {
+    case bud(UUID)
+    case file(String)
+
+    /// The word after "links to the": "project", "area", "folder", "document" or "file".
+    public static func word(_ kind: PageKind?) -> String {
+        switch kind {
+        case .project: return "project"
+        case .area: return "area"
+        case .folder: return "folder"
+        case .document, nil: return "document"
+        }
+    }
+}
+
+/// What lands on the rail's hours, read from the text a drag carries: a to-do takes the slot
+/// itself; anything else with a page, or a file, gets a new to-do that makes time for it.
+public enum RailDrop: Hashable, Sendable {
+    /// A to-do, with its own length.
+    case schedule(UUID, length: Int?)
+    /// A project, an area, a folder, a document or a file, and the name the new to-do takes.
+    case makeTime(TimeFor, name: String)
+
+    /// The length the slot under the pointer takes: a to-do's own, half an hour when it has
+    /// none; an hour for the to-do made for a thing.
+    public var length: Int? {
+        switch self {
+        case .schedule(_, let length): return length ?? HourSlot.railLength
+        case .makeTime: return HourSlot.defaultLength
+        }
+    }
+
+    /// The name the hint gives the thing, nil for a to-do.
+    public var name: String? {
+        switch self {
+        case .schedule: return nil
+        case .makeTime(_, let name): return name
+        }
+    }
+
+    /// Reads one dragged string. A bud's id: a to-do that holds no to-dos is scheduled; a
+    /// project (a to-do with to-dos inside), an area, a folder or a document is made time for.
+    /// A file's address: made time for by its path, inside `vaultFolder` relative to it. Nil for
+    /// a done to-do, a place with no page, or any other text.
+    public static func read(_ text: String, in tree: Tree, vaultFolder: URL?) -> RailDrop? {
+        switch PageDropItem(text) {
+        case .bud(let id)?:
+            guard id != rootID, id != inboxID, id != warehouseID, let bud = tree.bud(id) else { return nil }
+            if bud.isTodo, tree.todosInside(id).isEmpty {
+                return bud.isDone ? nil : .schedule(id, length: bud.length)
+            }
+            return .makeTime(.bud(id), name: AreaRow(bud).name)
+        case .file(let url)?:
+            let path = url.standardizedFileURL.path
+            let name = url.lastPathComponent
+            guard !name.isEmpty else { return nil }
+            if let folder = vaultFolder?.standardizedFileURL.path, path.hasPrefix(folder + "/") {
+                return .makeTime(.file(String(path.dropFirst(folder.count + 1))), name: name)
+            }
+            return .makeTime(.file(path), name: name)
+        case nil:
+            return nil
+        }
+    }
+}
+
+extension Tree {
+    /// Plants a to-do that makes time for `target`: in the Inbox, named `name`, its `when` at
+    /// the slot's start and its length the slot's, its body one line linking to the thing, or
+    /// holding the file's path. The link is a line of its own, not a list line, so the thing is
+    /// not a to-do inside it: checking the to-do closes nothing else, and the thing stays where
+    /// it is. Nil for an empty name or a bud the tree does not hold.
+    @discardableResult
+    public mutating func makeTime(
+        for target: TimeFor, named name: String, in slot: HourSlot, id: UUID = UUID(), created: Date = Date(), calendar: Calendar
+    ) -> Bud? {
+        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return nil }
+        if case .bud(let thing) = target, bud(thing) == nil { return nil }
+        let planted = add(title, todo: true, under: inboxID, id: id, created: created)
+        setWhen(id, slot.when(calendar: calendar))
+        setLength(id, slot.length)
+        // Read once the to-do is in: a title it now shares is named by its path instead, with
+        // `.md` after it where the path is the title alone, as an area's is.
+        let link: String
+        switch target {
+        case .bud(let thing):
+            let names = [bud(thing).map { LinkPicker.target(for: $0, in: self) }, linkPath(of: thing) + ".md"].compactMap { $0 }
+            link = names.first { resolve($0) == thing } ?? names[0]
+        case .file(let path): link = path
+        }
+        setBody(id, "[[\(link)]]\n")
+        return bud(id) ?? planted
+    }
+
+    /// What the to-do `id` makes time for: a to-do whose body opens with a line holding one
+    /// link alone, naming another bud, or a path with an extension other than `.md`. Nil for
+    /// anything else.
+    public func madeTime(for id: UUID) -> TimeFor? {
+        madeTime(for: id, index: TitleIndex(self))
+    }
+
+    func madeTime(for id: UUID, index: TitleIndex) -> TimeFor? {
+        guard let holder = bud(id), holder.isTodo, holder.body.hasPrefix("[[") else { return nil }
+        let first = holder.body.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? ""
+        let line = first.trimmingCharacters(in: .whitespaces)
+        let found = BudLinks.parse(line)
+        guard found.count == 1, let target = found.first?.target, line == "[[\(target)]]" else { return nil }
+        if let to = resolve(target, in: index) { return to == id ? nil : .bud(to) }
+        let ext = (target as NSString).pathExtension.lowercased()
+        return ext.isEmpty || ext == "md" ? nil : .file(target)
+    }
+}
+
+/// The mark a to-do made for a thing wears on the rail: the thing's emoji or symbol, and the
+/// line after its time, "links to the project".
+public struct MadeTimeMark: Hashable, Sendable {
+    /// The thing's own emoji; nil draws `symbol`.
+    public let emoji: String?
+    /// The symbol of the thing's kind.
+    public let symbol: String
+    /// "links to the project".
+    public let line: String
+
+    /// The mark of the to-do `id`, nil when it makes time for nothing.
+    public init?(_ id: UUID, in tree: Tree) {
+        self.init(id, in: tree, index: TitleIndex(tree))
+    }
+
+    init?(_ id: UUID, in tree: Tree, index: TitleIndex) {
+        guard let made = tree.madeTime(for: id, index: index) else { return nil }
+        switch made {
+        case .bud(let thing):
+            guard let bud = tree.bud(thing) else { return nil }
+            let kind = PageKind.of(
+                thing, in: tree,
+                isFolder: { tree.bud($0)?.isTodo == false && !tree.children(of: $0).isEmpty },
+                isProject: { tree.bud($0)?.isTodo == true && !tree.todosInside($0).isEmpty }
+            )
+            emoji = AreaRow(bud).emoji
+            symbol = (kind ?? .document).symbol
+            line = "links to the \(TimeFor.word(kind))"
+        case .file:
+            emoji = nil
+            symbol = "doc"
+            line = "links to the file"
+        }
+    }
+}
