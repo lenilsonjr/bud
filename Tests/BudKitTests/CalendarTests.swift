@@ -245,7 +245,7 @@ final class CalendarTests: XCTestCase {
         XCTAssertEqual([none.items.count, none.events.count, none.more], [0, 0, 4])
     }
 
-    func testTheDayColumnKeepsToEightToEight() async throws {
+    func testTheDayColumnGrowsFromEightToEightToHoldItsBlocks() async throws {
         let account = await account([(report, 207)])
         var tree = world()
         let address = tree.walk(under: rootID).first { $0.text == "Verify the address" }!
@@ -253,14 +253,23 @@ final class CalendarTests: XCTestCase {
         tree.setLength(address.id, 90)
         let events = CalendarEvent.list(in: [account], calendar: calendar)
         let column = DayColumn(CalendarDays.day(containing: now, now: now, entries: entries(tree), state: CalendarState(), events: events, calendar: calendar))
-        XCTAssertEqual(DayColumn.hours.first, "08")
-        XCTAssertEqual(DayColumn.hours.last, "20")
+        XCTAssertEqual(column.hours.first, "07", "07:00 opens the column an hour early")
+        XCTAssertEqual(column.hours.last, "20")
         XCTAssertEqual(column.entries.map(\.block.title), ["Verify the address", "Writers standup", "A walk before the first meeting", "Launch review", "Pick a name"])
-        // 07:00 for an hour and a half shows from 08:00.
-        XCTAssertEqual(column.entries.first?.start, 8 * 60)
+        // 07:00 for an hour and a half shows whole.
+        XCTAssertEqual(column.entries.first?.start, 7 * 60)
         XCTAssertEqual(column.entries.filter(\.isEvent).count, 2)
         XCTAssertEqual(column.now, 10 * 60)
-        XCTAssertEqual(DayColumn.position(ofMinutes: 14 * 60), 0.5)
+        XCTAssertEqual(column.position(ofMinutes: 7 * 60), 0)
+        XCTAssertEqual(column.position(ofMinutes: 20 * 60), 1)
+        let plain = DayColumn(CalendarDays.day(containing: now, now: now, entries: [], state: CalendarState(), calendar: calendar))
+        XCTAssertEqual([plain.firstHour, plain.lastHour], [8, 20], "A plain day keeps to eight to eight")
+        XCTAssertEqual(plain.position(ofMinutes: 14 * 60), 0.5)
+        tree.setWhen(address.id, at(3, 20, 30))
+        tree.setLength(address.id, 60)
+        let late = DayColumn(CalendarDays.day(containing: now, now: now, entries: entries(tree), state: CalendarState(), events: events, calendar: calendar))
+        XCTAssertEqual([late.firstHour, late.lastHour], [8, 22], "20:30 for an hour runs the column to 22")
+        XCTAssertEqual(late.entries.first { $0.block.title == "Verify the address" }?.end, 21 * 60 + 30)
     }
 
     func testAScheduledToDoThatEndsWithOpenToDosInsideStaysOpen() throws {

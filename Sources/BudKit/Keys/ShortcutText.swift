@@ -75,11 +75,12 @@ public enum ShortcutText {
 
     /// The groups in the sheet's order: each scope with its rows from the table that work on the
     /// face that is on, the system-wide ones left out, then those last in their own group marked
-    /// Mac; a scope with no rows is not shown.
-    public static func groups(dayFace: Bool = false) -> [Group] {
+    /// Mac; a scope with no rows is not shown. A `phone` leaves out what it has nothing for.
+    public static func groups(dayFace: Bool = false, phone: Bool = false) -> [Group] {
         var groups: [Group] = []
         for scope in Command.Scope.allCases {
-            let commands = Command.all(in: scope, dayFace: dayFace).filter { !Command.systemWide.contains($0.id) }
+            let commands = Command.all(in: scope, dayFace: dayFace)
+                .filter { !Command.systemWide.contains($0.id) && !(phone && Command.notOnPhone.contains($0.id)) }
             if !commands.isEmpty { groups.append(Group(title: groupTitle(scope), caption: nil, commands: commands)) }
         }
         let systemWide = Command.systemWide.map(Command.of)

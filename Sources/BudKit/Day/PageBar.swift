@@ -19,14 +19,18 @@ struct PageBar<Content: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             bar
-            HStack(spacing: 0) {
-                content()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                if store.railOpen {
-                    RailView(store: store) { carry = $0 }
-                        .frame(width: Rail.width)
-                        .frame(maxHeight: .infinity, alignment: .top)
-                        .overlay(alignment: .leading) { Theme.line.frame(width: 1) }
+            GeometryReader { geo in
+                let beside = Rail.fitsBeside(pageWidth: geo.size.width)
+                HStack(spacing: 0) {
+                    content()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    if store.railOpen && beside { rail }
+                }
+                // Where the page would lose its room, the rail lies over it instead.
+                .overlay(alignment: .trailing) {
+                    if store.railOpen && !beside {
+                        rail.shadow(color: Theme.shadowStrong, radius: 16, x: -4)
+                    }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -35,6 +39,13 @@ struct PageBar<Content: View>: View {
         .onPreferenceChange(PageBarNotes.self) { notes = $0 }
         .coordinateSpace(name: Rail.pageSpace)
         .overlay(alignment: .topLeading) { carried }
+    }
+
+    private var rail: some View {
+        RailView(store: store) { carry = $0 }
+            .frame(width: Rail.width)
+            .frame(maxHeight: .infinity, alignment: .top)
+            .overlay(alignment: .leading) { Theme.line.frame(width: 1) }
     }
 
     private var bar: some View {

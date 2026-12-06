@@ -197,6 +197,9 @@ public struct Command: Hashable, Identifiable, Sendable {
     /// Inbox; Go anywhere from the desktop floats the palette over whatever is in front.
     public static let systemWide: [ID] = [.capture, .goAnywhereDesktop]
 
+    /// The rows the iPhone leaves out: it has no rail to show or hide yet.
+    public static let notOnPhone: Set<ID> = [.toggleRail]
+
     private static let byID: [ID: Command] = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
 
     /// The row for an id. Every id has one: the table is checked against the cases in its tests.

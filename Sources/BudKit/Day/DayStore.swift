@@ -45,7 +45,7 @@ extension BudStore {
     private func dayCached() -> (page: DayPlan, column: DayColumn) {
         let minute = Int(now.timeIntervalSinceReferenceDate / 60), day = shownDay
         if let cached = dayCache, cached.minute == minute, cached.day == day { return (cached.page, cached.column) }
-        let made = (page: DayPlan(tree, day: day, now: now, calendar: calendar), column: DayColumn(dayColumn(on: day)))
+        let made = (page: DayPlan(tree, day: day, now: now, calendar: calendar), column: DayColumn(dayColumn(on: day), tree: tree))
         dayCache = (minute, day, made.page, made.column)
         return made
     }
@@ -108,12 +108,22 @@ extension BudStore {
         if railFollowsDayPage { return shownDayColumn }
         let minute = Int(now.timeIntervalSinceReferenceDate / 60), day = railDay
         if let cached = railCache, cached.minute == minute, cached.day == day { return cached.column }
-        let column = DayColumn(dayColumn(on: day))
+        let column = DayColumn(dayColumn(on: day), tree: tree)
         railCache = (minute, day, column)
         return column
     }
 
     /// The day page's Due soon strip, under Left from while the rail is closed.
-    public var dueSoonStrip: [Bud] { Rail.dueSoon(pullFrom.dueSoon, railOpen: railOpen, kind: shownKind) }
+    /// The iPhone has no rail yet, so the choice made elsewhere does not hide it there.
+    public var dueSoonStrip: [Bud] {
+        let page = shownPage
+        return Rail.dueSoon(
+            pullFrom.dueSoon, railOpen: railOpen && !Self.isPhone, pullFromShown: pullFromShown, kind: shownKind,
+            onPage: Set(page.list.map(\.id) + page.leftFrom.map(\.id))
+        )
+    }
+
+    /// Whether this is an iPhone, which has no rail yet.
+    nonisolated static var isPhone: Bool { platformSource == "iphone" }
 }
 #endif

@@ -35,7 +35,7 @@ struct ShortcutSheet: View {
     private static let refusalBeat: Duration = .seconds(2)
 
     var body: some View {
-        let groups = ShortcutText.groups(dayFace: dayFace)
+        let groups = ShortcutText.groups(dayFace: dayFace, phone: BudStore.isPhone)
         let halves = ShortcutText.halves(groups)
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 16) {
