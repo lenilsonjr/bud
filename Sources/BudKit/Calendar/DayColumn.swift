@@ -113,6 +113,8 @@ struct DayColumnView: View {
                 ForEach(column.entries) { entry in
                     let top = Self.y(entry.start, span: span)
                     ColumnBlock(entry: entry)
+                        // A to-do's block carries the bud menu; an event none.
+                        .budMenu(ifAny: entry.isEvent ? nil : entry.block.entry, store: store)
                         .frame(width: max(10, width / CGFloat(entry.block.lanes) - 2), height: max(16, Self.y(entry.end, span: span) - top - 2))
                         .opacity(carrying?.id == entry.id ? Self.liftedOpacity : 1)
                         .gesture(carry(entry, span: span), including: store?.carries(entry.block) == true ? .all : .subviews)

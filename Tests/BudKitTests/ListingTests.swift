@@ -166,7 +166,7 @@ final class ListingTests: XCTestCase {
         let rows = AreaListing(folder: area.id, tree: tree(), listing: record, isFolder: folders).rows
         func row(_ name: String) -> ListingRow { rows.first { $0.name == name }! }
         XCTAssertEqual(AreaListing.action(for: row("Issues")), .goInside(issues.id))
-        XCTAssertEqual(AreaListing.action(for: row("Launch week")), .openPage(launch.id))
+        XCTAssertEqual(AreaListing.action(for: row("Launch week")), .openProject(launch.id), "a project opens its page, not its document")
         XCTAssertEqual(AreaListing.action(for: row("Voice and tone")), .openPage(voice.id))
         XCTAssertEqual(AreaListing.action(for: row("Masthead.pdf")), .openFile("Newsletter/Masthead.pdf"))
         XCTAssertEqual(AreaListing.action(for: row("site")), .reveal("Newsletter/site"))

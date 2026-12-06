@@ -147,28 +147,34 @@ struct TodoTag: View {
 
 /// A to-do open in place: title, note and the to-dos inside, then the row of icons that carries
 /// When, Deadline, tags, area, link and repeat. The to-dos inside are a list of their own: a
-/// count unfolds one level down, a title goes inside, in this card's place.
+/// count unfolds one level down, a title goes inside, in this card's place. With a store, a
+/// click on the title makes it a field, and so does Rename from the menu: Return or leaving it
+/// renames, Escape leaves the name as it was. A click on the rest of the header closes the card.
 struct TodoCard: View {
     let bud: Bud
     let lookup: TodoLookup
     let now: Date
     @ObservedObject var focus: TodoFocus
     var onCheck: (UUID) -> Void = { _ in }
-    /// The store the row of icons writes to; without one the row only shows.
+    /// The store the row of icons and the title write to; without one the card only shows.
     var store: BudStore?
+
+    /// The title as it is typed over, while it is a field; nil while it is not.
+    @State private var draft: String?
+    @FocusState private var naming: Bool
 
     var body: some View {
         let row = TodoRowParts(bud, in: lookup, mixesAreas: false, now: now)
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
                 TodoCheckbox(done: bud.isDone) { onCheck(bud.id) }
-                Text(bud.text)
-                    .textRole(.heading)
-                    .foregroundStyle(bud.isDone ? Theme.text3 : Theme.text)
-                    .contentShape(Rectangle())
-                    .onTapGesture { focus.close() }
+                title
                 Spacer(minLength: 0)
             }
+            .contentShape(Rectangle())
+            // The rest of the header closes the card; the box and the title keep their own
+            // clicks, and the field all of its own while the name is typed.
+            .gesture(TapGesture().onEnded { focus.close() }, including: draft == nil ? .all : .subviews)
             Group {
                 if let note = lookup.note(of: bud.id) {
                     RenderedBody(source: note, tree: lookup.tree)
@@ -196,6 +202,55 @@ struct TodoCard: View {
         .background(Theme.raised, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Theme.line, lineWidth: 1))
         .shadow(color: Theme.shadow, radius: 8, y: 2)
+        .onAppear { take() }
+        .onChange(of: focus.renaming) { _, _ in take() }
+        .onChange(of: bud.id) { _, _ in draft = nil }
+    }
+
+    /// The title, or the field it becomes.
+    @ViewBuilder private var title: some View {
+        if draft != nil {
+            TextField("Name", text: Binding(get: { draft ?? "" }, set: { draft = $0 }))
+                .textFieldStyle(.plain)
+                .textRole(.heading)
+                .foregroundStyle(Theme.text)
+                .focused($naming)
+                .onSubmit { commit() }
+                #if os(macOS)
+                .onExitCommand { draft = nil }
+                #else
+                .submitLabel(.done)
+                .onKeyPress(.escape) {
+                    draft = nil
+                    return .handled
+                }
+                #endif
+                .onChange(of: naming) { _, now in
+                    if now { selectAllInFocusedField() } else { commit() }
+                }
+                .onAppear { naming = true }
+        } else {
+            Text(bud.text)
+                .textRole(.heading)
+                .foregroundStyle(bud.isDone ? Theme.text3 : Theme.text)
+                .contentShape(Rectangle())
+                .onTapGesture { if store != nil { draft = bud.text } else { focus.close() } }
+                .accessibilityAddTraits(.isButton)
+                .accessibilityHint(store != nil ? "Renames it" : "")
+        }
+    }
+
+    /// Opens the field when Rename asks for this card's to-do, and clears the ask.
+    private func take() {
+        guard store != nil, focus.renaming == bud.id else { return }
+        focus.renaming = nil
+        draft = bud.text
+    }
+
+    private func commit() {
+        guard let text = draft else { return }
+        draft = nil
+        store?.rename(bud.id, to: text)
     }
 }
 
@@ -312,7 +367,9 @@ struct TodoList: View {
                             },
                             onCount: { line.depth == 0 ? focus.toggleFold(line.id) : focus.toggleOpen(line) }
                         )
-                        .budMenu(line.bud.id, store: store)
+                        // A plain to-do renames in its card; a project on its page, as Rename… does
+                        // without a field of its own.
+                        .budMenu(line.bud.id, store: store, onRename: store.isProject(line.bud.id) ? nil : { focus.rename(line) })
                     }
                 }
                 .selectionRing(hasKeys && focus.selected == line.id)

@@ -31,7 +31,7 @@ struct ProjectsPage: View {
                         .padding(.top, 24)
                 }
                 ForEach(sections) { section in
-                    ProjectSectionView(section: section, now: now, calendar: calendar, selected: hasKeys ? selected : nil) { store.openProject($0) }
+                    ProjectSectionView(section: section, store: store, now: now, calendar: calendar, selected: hasKeys ? selected : nil) { store.openProject($0) }
                         .padding(.top, 24)
                 }
             }
@@ -62,6 +62,8 @@ struct ProjectsPage: View {
 /// A group's header, its emoji and name, then its rows.
 private struct ProjectSectionView: View {
     let section: ProjectSection
+    /// The store each row's bud menu writes to.
+    let store: BudStore
     let now: Date
     let calendar: Calendar
     /// The project the keyboard rings, if it is in this group.
@@ -80,6 +82,7 @@ private struct ProjectSectionView: View {
             .accessibilityAddTraits(.isHeader)
             ForEach(section.lines, id: \.project.id) { line in
                 ProjectRow(parts: ProjectRowParts(line, now: now, calendar: calendar)) { open(line.project.id) }
+                    .budMenu(line.project.id, store: store, template: false)
                     .selectionRing(selected == line.project.id)
             }
         }
@@ -209,7 +212,7 @@ struct ProjectPage: View {
                             // While the title is typed the list takes no keys, so it cannot end the rename.
                             TodoList(store: store, focus: focus, ids: parts.inside, takesKeys: true, paused: naming)
                         case .board:
-                            ProjectBoard(id: id, lookup: lookup, now: store.now, onCheck: { store.toggle($0) }) { bud, done in
+                            ProjectBoard(id: id, lookup: lookup, now: store.now, store: store, onCheck: { store.toggle($0) }) { bud, done in
                                 store.land(bud, on: .board(project: id, done: done))
                             }
                         }
@@ -261,6 +264,8 @@ private struct ProjectBoard: View {
     let id: UUID
     let lookup: TodoLookup
     let now: Date
+    /// The store each card's bud menu writes to.
+    let store: BudStore
     let onCheck: (UUID) -> Void
     /// A to-do dropped on a column, and whether the column is Done.
     let onDrop: (UUID, Bool) -> Bool
@@ -277,6 +282,7 @@ private struct ProjectBoard: View {
                             .padding(.horizontal, 12)
                             .background(Theme.raised, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
                             .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Theme.line, lineWidth: 1))
+                            .budMenu(bud.id, store: store, template: false)
                     }
                 }
                 .padding(12)

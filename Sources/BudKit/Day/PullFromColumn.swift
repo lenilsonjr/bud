@@ -102,6 +102,7 @@ struct PullFromColumn: View {
                         .foregroundStyle(Theme.leaf)
                         .disabled(bud.when.map { store.calendar.isDate($0, inSameDayAs: store.now) } ?? false)
                 }
+                .budMenu(bud.id, store: store, template: false)
             }
         }
     }
