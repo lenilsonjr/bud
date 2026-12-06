@@ -39,7 +39,6 @@ struct PageTitle<Below: View>: View {
 
     /// The name as it is typed over, while the title is a field; nil while it is not.
     @State private var draft: String?
-    @FocusState private var naming: Bool
     @State private var pickingEmoji = false
 
     var body: some View {
@@ -102,25 +101,9 @@ struct PageTitle<Below: View>: View {
     /// The name, or the field it becomes.
     @ViewBuilder private var title: some View {
         if draft != nil {
-            TextField("Name", text: Binding(get: { draft ?? "" }, set: { draft = $0 }))
-                .textFieldStyle(.plain)
-                .textRole(role)
-                .foregroundStyle(color)
-                .focused($naming)
-                .onSubmit { commit() }
-                #if os(macOS)
-                .onExitCommand { draft = nil }
-                #else
-                .submitLabel(.done)
-                .onKeyPress(.escape) {
-                    draft = nil
-                    return .handled
-                }
-                #endif
-                .onChange(of: naming) { _, now in
-                    if now { selectAllInFocusedField() } else { commit() }
-                }
-                .onAppear { naming = true }
+            NameField(
+                text: Binding(get: { draft ?? "" }, set: { draft = $0 }), role: role, color: color,
+                onCommit: commit, onCancel: { draft = nil })
         } else {
             Text(name)
                 .textRole(role)
@@ -151,6 +134,43 @@ struct PageTitle<Below: View>: View {
         guard asked else { return }
         onTaken()
         draft = name
+    }
+}
+
+/// A name typed over in place: a page's title, a to-do's title on its card, a file's name in
+/// its row. It takes the keyboard and selects the whole name as it shows. Return, leaving it, or
+/// its going away commits; Escape cancels. `onCommit` and `onCancel` end the field, so a commit
+/// after a cancel finds nothing to do.
+struct NameField: View {
+    @Binding var text: String
+    var role: TextRole
+    var color: Color = Theme.text
+    let onCommit: () -> Void
+    let onCancel: () -> Void
+
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        TextField("Name", text: $text)
+            .textFieldStyle(.plain)
+            .textRole(role)
+            .foregroundStyle(color)
+            .focused($focused)
+            .onSubmit(onCommit)
+            #if os(macOS)
+            .onExitCommand(perform: onCancel)
+            #else
+            .submitLabel(.done)
+            .onKeyPress(.escape) {
+                onCancel()
+                return .handled
+            }
+            #endif
+            .onChange(of: focused) { _, now in
+                if now { selectAllInFocusedField() } else { onCommit() }
+            }
+            .onAppear { focused = true }
+            .onDisappear(perform: onCommit)
     }
 }
 

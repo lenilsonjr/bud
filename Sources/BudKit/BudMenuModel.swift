@@ -103,10 +103,11 @@ public enum BudMenuModel {
         }
     }
 
-    /// A to-do whose `when` has a time, not only a day: Unschedule takes the time off.
+    /// A to-do on the hours: its `when` has a time, or it has a length, as a block at midnight
+    /// does. Unschedule takes the time and the length off.
     static func isTimed(_ bud: Bud, calendar: Calendar) -> Bool {
         guard bud.isTodo, let when = bud.when else { return false }
-        return calendar.startOfDay(for: when) != when
+        return CalendarDays.isTimed(when, calendar: calendar) || bud.length != nil
     }
 }
 
@@ -196,4 +197,38 @@ extension FileMenuItem {
     }
 
     public var destructive: Bool { self == .trash }
+}
+
+/// An item a menu draws from the shared table: its label, whether it takes things away, and
+/// whether a line sets it apart from the items above.
+public protocol MenuLabeled: Hashable {
+    var label: MenuLabel { get }
+    var destructive: Bool { get }
+    /// Whether the item belongs to the group a line sets apart: Archive and Trash.
+    var partsFromAbove: Bool { get }
+}
+
+extension BudMenuItem: MenuLabeled {
+    public var partsFromAbove: Bool { self == .archive || self == .trash }
+}
+
+extension FileMenuItem: MenuLabeled {
+    public var partsFromAbove: Bool { self == .trash }
+}
+
+/// One line of a menu: its item, and whether a divider comes before it.
+public struct MenuRow<Item: Hashable>: Hashable {
+    public let item: Item
+    public let dividerBefore: Bool
+}
+
+public enum MenuLayout {
+    /// `items` in order, with one divider before the first that parts from those above, and
+    /// none at the very top.
+    public static func rows<Item: MenuLabeled>(_ items: [Item]) -> [MenuRow<Item>] {
+        let parting = items.firstIndex { $0.partsFromAbove }
+        return items.enumerated().map { index, item in
+            MenuRow(item: item, dividerBefore: index == parting && index > 0)
+        }
+    }
 }

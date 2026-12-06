@@ -13,6 +13,8 @@ public enum VaultFiles {
         case taken(String)
         /// The file is not where the listing said.
         case missing(String)
+        /// The file is in that folder already.
+        case alreadyThere(String)
     }
 
     /// The name a file takes when it is renamed to `name`: typed without its extension, it keeps
@@ -61,15 +63,23 @@ public enum VaultFiles {
     }
 
     /// Moves the file at `path` into `folder`, under its own name or the next free one, as a
-    /// file dropped from outside lands. Returns its new path, nil when it is already there.
-    public static func move(_ path: String, into folder: URL, in root: URL, files: FileManager = .default) throws -> String? {
+    /// file dropped from outside lands. Returns its new path; `alreadyThere` when it is in that
+    /// folder, or the folder is outside the vault.
+    public static func move(_ path: String, into folder: URL, in root: URL, files: FileManager = .default) throws -> String {
         let source = root.appendingPathComponent(path)
         guard files.fileExists(atPath: source.path) else { throw Failure.missing(path) }
-        try files.createDirectory(at: folder, withIntermediateDirectories: true)
         guard let target = AreaListing.destination(for: source, into: folder, exists: { files.fileExists(atPath: $0.path) }),
-              let relative = relative(target, to: root) else { return nil }
+              let relative = relative(target, to: root) else { throw Failure.alreadyThere(path) }
+        try files.createDirectory(at: folder, withIntermediateDirectories: true)
         try files.moveItem(at: source, to: target)
         return relative
+    }
+
+    /// The buds a file can move into: areas and folders, whose folder on disk holds files. A
+    /// to-do, a document or a project is a file of its own, and Everything is the vault's top,
+    /// which holds areas, not files.
+    public static func targets(_ hits: [SearchHit], isFolder: (UUID) -> Bool) -> [SearchHit] {
+        hits.filter { $0.id != rootID && isFolder($0.id) }
     }
 
     /// Moves the file at `path` to `.trash/<path>` in the vault, beside the buds trashed there,
@@ -78,20 +88,41 @@ public enum VaultFiles {
     public static func trash(_ path: String, in root: URL, files: FileManager = .default) throws -> String {
         let folder = (path as NSString).deletingLastPathComponent
         let trash = root.appendingPathComponent(folder.isEmpty ? trashFolder : "\(trashFolder)/\(folder)")
-        guard let target = try move(path, into: trash, in: root, files: files) else { throw Failure.taken(path) }
-        return target
+        return try move(path, into: trash, in: root, files: files)
     }
 
     /// Moves a file from `path` to `target`, both under `root`: a rename, or Undo of one.
     public static func move(_ path: String, to target: String, in root: URL, files: FileManager = .default) throws {
         let source = root.appendingPathComponent(path), destination = root.appendingPathComponent(target)
         guard files.fileExists(atPath: source.path) else { throw Failure.missing(path) }
-        // On a volume that ignores case, a rename that changes only the case finds the file
-        // itself there: that is no other file taking the name.
-        let sameFile = target.lowercased() == path.lowercased()
-        guard sameFile || !files.fileExists(atPath: destination.path) else { throw Failure.taken(target) }
+        if files.fileExists(atPath: destination.path) {
+            // On a volume that ignores case, a rename that changes only the case finds the file
+            // itself there; any other file is a clash, on any volume.
+            guard target != path, target.lowercased() == path.lowercased(), sameFile(source, destination, files: files) else {
+                throw Failure.taken(target)
+            }
+            // Through a name of its own first, so the volume sees two plain moves.
+            let step = source.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString).renaming")
+            try files.moveItem(at: source, to: step)
+            do {
+                try files.moveItem(at: step, to: destination)
+            } catch {
+                try? files.moveItem(at: step, to: source)
+                throw error
+            }
+            return
+        }
         try files.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
         try files.moveItem(at: source, to: destination)
+    }
+
+    /// Whether two addresses name one file on disk, as a volume that ignores case makes them.
+    static func sameFile(_ a: URL, _ b: URL, files: FileManager) -> Bool {
+        func number(_ url: URL) -> String? {
+            (try? files.attributesOfItem(atPath: url.path))?[.systemFileNumber].map { "\($0)" }
+        }
+        guard let one = number(a), let other = number(b) else { return false }
+        return one == other
     }
 
     /// `url`'s path under `root`, nil when it is not under it.

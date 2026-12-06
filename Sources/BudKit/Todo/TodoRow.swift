@@ -161,7 +161,6 @@ struct TodoCard: View {
 
     /// The title as it is typed over, while it is a field; nil while it is not.
     @State private var draft: String?
-    @FocusState private var naming: Bool
 
     var body: some View {
         let row = TodoRowParts(bud, in: lookup, mixesAreas: false, now: now)
@@ -211,25 +210,11 @@ struct TodoCard: View {
     /// The title, or the field it becomes.
     @ViewBuilder private var title: some View {
         if draft != nil {
-            TextField("Name", text: Binding(get: { draft ?? "" }, set: { draft = $0 }))
-                .textFieldStyle(.plain)
-                .textRole(.heading)
-                .foregroundStyle(Theme.text)
-                .focused($naming)
-                .onSubmit { commit() }
-                #if os(macOS)
-                .onExitCommand { draft = nil }
-                #else
-                .submitLabel(.done)
-                .onKeyPress(.escape) {
-                    draft = nil
-                    return .handled
-                }
-                #endif
-                .onChange(of: naming) { _, now in
-                    if now { selectAllInFocusedField() } else { commit() }
-                }
-                .onAppear { naming = true }
+            // The to-do it was opened for, so a commit as the card goes away renames that one.
+            let id = bud.id
+            NameField(
+                text: Binding(get: { draft ?? "" }, set: { draft = $0 }), role: .heading,
+                onCommit: { commit(on: id) }, onCancel: { draft = nil })
         } else {
             Text(AreaRow(bud).shown)
                 .textRole(.heading)
@@ -248,6 +233,7 @@ struct TodoCard: View {
         draft = AreaRow(bud).shown
     }
 
+    /// Renames the to-do from the field: an empty name, or the one it shows, changes nothing.
     private func commit(on id: UUID? = nil) {
         guard let text = draft else { return }
         draft = nil

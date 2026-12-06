@@ -77,6 +77,13 @@ enum Modal: Hashable, Identifiable {
         self == .shortcuts ? ModalMetrics.wide : ModalMetrics.width
     }
 
+    /// Whether a compact width shows it as a sheet at half height rather than on the card: Tag…,
+    /// whose list wants the room a card at the bottom edge would not give it.
+    var sheetWhenCompact: Bool {
+        if case .tag = self { return true }
+        return false
+    }
+
     /// An add on the canvas plants where it was asked, the hub included: only the capture button
     /// and the ⌥Space panel send a line to the Inbox.
     static func adding(under id: UUID) -> Modal {
@@ -117,7 +124,7 @@ struct ModalHost: View {
 
     var body: some View {
         ZStack {
-            if let modal = store.modal {
+            if let modal = store.modal, !(compact && modal.sheetWhenCompact) {
                 scrim
                 GeometryReader { window in
                     card(for: modal, height: ModalMetrics.cardHeight(window: window.size.height))
@@ -130,6 +137,35 @@ struct ModalHost: View {
             }
         }
         .animation(.easeOut(duration: ModalMetrics.appearDuration), value: store.modal)
+        .sheet(isPresented: compactSheet) {
+            if let modal = store.modal { compactCard(for: modal) }
+        }
+    }
+
+    /// Whether the modal open now is one a compact width shows as a sheet.
+    private var compactSheet: Binding<Bool> {
+        Binding(
+            get: { compact && store.modal?.sheetWhenCompact == true },
+            set: { if !$0, store.modal?.sheetWhenCompact == true { store.modal = nil } })
+    }
+
+    @ViewBuilder private func compactCard(for modal: Modal) -> some View {
+        if case .tag(let id) = modal, let bud = store.tree.bud(id) {
+            tagPicker(bud)
+                #if os(iOS)
+                .presentationDetents([.medium])
+                #endif
+        }
+    }
+
+    /// Tag…, inset from the edge as its sheet had it.
+    private func tagPicker(_ bud: Bud) -> some View {
+        TagPicker(carried: bud.allTags, counts: store.tree.tagCounts()) { tag in
+            store.addTag(bud.id, tag)
+            store.modal = nil
+        }
+        .closing { store.modal = nil }
+        .padding(10)
     }
 
     private var scrim: some View {
@@ -180,13 +216,7 @@ struct ModalHost: View {
                     MoveToPicker(store: store, bud: bud).closing { store.modal = nil }
                 }
             case .tag(let id):
-                if let bud = store.tree.bud(id) {
-                    TagPicker(carried: bud.allTags, counts: store.tree.tagCounts()) { tag in
-                        store.addTag(id, tag)
-                        store.modal = nil
-                    }
-                    .closing { store.modal = nil }
-                }
+                if let bud = store.tree.bud(id) { tagPicker(bud) }
             case .emoji(let id):
                 if let bud = store.tree.bud(id) {
                     AreaEmojiPicker(current: AreaRow(bud).emoji) { picked in

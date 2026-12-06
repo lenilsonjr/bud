@@ -51,7 +51,6 @@ struct AreaPage: View {
     /// The file whose name is a field, by its row's id, and the name as it is typed.
     @State private var renamingFile: String?
     @State private var fileDraft = ""
-    @FocusState private var fileNaming: Bool
     /// The file Move to… is picking a folder for.
     @State private var movingFile: ListingRow?
 
@@ -112,6 +111,8 @@ struct AreaPage: View {
             contents = await store.contents(of: id)
             away = await missing(contents.listing)
         }
+        // The listing takes the keyboard back as a file's name stops being typed.
+        .onChange(of: renamingFile) { _, now in if now == nil { focused = true } }
         // A file renamed, moved or trashed from its menu, or put back, is no change to the tree.
         .onChange(of: store.filesChanged) { _, _ in
             Task {
@@ -344,23 +345,7 @@ struct AreaPage: View {
     @ViewBuilder
     private func rowName(_ row: ListingRow, role: TextRole) -> some View {
         if renamingFile == row.id {
-            TextField("Name", text: $fileDraft)
-                .textFieldStyle(.plain)
-                .textRole(role)
-                .foregroundStyle(Theme.text)
-                .focused($fileNaming)
-                .onSubmit { commitFileName(row) }
-                #if os(macOS)
-                .onExitCommand { renamingFile = nil }
-                #else
-                .submitLabel(.done)
-                .onKeyPress(.escape) {
-                    renamingFile = nil
-                    return .handled
-                }
-                #endif
-                .onChange(of: fileNaming) { _, now in if !now, renamingFile == row.id { renamingFile = nil } }
-                .onAppear { fileNaming = true }
+            NameField(text: $fileDraft, role: role, onCommit: { commitFileName(row) }, onCancel: { renamingFile = nil })
         } else {
             Text(row.name)
                 .textRole(role)
@@ -369,10 +354,14 @@ struct AreaPage: View {
         }
     }
 
+    /// Renames the file from its field, Return or leaving it alike; an empty name or the one it
+    /// has only ends the field.
     private func commitFileName(_ row: ListingRow) {
         guard renamingFile == row.id, case .path(let path) = row.target else { return }
         renamingFile = nil
-        store.renameFile(path, to: fileDraft)
+        let typed = fileDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !typed.isEmpty, typed != row.name else { return }
+        store.renameFile(path, to: typed)
     }
 
     /// The menu a row or a card carries: the bud menu for a bud, the file menu for a file or a
@@ -404,7 +393,9 @@ struct AreaPage: View {
             break
             #endif
         case .rename:
-            select(row)
+            // Ringed without taking the keyboard, which the field takes as it shows.
+            selected = row.id
+            focus.selected = nil
             fileDraft = row.name
             renamingFile = row.id
         case .moveTo:
@@ -437,14 +428,7 @@ struct AreaPage: View {
             } else if items.isEmpty {
                 content
             } else {
-                content.contextMenu {
-                    ForEach(items, id: \.self) { item in
-                        if item == .trash { Divider() }
-                        Button(item.label.title, systemImage: item.label.symbol, role: item.destructive ? .destructive : nil) {
-                            perform(item)
-                        }
-                    }
-                }
+                content.contextMenu { MenuButtons(items: items, perform: perform) }
             }
         }
     }

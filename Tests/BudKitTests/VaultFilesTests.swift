@@ -48,6 +48,26 @@ final class VaultFilesTests: XCTestCase {
         XCTAssertTrue(exists("Newsletter/masthead.pdf"))
     }
 
+    func testAnotherFileThatDiffersOnlyInCaseIsAClash() throws {
+        let other = root.appendingPathComponent("Newsletter/cover.png")
+        try Data("other".utf8).write(to: other)
+        // A volume that ignores case has one file here, which the rename above covers; a volume
+        // that keeps case has two, and the other one keeps its name.
+        guard !VaultFiles.sameFile(root.appendingPathComponent("Newsletter/Cover.png"), other, files: files) else { return }
+        XCTAssertThrowsError(try VaultFiles.rename("Newsletter/Cover.png", to: "cover", in: root)) { error in
+            XCTAssertEqual(error as? VaultFiles.Failure, .taken("Newsletter/cover.png"))
+        }
+        XCTAssertEqual(try Data(contentsOf: other), Data("other".utf8))
+    }
+
+    func testAFileMovesOnlyIntoAnAreaOrAFolder() {
+        let area = UUID(), folder = UUID(), todo = UUID()
+        let hits = [rootID, area, folder, todo].map { SearchHit(id: $0, title: "", trail: []) }
+        let folders: Set<UUID> = [rootID, area, folder]
+        XCTAssertEqual(VaultFiles.targets(hits, isFolder: { folders.contains($0) }).map(\.id), [area, folder],
+                       "Everything holds areas, and a to-do is a file of its own")
+    }
+
     func testRenameAndPutBack() throws {
         let new = try VaultFiles.rename("Newsletter/Masthead.pdf", to: "Logo", in: root)
         XCTAssertEqual(new, "Newsletter/Logo.pdf")
@@ -68,8 +88,9 @@ final class VaultFilesTests: XCTestCase {
         try Data("old".utf8).write(to: root.appendingPathComponent("Newsletter/Issues/Cover.png"))
         let moved = try VaultFiles.move("Newsletter/Cover.png", into: root.appendingPathComponent("Newsletter/Issues"), in: root)
         XCTAssertEqual(moved, "Newsletter/Issues/Cover 2.png")
-        XCTAssertNil(try VaultFiles.move("Newsletter/Issues/Cover 2.png", into: root.appendingPathComponent("Newsletter/Issues"), in: root),
-                     "already there")
+        XCTAssertThrowsError(try VaultFiles.move("Newsletter/Issues/Cover 2.png", into: root.appendingPathComponent("Newsletter/Issues"), in: root)) { error in
+            XCTAssertEqual(error as? VaultFiles.Failure, .alreadyThere("Newsletter/Issues/Cover 2.png"), "a move into its own folder says so")
+        }
     }
 
     func testTrashGoesToTheVaultsTrashBesideTheBuds() throws {

@@ -45,7 +45,8 @@ public enum BudDrag {
         case .today:
             guard bud.isTodo, !bud.isDone, bud.parent != rootID, tree.todosInside(id).isEmpty else { return nil }
             if let when = bud.when, calendar.isDate(when, inSameDayAs: today) {
-                return when == calendar.startOfDay(for: when) ? nil : .unschedule
+                // A block on the hours, a length at midnight included, comes back to the list.
+                return CalendarDays.isTimed(when, calendar: calendar) || bud.length != nil ? .unschedule : nil
             }
             return .planToday
         case .into(let place):
