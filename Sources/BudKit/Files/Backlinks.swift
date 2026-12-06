@@ -91,12 +91,12 @@ private struct BacklinkRow: View {
             if let bud = store.tree.bud(id), let emoji = AreaRow(bud).emoji {
                 Text(emoji).textRole(.label)
             } else {
-                Image(systemName: KindMark.symbol(store.pageKind(id)))
+                Image(systemName: PageKindMark.symbol(store.pageKind(id)))
                     .textRole(.label)
                     .foregroundStyle(Theme.text2)
             }
         case .journal:
-            Image(systemName: KindMark.journal)
+            Image(systemName: PageKindMark.journal)
                 .textRole(.label)
                 .foregroundStyle(Theme.text2)
         }
@@ -124,7 +124,7 @@ private struct BacklinkRow: View {
 }
 
 /// The mark a page's kind wears in a row that has no emoji to show.
-enum KindMark {
+enum PageKindMark {
     static func symbol(_ kind: PageKind?) -> String {
         switch kind {
         case .area, .folder: return "folder"

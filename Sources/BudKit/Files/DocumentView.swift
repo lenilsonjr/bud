@@ -206,7 +206,7 @@ struct DocumentView: View {
             here: store.tree.title(of: LinkPicker.folder(beside: id, in: store.tree)),
             mark: { bud in
                 let kind = store.pageKind(bud.id)
-                return bud.isTodo && kind == .document ? "square" : KindMark.symbol(kind)
+                return bud.isTodo && kind == .document ? "square" : PageKindMark.symbol(kind)
             }
         ) { row in choose(row, labelled: false) }
     }
