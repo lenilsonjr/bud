@@ -38,7 +38,6 @@ struct Backlinks: View {
                 .accessibilityIdentifier("linked-from")
             }
         }
-        .task { await store.readPastJournal() }
     }
 }
 
@@ -91,22 +90,26 @@ private struct BacklinkRow: View {
             if let bud = store.tree.bud(id), let emoji = AreaRow(bud).emoji {
                 Text(emoji).textRole(.label)
             } else {
-                Image(systemName: PageKindMark.symbol(store.pageKind(id)))
+                Image(systemName: (store.pageKind(id) ?? .document).symbol)
                     .textRole(.label)
                     .foregroundStyle(Theme.text2)
             }
         case .journal:
-            Image(systemName: PageKindMark.journal)
+            Image(systemName: Self.journalSymbol)
                 .textRole(.label)
                 .foregroundStyle(Theme.text2)
         }
     }
 
+    /// The mark a journal line's row wears.
+    static let journalSymbol = "square.and.pencil"
+
     private func open() {
         switch row.source {
         case .bud(let id): store.center = id
-        // The day page shows today; a day before it waits for the day page to step back.
-        case .journal: store.show(.today)
+        case .journal(let day, _, _):
+            store.show(.today)
+            if let date = DayText.date(fromFile: day) { store.showDay(date) }
         }
     }
 
@@ -123,16 +126,4 @@ private struct BacklinkRow: View {
     }
 }
 
-/// The mark a page's kind wears in a row that has no emoji to show.
-enum PageKindMark {
-    static func symbol(_ kind: PageKind?) -> String {
-        switch kind {
-        case .area, .folder: return "folder"
-        case .project: return "checklist"
-        case .document, nil: return "doc.text"
-        }
-    }
-
-    static let journal = "square.and.pencil"
-}
 #endif

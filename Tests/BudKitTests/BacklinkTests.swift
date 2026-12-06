@@ -31,7 +31,7 @@ final class BacklinkTests: XCTestCase {
         let roadmap = try XCTUnwrap(tree.buds.first { $0.text == "Q4 roadmap" })
         XCTAssertEqual(rows.map(\.source), [
             .bud(outline.id), .bud(short.id), .bud(roadmap.id),
-            .journal(day: "2026-11-28", time: "08:00"), .journal(day: "2026-11-23", time: "21:10"),
+            .journal(day: "2026-11-28", time: "08:00", index: 0), .journal(day: "2026-11-23", time: "21:10", index: 1),
         ])
         XCTAssertEqual(rows.map(\.line), [
             "Keep the tone of Design notes and sign off warmly.",
@@ -44,6 +44,17 @@ final class BacklinkTests: XCTestCase {
             let marked = String(Array(row.line)[row.mark])
             XCTAssertTrue(["Design notes", "the notes", "design notes"].contains(marked), marked)
         }
+    }
+
+    func testTwoLikeLinesInOneMinuteAreTwoRows() throws {
+        let (tree, design, _) = try world()
+        let line = JournalLine(time: "08:00", text: "See [[Design notes]].")
+        let rows = tree.linkedFrom(design.id, journal: ["2026-11-30": [line, line]]).filter {
+            if case .journal = $0.source { return true }
+            return false
+        }
+        XCTAssertEqual(rows.count, 2)
+        XCTAssertNotEqual(rows[0].id, rows[1].id)
     }
 
     func testNothingLinksHereIsNoRows() throws {

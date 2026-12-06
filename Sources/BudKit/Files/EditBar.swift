@@ -56,6 +56,8 @@ public enum EditAction: String, CaseIterable, Sendable {
         let at = start + indent
         let delta = new.utf16.count - old
         func moved(_ offset: Int) -> Int {
+            // A caret at the line's start goes past a mark put there.
+            if offset == at, old == 0 { return at + new.utf16.count }
             if offset <= at { return offset }
             if offset < at + old { return at + new.utf16.count }
             return offset + delta
@@ -128,11 +130,8 @@ import UIKit
               let end = view.position(from: start, offset: edit.range.count),
               let span = view.textRange(from: start, to: end) else { return }
         view.replace(span, withText: edit.text)
+        // The replace tells the delegate, so the page hears of the change once.
         view.selectedRange = NSRange(location: edit.selection.lowerBound, length: edit.selection.count)
-        // A replace made in code may not tell the delegate: the page hears of it either way.
-        if (view.text as String) != text, let delegate = view.delegate {
-            delegate.textViewDidChange?(view)
-        }
     }
 }
 

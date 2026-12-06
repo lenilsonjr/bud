@@ -20,4 +20,13 @@ public enum PageKind: Hashable, Sendable {
         if isProject(id) { return .project }
         return .document
     }
+
+    /// The symbol a row of this kind wears when it has no emoji to show.
+    public var symbol: String {
+        switch self {
+        case .area, .folder: return "folder"
+        case .project: return "checklist"
+        case .document: return "doc.text"
+        }
+    }
 }

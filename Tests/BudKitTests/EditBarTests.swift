@@ -51,6 +51,14 @@ final class EditBarTests: XCTestCase {
         XCTAssertEqual(apply(.link, "See Payroll", 4..<11).0, "See [[Payroll")
     }
 
+    func testACaretAtTheLineStartGoesPastTheMark() {
+        XCTAssertEqual(apply(.heading, "a\nBuy milk", 2..<2).0, "a\n## Buy milk")
+        XCTAssertEqual(apply(.heading, "a\nBuy milk", 2..<2).1, 5..<5)
+        XCTAssertEqual(apply(.list, "Buy milk", 0..<0).1, 2..<2)
+        XCTAssertEqual(apply(.task, "Buy milk", 0..<0).1, 6..<6)
+        XCTAssertEqual(apply(.list, "- Buy milk", 0..<0).1, 0..<0, "taking a mark off keeps the caret at the start")
+    }
+
     func testOffsetsCountUTF16() {
         XCTAssertEqual(apply(.heading, "🌱 Garden", 3..<3).0, "## 🌱 Garden")
         XCTAssertEqual(apply(.bold, "🌱 x", 3..<4).0, "🌱 **x**")

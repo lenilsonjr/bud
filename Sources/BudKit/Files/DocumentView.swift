@@ -90,6 +90,8 @@ struct DocumentView: View {
                 flush()
             }
             .onAppear { draft = bud.body }
+            // The journal's days, for the lines under the body that link here.
+            .task { await store.readPastJournal() }
             .onChange(of: bud.body) { _, now in if !dirty { draft = now } }
             .onChange(of: draft) { old, now in
                 scheduleSave()
@@ -145,7 +147,10 @@ struct DocumentView: View {
             VStack(alignment: .leading, spacing: 8) {
                 SourceEditor(
                     text: $draft, focused: $bodyFocused, tree: store.tree, treeVersion: store.treeGeneration,
-                    focusRequest: focusAsk, onKey: editorKey, editHandle: editTarget)
+                    focusRequest: focusAsk, onKey: editorKey)
+                    #if os(iOS)
+                    .editing(with: editHandle)
+                    #endif
                     .frame(maxWidth: .infinity, minHeight: SourceEditor.minHeight, alignment: .topLeading)
                     .onAppear { bodyFocused = true }
                     .onChange(of: bodyFocused) { _, now in if !now { editing = false; flush() } }
@@ -182,15 +187,6 @@ struct DocumentView: View {
     static let editHint = "Click to edit"
     #endif
 
-    /// The bar above the keyboard's handle on iOS; nothing elsewhere.
-    private var editTarget: AnyObject? {
-        #if os(iOS)
-        return editHandle
-        #else
-        return nil
-        #endif
-    }
-
     // MARK: link picker
 
     /// The link being typed while the editor is open, unless Esc closed the picker on it. A
@@ -203,10 +199,10 @@ struct DocumentView: View {
     private func pickerList(_ picker: LinkPicker) -> some View {
         LinkPickerList(
             rows: pickerRows(picker), pick: pick, tree: store.tree,
-            here: store.tree.title(of: LinkPicker.folder(beside: id, in: store.tree)),
+            here: store.tree.title(of: plantFolder),
             mark: { bud in
-                let kind = store.pageKind(bud.id)
-                return bud.isTodo && kind == .document ? "square" : PageKindMark.symbol(kind)
+                let kind = store.pageKind(bud.id) ?? .document
+                return bud.isTodo && kind == .document ? "square" : kind.symbol
             }
         ) { row in choose(row, labelled: false) }
     }
@@ -257,11 +253,17 @@ struct DocumentView: View {
             draft = picker.complete(draft, with: LinkPicker.target(for: target, in: store.tree), labelled: labelled)
         case .plant(let title):
             // Beside this page, in its folder, named after what was typed.
-            guard let planted = store.add(title, todo: false, under: LinkPicker.folder(beside: id, in: store.tree)) else { return }
+            guard let planted = store.add(title, todo: false, under: plantFolder) else { return }
             draft = picker.complete(draft, with: LinkPicker.target(for: planted, in: store.tree))
         }
         pick = 0
         focusAsk += 1
+    }
+
+    /// Where the plant row puts a new document: beside this page in its folder or area, else
+    /// under this page.
+    private var plantFolder: UUID {
+        LinkPicker.folder(beside: id, in: store.tree) { store.pageKind($0) }
     }
 
     private func scheduleSave() {

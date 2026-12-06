@@ -190,8 +190,8 @@ public struct Backlink: Equatable, Sendable, Identifiable {
 public struct LinkedLine: Hashable, Sendable, Identifiable {
     public enum Source: Hashable, Sendable {
         case bud(UUID)
-        /// A line of the journal of `day`, `2026-11-23`, written at `time`, `21:10`.
-        case journal(day: String, time: String)
+        /// The line at `index` in the journal of `day`, `2026-11-23`, written at `time`, `21:10`.
+        case journal(day: String, time: String, index: Int)
     }
 
     public var source: Source
@@ -202,7 +202,7 @@ public struct LinkedLine: Hashable, Sendable, Identifiable {
     public var id: String {
         switch source {
         case .bud(let id): return id.uuidString
-        case .journal(let day, let time): return "\(day) \(time) \(line)"
+        case .journal(let day, _, let index): return "\(day) \(index)"
         }
     }
 
@@ -216,7 +216,7 @@ public struct LinkedLine: Hashable, Sendable, Identifiable {
     public func title(in tree: Tree, calendar: Calendar = .current) -> String {
         switch source {
         case .bud(let id): return tree.title(of: id)
-        case .journal(let day, _):
+        case .journal(let day, _, _):
             guard let date = DayText.date(fromFile: day, calendar: calendar) else { return day }
             return DayText.formatter(template: "EEEE d MMMM", calendar: calendar).string(from: date)
         }
@@ -227,7 +227,7 @@ public struct LinkedLine: Hashable, Sendable, Identifiable {
     public func crumb(in tree: Tree) -> String {
         switch source {
         case .bud(let id): return tree.breadcrumb(of: id).joined(separator: " › ")
-        case .journal(_, let time): return "Journal · \(time)"
+        case .journal(_, let time, _): return "Journal · \(time)"
         }
     }
 }
@@ -326,12 +326,12 @@ extension Tree {
         }
         var days: [LinkedLine] = []
         for day in journal.keys.sorted(by: >) {
-            for entry in journal[day] ?? [] where entry.text.contains("[[") {
+            for (index, entry) in (journal[day] ?? []).enumerated() where entry.text.contains("[[") {
                 guard let line = BudLinks.prose(entry.text).first else { continue }
                 let links = BudLinks.links(in: line.blank)
                 guard let hit = links.first(where: { names($0.link.target) }) else { continue }
                 let (text, mark) = Self.wholeLine(around: hit.range, in: line, links: links)
-                days.append(LinkedLine(source: .journal(day: day, time: entry.time), line: text, mark: mark))
+                days.append(LinkedLine(source: .journal(day: day, time: entry.time, index: index), line: text, mark: mark))
             }
         }
         return pages.sorted { $0.0 < $1.0 }.map(\.1) + days
@@ -481,9 +481,15 @@ public struct LinkPicker: Equatable, Sendable {
             .map { $0 }
     }
 
-    /// Where the picker plants a new document from a page: beside it, in its folder.
-    public static func folder(beside id: UUID, in tree: Tree) -> UUID {
-        tree.parent(of: id) ?? rootID
+    /// Where the picker plants a new document from a page: beside it when the page sits in a
+    /// folder or an area, else under the page itself, so it never lands at the top as an area.
+    /// `kind` says what a bud opens as, the way `PageKind.of` does.
+    public static func folder(beside id: UUID, in tree: Tree, kind: (UUID) -> PageKind?) -> UUID {
+        guard let parent = tree.parent(of: id), parent != rootID else { return id }
+        switch kind(parent) {
+        case .area, .folder: return parent
+        case .project, .document, nil: return id
+        }
     }
 
     /// What a link to `bud` says: its title, or its path when another bud has that title too.
