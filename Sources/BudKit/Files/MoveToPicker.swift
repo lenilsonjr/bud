@@ -119,7 +119,8 @@ struct MoveToPicker: View {
         .textRole(.body)
         .background(Theme.surface)
         .tint(Theme.leaf)
-        .onAppear { typing = true }
+        .defaultFocus($typing, true)
+        .takesKeyboard($typing)
         .onChange(of: query) { _, _ in picked = 0 }
         .onKey(.rowDown) { _ in step(1, in: targets.count); return .handled }
         .onKey(.rowUp) { _ in step(-1, in: targets.count); return .handled }

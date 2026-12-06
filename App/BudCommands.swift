@@ -42,7 +42,10 @@ struct BudCommands: Commands {
     /// key: a menu key equivalent, greyed out or not, is answered before any view hears it.
     private func item(_ command: Command) -> some View {
         let key = Keys.key(for: command.id)
-        return Button(command.name) { store.perform(command.id) }
+        return Button(command.name) {
+            // The row only opens Go anywhere; its key, answered in the window, also closes it.
+            if command.id == .goAnywhere { store.openGoAnywhere() } else { store.perform(command.id) }
+        }
             .disabled(!store.allows(command.id))
             .keyboardShortcut(key.hasModifiers && Keys.layout.recording == nil ? key.shortcut : nil)
     }

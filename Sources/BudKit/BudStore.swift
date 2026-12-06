@@ -1763,7 +1763,10 @@ public final class BudStore: ObservableObject {
         guard allows(id), !Command.of(id).inPlace else { return false }
         var noted = bud
         switch id {
-        case .goAnywhere, .goAnywhereDesktop: searching = Command.searching(after: id, from: searching) ?? searching
+        // The window's key closes Go anywhere when it is up, as the shortcuts key closes its
+        // sheet; the desktop's key brings the window's up and leaves it there.
+        case .goAnywhere: searching.toggle()
+        case .goAnywhereDesktop: searching = true
         case .capture: modal = .capture
         // Capture for the Inbox; elsewhere the page showing the target finishes it from the
         // command noted: Today focuses its add line, an area or a project opens a new card.
@@ -1787,6 +1790,12 @@ public final class BudStore: ObservableObject {
         performed += 1
         lastCommand = Performed(command: id, bud: noted, serial: performed)
         return true
+    }
+
+    /// Opens Go anywhere from a button, a menu row or a pull, leaving it up when it already is:
+    /// only the key closes it again.
+    public func openGoAnywhere() {
+        if !searching { perform(.goAnywhere) }
     }
 
     /// The sidebar rows the view commands open, by the number `DayKeys.row` reads.
