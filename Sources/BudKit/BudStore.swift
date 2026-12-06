@@ -1297,9 +1297,11 @@ public final class BudStore: ObservableObject {
                 parent: vault.inboxPath, title: planted.text, kind: .todo, source: nil, preferredPath: id.uuidString
             )
             book.learn(id, at: path)
-            try await edit(id) { try await $0.setWhen($1, planted.when) }
-            try await edit(id) { try await $0.setLength($1, planted.length) }
-            try await edit(id) { try await $0.setBody($1, planted.body) }
+            try await edit(id) { vault, path in
+                try await vault.setWhen(path, planted.when)
+                try await vault.setLength(path, planted.length)
+                try await vault.setBody(path, planted.body)
+            }
         }
         let label = "\(DayText.short(slot.day, calendar: calendar)), \(CalendarDays.time(slot.start))"
         toasts.show(Undoable(message: "Made time for \(planted.text) on \(label)", systemImage: "calendar") { [weak self] in

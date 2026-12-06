@@ -372,11 +372,40 @@ final class CalendarDragTests: XCTestCase {
 
         let slot = HourSlot(day: date(2026, 11, 3), start: 15 * 60, length: 60)
         let made = try XCTUnwrap(tree.makeTime(for: .file("Launch/Media kit.pdf"), named: "Media kit.pdf", in: slot, calendar: calendar))
-        XCTAssertEqual(made.body, "[[Launch/Media kit.pdf]]\n")
+        XCTAssertEqual(made.body, "[Media kit.pdf](<Launch/Media kit.pdf>)\n")
         XCTAssertEqual(made.when, date(2026, 11, 3, 15))
         XCTAssertEqual(tree.madeTime(for: made.id), .file("Launch/Media kit.pdf"))
         XCTAssertEqual(MadeTimeMark(made.id, in: tree)?.line, "links to the file")
         XCTAssertNil(MadeTimeMark(made.id, in: tree)?.emoji)
+    }
+
+    func testAFileRowDragsByItsVaultPathWhichOnlyTheRailTakes() throws {
+        var tree = things().tree
+        let text = VaultFileDrag.text("Launch/Media kit.pdf")
+        XCTAssertNil(PageDropItem(text), "A page or a folder does not take it as a file from outside")
+        XCTAssertEqual(RailDrop.read(text, in: tree, vaultFolder: nil), .makeTime(.file("Launch/Media kit.pdf"), name: "Media kit.pdf"))
+        XCTAssertNil(RailDrop.read(VaultFileDrag.text(""), in: tree, vaultFolder: nil))
+        // Any file the rail takes keeps its mark: no extension, or a Markdown file no bud is.
+        let slot = HourSlot(day: date(2026, 11, 3), start: 15 * 60, length: 60)
+        for path in ["Makefile", "LICENSE", "Launch/Press notes.md"] {
+            let drop = try XCTUnwrap(RailDrop.read(VaultFileDrag.text(path), in: tree, vaultFolder: nil))
+            guard case .makeTime(let thing, let name) = drop else { return XCTFail(path) }
+            let made = try XCTUnwrap(tree.makeTime(for: thing, named: name, in: slot, calendar: calendar))
+            XCTAssertEqual(tree.madeTime(for: made.id), .file(path), path)
+            XCTAssertEqual(MadeTimeMark(made.id, in: tree)?.line, "links to the file", path)
+        }
+    }
+
+    func testABudNamedByAnEmojiAloneGivesTheEmojiAsTheName() throws {
+        var tree = things().tree
+        let area = try XCTUnwrap(tree.children(of: rootID).first)
+        let lone = tree.add("📬", todo: false, under: area.id)
+        XCTAssertEqual(RailDrop.read(lone.id.uuidString, in: tree, vaultFolder: nil)?.name, "📬")
+        let kept = tree.add("", todo: false, under: area.id)
+        tree.setEmoji(kept.id, "🗂️")
+        XCTAssertEqual(RailDrop.read(kept.id.uuidString, in: tree, vaultFolder: nil)?.name, "🗂️", "Its own emoji stands in")
+        let blank = tree.add(" ", todo: false, under: area.id)
+        XCTAssertNil(RailDrop.read(blank.id.uuidString, in: tree, vaultFolder: nil), "No name to give, so no ghost")
     }
 
     func testTheRailReadsWhatEachDragCarries() throws {
@@ -391,6 +420,13 @@ final class CalendarDragTests: XCTestCase {
         XCTAssertNil(RailDrop.read(inboxID.uuidString, in: tree, vaultFolder: nil), "A place with no page")
         XCTAssertNil(RailDrop.read(UUID().uuidString, in: tree, vaultFolder: nil))
         XCTAssertNil(RailDrop.read("A line of text", in: tree, vaultFolder: nil))
+        // A to-do holding to-dos linked from elsewhere, as the New to-do sheet makes one, is
+        // scheduled as the Calendar's hours schedule it.
+        var linked = tree
+        let holder = linked.add("Money hour", todo: true, under: inboxID)
+        XCTAssertTrue(linked.linkTodo(holder.id, to: todo.id))
+        XCTAssertFalse(linked.todosInside(holder.id).isEmpty)
+        XCTAssertEqual(RailDrop.read(holder.id.uuidString, in: linked, vaultFolder: nil), .schedule(holder.id, length: nil))
     }
 
     func testTheRailMarksATodoMadeForAThingAndNoOther() throws {
@@ -409,6 +445,12 @@ final class CalendarDragTests: XCTestCase {
         XCTAssertNil(tree.madeTime(for: plain.id))
         tree.setBody(plain.id, "[[No such page]]\n")
         XCTAssertNil(tree.madeTime(for: plain.id))
+        // A bare link to a plain to-do is no time made for a thing.
+        let other = tree.add("Proof the second issue", todo: true, under: area)
+        tree.setBody(plain.id, "[[Proof the second issue]]\n")
+        XCTAssertNil(tree.madeTime(for: plain.id))
+        XCTAssertNil(MadeTimeMark(plain.id, in: tree))
+        _ = other
         XCTAssertNil(tree.makeTime(for: .bud(UUID()), named: "Gone", in: slot, calendar: calendar))
         XCTAssertNil(tree.makeTime(for: .bud(project), named: "  ", in: slot, calendar: calendar))
         // The column reads the marks once.

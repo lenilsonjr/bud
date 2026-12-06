@@ -33,8 +33,9 @@ public struct DayColumn: Equatable, Sendable {
     public let marks: [UUID: MadeTimeMark]
 
     /// The first day of `plan`, its hours grown to hold its blocks. All-day bars stay out: the
-    /// page lists those. `tree`, when given, counts the to-dos inside each to-do's block.
-    public init(_ plan: CalendarDays, tree: Tree? = nil) {
+    /// page lists those. `tree`, when given, counts the to-dos inside each to-do's block and
+    /// marks the ones made for a thing, whose kind `kind` reads, or the tree alone.
+    public init(_ plan: CalendarDays, tree: Tree? = nil, kind: ((UUID) -> PageKind?)? = nil) {
         let blocks = plan.blocks(in: 0)
         let first = min(Self.firstHourShown, (blocks.map(\.start).min() ?? Self.firstHourShown * 60) / 60)
         let last = max(Self.lastHourShown, ((blocks.map(\.end).max() ?? 0) + 59) / 60)
@@ -56,7 +57,7 @@ public struct DayColumn: Equatable, Sendable {
             for entry in entries where !entry.isEvent && progress[entry.block.entry] == nil && marks[entry.block.entry] == nil {
                 let counted = tree.progress(of: entry.block.entry, index: index)
                 if let text = Rail.progress(done: counted.done, total: counted.total) { progress[entry.block.entry] = text }
-                if let mark = MadeTimeMark(entry.block.entry, in: tree, index: index) { marks[entry.block.entry] = mark }
+                if let mark = MadeTimeMark(entry.block.entry, in: tree, index: index, kind: kind) { marks[entry.block.entry] = mark }
             }
         }
         self.progress = progress

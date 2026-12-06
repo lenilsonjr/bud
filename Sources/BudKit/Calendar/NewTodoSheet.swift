@@ -203,7 +203,7 @@ struct NewTodoButton: View {
         .foregroundStyle(Theme.leaf)
         .help("A to-do for a slot, with to-dos linked inside")
         .accessibilityLabel("New to-do")
-        .accessibilityIdentifier("calendar-new-todo")
+        .accessibilityIdentifier(glyph ? "rail-new-todo" : "calendar-new-todo")
         .sheet(isPresented: $open) {
             NewTodoSheet(store: store, draft: .on(day, now: store.now, calendar: store.calendar)) { open = false }
         }

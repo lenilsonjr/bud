@@ -45,7 +45,7 @@ extension BudStore {
     private func dayCached() -> (page: DayPlan, column: DayColumn) {
         let minute = Int(now.timeIntervalSinceReferenceDate / 60), day = shownDay
         if let cached = dayCache, cached.minute == minute, cached.day == day { return (cached.page, cached.column) }
-        let made = (page: DayPlan(tree, day: day, now: now, calendar: calendar), column: DayColumn(dayColumn(on: day), tree: tree))
+        let made = (page: DayPlan(tree, day: day, now: now, calendar: calendar), column: DayColumn(dayColumn(on: day), tree: tree, kind: { self.pageKind($0) }))
         dayCache = (minute, day, made.page, made.column)
         return made
     }
@@ -108,7 +108,7 @@ extension BudStore {
         if railFollowsDayPage { return shownDayColumn }
         let minute = Int(now.timeIntervalSinceReferenceDate / 60), day = railDay
         if let cached = railCache, cached.minute == minute, cached.day == day { return cached.column }
-        let column = DayColumn(dayColumn(on: day), tree: tree)
+        let column = DayColumn(dayColumn(on: day), tree: tree, kind: { self.pageKind($0) })
         railCache = (minute, day, column)
         return column
     }
