@@ -39,12 +39,15 @@ extension BudStore {
         }
         let name = Self.fileName(path)
         do {
-            guard let new = try VaultFiles.move(path, into: folder, in: root) else { return false }
+            let new = try VaultFiles.move(path, into: folder, in: root)
             filesChanged += 1
             toasts.show(Undoable(message: "Moved \(name) to \(tree.title(of: parent))") { [weak self] in
                 Task { @MainActor in self?.putFile(new, back: path) }
             })
             return true
+        } catch VaultFiles.Failure.alreadyThere {
+            toasts.show(Undoable(message: "“\(name)” is already in \(tree.title(of: parent))", systemImage: "exclamationmark.triangle"))
+            return false
         } catch {
             toasts.show(Undoable(message: "Could not move “\(name)”", systemImage: "exclamationmark.triangle"))
             return false

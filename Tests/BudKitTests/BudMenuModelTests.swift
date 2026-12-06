@@ -22,11 +22,13 @@ final class BudMenuModelTests: XCTestCase {
     private lazy var interview = Bud(text: "Interview a reader", state: .open, parent: issues.id, order: 1, when: morning)
     private lazy var planned = Bud(text: "Pick the masthead font", state: .open, parent: issues.id, order: 2, when: tomorrow)
     private lazy var voice = Bud(text: "Voice and tone", parent: newsletter.id, order: 2, body: "Warm, brief, plain.")
+    private lazy var midnight = Bud(
+        text: "Send the issue", state: .open, parent: issues.id, order: 3, when: utc.startOfDay(for: today), length: 30)
     private let finished = Bud(text: "Spring issue", state: .done, order: 1)
     private let captured = Bud(text: "Idea for a reader survey", state: .open, parent: inboxID, order: 0)
 
     private func tree() -> Tree {
-        Tree(buds: [newsletter, issues, draft, launch, sender, interview, planned, voice, finished, captured])
+        Tree(buds: [newsletter, issues, draft, launch, sender, interview, planned, midnight, voice, finished, captured])
     }
 
     private let day = BudMenuPlace(dayFace: true, template: false)
@@ -48,6 +50,14 @@ final class BudMenuModelTests: XCTestCase {
             [.open, .rename, .close, .unschedule, .addInside, .moveTo, .tag, .archive, .trash])
         XCTAssertFalse(items(planned, kind: .document).contains(.unschedule), "a day with no time has no time to take off")
         XCTAssertTrue(items(planned, kind: .document).contains(.today))
+    }
+
+    func testABlockAtMidnightWithALengthIsOnTheHours() {
+        XCTAssertEqual(
+            items(midnight, kind: .document),
+            [.open, .rename, .close, .unschedule, .addInside, .moveTo, .tag, .archive, .trash],
+            "a length puts it on the hours, so Unschedule takes it off and Today has nothing to do")
+        XCTAssertEqual(BudDrag.action(for: midnight.id, on: .today, in: tree(), today: today, calendar: utc), .unschedule)
     }
 
     func testAFolderWithAnEmoji() {
@@ -165,5 +175,13 @@ final class BudMenuModelTests: XCTestCase {
         XCTAssertEqual(BudMenuItem.rename.label.title, "Rename…")
         XCTAssertTrue(BudMenuItem.trash.destructive)
         XCTAssertFalse(BudMenuItem.archive.destructive)
+    }
+
+    func testOneLineBeforeTheGroupSetApart() {
+        let bud = MenuLayout.rows([BudMenuItem.open, .moveTo, .archive, .trash])
+        XCTAssertEqual(bud.map(\.dividerBefore), [false, false, true, false])
+        let file = MenuLayout.rows([FileMenuItem.open, .rename, .trash])
+        XCTAssertEqual(file.map(\.dividerBefore), [false, false, true])
+        XCTAssertEqual(MenuLayout.rows([FileMenuItem.trash]).map(\.dividerBefore), [false], "no line at the top")
     }
 }

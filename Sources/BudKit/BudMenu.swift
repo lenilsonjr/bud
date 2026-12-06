@@ -127,18 +127,7 @@ struct BudMenuItems: View {
             tags: onTag != nil, template: template)
         let items = BudMenuModel.items(
             for: id, in: store.tree, kind: store.pageKind(id), at: place, today: store.today, calendar: store.calendar)
-        // Archive and Trash sit apart, below a line.
-        let parting = items.first { $0 == .archive || $0 == .trash }
-        ForEach(items, id: \.self) { item in
-            if item == parting { Divider() }
-            button(item)
-        }
-    }
-
-    private func button(_ item: BudMenuItem) -> some View {
-        Button(item.label.title, systemImage: item.label.symbol, role: item.destructive ? .destructive : nil) {
-            perform(item)
-        }
+        MenuButtons(items: items, perform: perform)
     }
 
     private func perform(_ item: BudMenuItem) {
@@ -167,6 +156,25 @@ struct BudMenuItems: View {
         // What a drop on the Archive row does, with its dialog and its Undo.
         case .archive: store.fileInArchive(id)
         case .trash: store.trash(id)
+        }
+    }
+}
+#endif
+
+#if !os(tvOS)
+/// A menu's buttons from the shared table: each item's words and symbol, Trash in the
+/// destructive role, and a line before the group `MenuLayout` sets apart. The bud menu and a
+/// file's menu both draw through it.
+struct MenuButtons<Item: MenuLabeled>: View {
+    let items: [Item]
+    let perform: (Item) -> Void
+
+    var body: some View {
+        ForEach(MenuLayout.rows(items), id: \.item) { row in
+            if row.dividerBefore { Divider() }
+            Button(row.item.label.title, systemImage: row.item.label.symbol, role: row.item.destructive ? .destructive : nil) {
+                perform(row.item)
+            }
         }
     }
 }

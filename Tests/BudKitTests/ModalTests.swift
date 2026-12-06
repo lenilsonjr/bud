@@ -53,4 +53,12 @@ final class ModalTests: XCTestCase {
         XCTAssertEqual(ButtonMetrics.labelSize, 13)
         XCTAssertEqual(ButtonMetrics.pressedOpacity, 0.85)
     }
+
+    func testOnlyTagIsASheetOnACompactWidth() {
+        let id = UUID()
+        XCTAssertTrue(Modal.tag(id: id).sheetWhenCompact)
+        XCTAssertFalse(Modal.moveTo(id: id).sheetWhenCompact)
+        XCTAssertFalse(Modal.emoji(id: id).sheetWhenCompact)
+        XCTAssertFalse(Modal.settings.sheetWhenCompact)
+    }
 }
