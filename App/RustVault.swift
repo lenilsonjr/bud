@@ -195,10 +195,17 @@ final class RustVault: BudKit.Vault {
             }
         }
         // A finished chapter names the area it left by path, which may plant after it.
-        for record in records where record.closed != nil {
-            guard let path = planted[record.path], let closed = record.closed else { continue }
+        for record in records where record.closed != nil || record.closedFrom != nil {
+            guard let path = planted[record.path] else { continue }
             let area = record.closedFrom.flatMap { planted[$0] }
-            try? core.setClosed(path: path, closed: DayText.fileDate(closed), from: area)
+            if let from = record.closedFrom, area == nil {
+                NSLog("Bud: \(record.title) left an area that did not plant: \(from)")
+            }
+            do {
+                try core.setClosed(path: path, closed: record.closed.map { DayText.fileDate($0) }, from: area)
+            } catch {
+                NSLog("Bud: \(record.title) did not keep its close: \(error)")
+            }
         }
         return planted
     }
