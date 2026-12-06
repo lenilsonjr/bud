@@ -106,10 +106,11 @@ public enum LinkParser {
                   let idRange = Range(match.range(at: pattern.id), in: path) else { continue }
             var id = String(path[idRange])
             if service == .linear, pattern.kind == .issue { id = id.uppercased() }
-            let title = pattern.slug
-                .flatMap { Range(match.range(at: $0), in: path) }
-                .flatMap { title(fromSlug: String(path[$0])) }
-            return LinkedItem(service: service, kind: pattern.kind, id: id, title: title)
+            var named: String?
+            if let group = pattern.slug, let slugRange = Range(match.range(at: group), in: path) {
+                named = Self.title(fromSlug: String(path[slugRange]))
+            }
+            return LinkedItem(service: service, kind: pattern.kind, id: id, title: named)
         }
         return nil
     }
@@ -119,7 +120,8 @@ public enum LinkParser {
         let decoded = slug.removingPercentEncoding ?? slug
         let words = decoded.split(whereSeparator: { $0 == "-" || $0 == "_" || $0 == "+" }).map(String.init)
         guard let first = words.first else { return nil }
-        let line = ([first.prefix(1).uppercased() + first.dropFirst()] + words.dropFirst()).joined(separator: " ")
+        let head: String = first.prefix(1).uppercased() + first.dropFirst()
+        let line: String = ([head] + words.dropFirst()).joined(separator: " ")
         return line.trimmingCharacters(in: .whitespaces).isEmpty ? nil : line
     }
 }
