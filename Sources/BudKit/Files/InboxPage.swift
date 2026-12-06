@@ -8,6 +8,8 @@ import SwiftUI
 struct InboxPage: View {
     @ObservedObject var store: BudStore
     @Environment(\.compact) private var compact
+    /// A still picture draws no system list, so it shows the plain column instead.
+    @Environment(\.stillPicture) private var still
     @State private var filter: InboxFilter = .all
     @State private var moving: Bud? = nil
     @State private var hovered: UUID?
@@ -16,13 +18,15 @@ struct InboxPage: View {
         let count = store.tree.inbox().count
         let groups = store.tree.inboxGroups(filter, now: store.now)
         Group {
-            if compact {
+            if compact && !still {
                 phoneList(count: count, groups: groups)
             } else {
                 PlacePage(title: "Inbox", store: store) {
-                    PlaceHead(PlaceText.inbox(count: count, compact: false)) {
-                        Segmented(selection: $filter, options: InboxFilter.allCases) { $0.rawValue }
-                            .fixedSize()
+                    PlaceHead(PlaceText.inbox(count: count, compact: compact)) {
+                        if !compact {
+                            Segmented(selection: $filter, options: InboxFilter.allCases) { $0.rawValue }
+                                .fixedSize()
+                        }
                     }
                     if groups.isEmpty {
                         empty(count: count)
@@ -34,6 +38,11 @@ struct InboxPage: View {
                                     row(bud)
                                 }
                             }
+                        }
+                        if compact {
+                            Text(PlaceText.inboxSwipeHint)
+                                .textRole(.caption)
+                                .foregroundStyle(Theme.text3)
                         }
                     }
                 }
