@@ -22,7 +22,7 @@ struct DocumentView: View {
     /// Whether the last edit was typed at the open `[[`, so ↩, ⇥ and the arrows are the picker's.
     @State private var armed = false
     @FocusState private var bodyFocused: Bool
-    /// Whether the title is a field, its name being typed.
+    /// Whether the title is a field, its name being typed: its keys are the name's own then.
     @State private var naming = false
     @Environment(\.compact) private var compact
     @Environment(\.stillEditing) private var stillEditing
@@ -36,7 +36,11 @@ struct DocumentView: View {
                 VStack(alignment: .leading, spacing: 20) {
                     docBar(bud)
                     VStack(alignment: .leading, spacing: 10) {
-                        PageTitle(id: id, store: store, name: Self.title(bud), role: .title, lineLimit: nil, editing: $naming)
+                        let row = AreaRow(bud)
+                        PageTitle(
+                            name: row.name, emoji: row.emoji, role: .title, lineLimit: nil,
+                            asked: store.naming == id, editing: $naming, onTaken: { store.naming = nil },
+                            onRename: { store.rename(id, to: $0) }, onPickEmoji: { store.pickEmoji(id, $0) })
                         if let from = bud.from, SourceRowText.owns(.title, from: from) {
                             FromMark(from: from)
                         }
@@ -72,6 +76,8 @@ struct DocumentView: View {
                 // Close or reopen this bud from its key, drawn nowhere.
                 Button("") { store.perform(.closeOrReopen, on: id) }
                     .keyboardShortcut(keys.shortcut(.closeOrReopen))
+                    // Not while the title is typed: the key is the name's then.
+                    .disabled(naming)
                     .opacity(0)
             }
             .onChange(of: store.lastCommand) { _, now in
@@ -91,13 +97,6 @@ struct DocumentView: View {
             .onChange(of: editing) { _, _ in closedAt = nil; armed = false }
             .onDisappear { flush() }
         }
-    }
-
-    /// The title as the page draws it: the bud's emoji, its own or the one its title starts
-    /// with, then its name. A rename splits an emoji typed first back off as its own.
-    static func title(_ bud: Bud) -> String {
-        let row = AreaRow(bud)
-        return [row.emoji, row.name].compactMap { $0 }.joined(separator: " ")
     }
 
     // MARK: page bar

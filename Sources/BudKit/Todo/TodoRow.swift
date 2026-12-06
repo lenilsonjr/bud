@@ -68,7 +68,7 @@ struct TodoRowTrail: View {
     var body: some View {
         HStack(spacing: 14) {
             if let area = parts.shownArea {
-                Text([area.emoji, area.name].compactMap { $0 }.joined(separator: " "))
+                Text(area.shown)
                     .textRole(.label)
                     .foregroundStyle(Theme.text3)
                     .lineLimit(1)
@@ -284,6 +284,9 @@ struct TodoList: View {
     var mixesAreas: Bool = false
     /// Whether the list takes the keyboard as it shows, for a page whose list is its own.
     var takesKeys: Bool = false
+    /// Whether the list leaves the keyboard alone, as while its page's title is typed: it takes
+    /// no focus, from showing or from a line ringed outside, until this goes back to false.
+    var paused: Bool = false
     @Environment(\.keys) private var keys
     @FocusState private var hasKeys: Bool
 
@@ -315,13 +318,15 @@ struct TodoList: View {
                 .selectionRing(hasKeys && focus.selected == line.id)
             }
         }
-        .focusable()
+        .focusable(!paused)
         .focused($hasKeys)
         .focusEffectDisabled()
         .onDayKeys({ DayKeys.listAction(for: $0, in: keys) }) { perform($0, in: lines) }
-        .onAppear { if takesKeys { hasKeys = true } }
+        .onAppear { if DayKeys.listTakesKeys(.appearing, takesKeys: takesKeys, paused: paused) { hasKeys = true } }
         // A line ringed from outside, as a to-do just made, gives the list the keyboard.
-        .onChange(of: focus.selected) { _, now in if now != nil { hasKeys = true } }
+        .onChange(of: focus.selected) { _, now in
+            if DayKeys.listTakesKeys(.ringed(now), takesKeys: takesKeys, paused: paused) { hasKeys = true }
+        }
     }
 
     private func select(_ line: TodoLine) {

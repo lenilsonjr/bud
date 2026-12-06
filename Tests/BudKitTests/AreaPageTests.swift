@@ -152,12 +152,12 @@ final class AreaPageTests: XCTestCase {
     func testRenameFromTheMenuOpensThePageWithTheNameFieldAsked() async throws {
         let (store, _) = await loaded()
         let routines = try area("Routines", in: store)
-        store.rename(area: routines.id)
+        store.rename(page: routines.id)
         XCTAssertEqual(store.opened, .area(routines.id))
         XCTAssertEqual(store.naming, routines.id)
         store.show(.today)
         XCTAssertNil(store.naming)
-        store.rename(area: routines.id)
+        store.rename(page: routines.id)
         XCTAssertEqual(store.naming, routines.id)
     }
 

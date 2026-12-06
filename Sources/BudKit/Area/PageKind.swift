@@ -7,16 +7,17 @@ public enum PageKind: Hashable, Sendable {
     case project
     case document
 
-    /// What `id` opens as: an open bud right under the root is an area; a to-do with to-dos
-    /// inside is a project, as its listing row says; then a folder; anything else a document.
-    /// Nil for a bud the tree does not hold.
+    /// What `id` opens as on its own page: an open bud right under the root is an area; then a
+    /// folder; then a to-do with to-dos inside is a project; anything else a document. Nil for
+    /// the root and for a bud the tree does not hold. The sidebar's pages, the iPhone's pushed
+    /// pages and `BudStore.rename(page:)` all route by it.
     public static func of(
         _ id: UUID, in tree: Tree, isFolder: (UUID) -> Bool, isProject: (UUID) -> Bool
     ) -> PageKind? {
         guard let bud = tree.bud(id), id != rootID else { return nil }
         if bud.parent == rootID, !bud.isDone { return .area }
-        if isProject(id) { return .project }
         if isFolder(id) { return .folder }
+        if isProject(id) { return .project }
         return .document
     }
 }

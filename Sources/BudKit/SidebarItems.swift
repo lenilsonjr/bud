@@ -44,6 +44,11 @@ public struct AreaRow: Hashable, Sendable {
     public let emoji: String?
     public let name: String
 
+    /// The emoji and the name as one line of text, for a label that draws both together.
+    public var shown: String {
+        [emoji, name].compactMap { $0 }.joined(separator: " ")
+    }
+
     public init(_ bud: Bud) {
         id = bud.id
         if let own = bud.emoji {
