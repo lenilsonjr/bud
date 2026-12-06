@@ -168,13 +168,12 @@ final class DayKeysTests: XCTestCase {
     }
 
     func testAListTakesNoKeysWhileItsPageTitleIsTyped() {
-        let line = UUID()
         XCTAssertTrue(DayKeys.listTakesKeys(.appearing, takesKeys: true, paused: false))
         XCTAssertFalse(DayKeys.listTakesKeys(.appearing, takesKeys: false, paused: false))
-        XCTAssertTrue(DayKeys.listTakesKeys(.ringed(line), takesKeys: false, paused: false))
-        XCTAssertFalse(DayKeys.listTakesKeys(.ringed(nil), takesKeys: true, paused: false))
+        XCTAssertTrue(DayKeys.listTakesKeys(.ringed(true), takesKeys: false, paused: false))
+        XCTAssertFalse(DayKeys.listTakesKeys(.ringed(false), takesKeys: true, paused: false))
         XCTAssertFalse(DayKeys.listTakesKeys(.appearing, takesKeys: true, paused: true))
-        XCTAssertFalse(DayKeys.listTakesKeys(.ringed(line), takesKeys: true, paused: true), "a sync that rings a line keeps off")
+        XCTAssertFalse(DayKeys.listTakesKeys(.ringed(true), takesKeys: true, paused: true), "a sync that rings a line keeps off")
     }
 }
 

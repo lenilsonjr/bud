@@ -325,7 +325,7 @@ struct TodoList: View {
         .onAppear { if DayKeys.listTakesKeys(.appearing, takesKeys: takesKeys, paused: paused) { hasKeys = true } }
         // A line ringed from outside, as a to-do just made, gives the list the keyboard.
         .onChange(of: focus.selected) { _, now in
-            if DayKeys.listTakesKeys(.ringed(now), takesKeys: takesKeys, paused: paused) { hasKeys = true }
+            if DayKeys.listTakesKeys(.ringed(now != nil), takesKeys: takesKeys, paused: paused) { hasKeys = true }
         }
     }
 
