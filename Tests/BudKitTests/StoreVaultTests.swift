@@ -1030,5 +1030,84 @@ final class StoreVaultTests: XCTestCase {
         XCTAssertEqual(mac.savedLenses, [])
         XCTAssertNil(mac.savedLens)
     }
+
+    // MARK: rename from a page
+
+    private func named(_ text: String, in store: BudStore) throws -> Bud {
+        try XCTUnwrap(store.tree.buds.first { $0.text == text })
+    }
+
+    func testRenamePageOpensAnAreaOnItsRowWithTheNameAsked() async throws {
+        let (store, _) = await loaded()
+        let routines = try named("Routines", in: store)
+        store.rename(page: routines.id)
+        XCTAssertEqual(store.pageKind(routines.id), .area)
+        XCTAssertEqual(store.opened, .area(routines.id))
+        XCTAssertEqual(store.page, routines.id)
+        XCTAssertNil(store.project)
+        XCTAssertEqual(store.naming, routines.id)
+    }
+
+    func testRenamePageOpensAFolderAsItsListingWithTheNameAsked() async throws {
+        let (store, _) = await loaded()
+        store.dayFace = true
+        let newsletter = try named("Launch the newsletter", in: store)
+        store.addFolder("Drafts", under: newsletter.id)
+        let drafts = try named("Drafts", in: store)
+        store.rename(page: drafts.id)
+        XCTAssertEqual(store.pageKind(drafts.id), .folder)
+        XCTAssertTrue(store.isFolder(drafts.id))
+        XCTAssertEqual(store.opened, .area(newsletter.id))
+        XCTAssertEqual(store.page, drafts.id)
+        XCTAssertNil(store.project)
+        XCTAssertEqual(store.naming, drafts.id)
+    }
+
+    func testRenamePageOpensADocumentWithTheNameAsked() async throws {
+        let (store, _) = await loaded()
+        store.dayFace = true
+        let outline = try named("First issue outline", in: store)
+        store.rename(page: outline.id)
+        XCTAssertEqual(store.pageKind(outline.id), .document)
+        XCTAssertFalse(store.isFolder(outline.id))
+        XCTAssertEqual(store.surface, .files)
+        XCTAssertEqual(store.page, outline.id)
+        XCTAssertNil(store.project)
+        XCTAssertEqual(store.naming, outline.id)
+    }
+
+    func testRenamePageOpensAProjectOverTheRowWithTheNameAsked() async throws {
+        let (store, _) = await loaded()
+        store.dayFace = true
+        let pick = try named("Pick a name", in: store)
+        store.rename(page: pick.id)
+        XCTAssertEqual(store.pageKind(pick.id), .project)
+        XCTAssertEqual(store.project, pick.id)
+        XCTAssertEqual(store.naming, pick.id)
+    }
+
+    func testGoingElsewhereDropsANameAskedAndNotTaken() async throws {
+        let (store, _) = await loaded()
+        let outline = try named("First issue outline", in: store)
+        store.rename(page: outline.id)
+        store.show(.today)
+        XCTAssertNil(store.naming)
+        store.rename(page: UUID())
+        XCTAssertNil(store.naming, "a bud the tree does not hold opens nothing")
+    }
+
+    func testANewDocumentRenamedFromItsPageKeepsItsUndo() async throws {
+        let (store, vault) = await loaded()
+        let routines = try named("Routines", in: store)
+        let doc = try XCTUnwrap(store.add("New document", todo: false, under: routines.id))
+        store.rename(page: doc.id)
+        XCTAssertEqual(store.naming, doc.id)
+        XCTAssertTrue(store.rename(doc.id, to: "Morning pages"))
+        await store.settle()
+        let records = try await vault.snapshot()
+        XCTAssertEqual(records.first { $0.path == doc.id.uuidString }?.title, "Morning pages")
+        XCTAssertEqual(store.toasts.current?.action.message, "Renamed to “Morning pages”")
+        XCTAssertNotNil(store.toasts.current?.action.undo)
+    }
 }
 #endif

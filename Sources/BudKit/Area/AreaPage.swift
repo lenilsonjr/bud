@@ -46,9 +46,8 @@ struct AreaPage: View {
     /// The page's width, once laid out; nil until then, which draws every column.
     @State private var width: CGFloat?
     @FocusState private var focused: Bool
-    /// The name as it is typed over, while the title is a field; nil while it is not.
-    @State private var draft: String?
-    @FocusState private var naming: Bool
+    /// Whether the title is a field, its name being typed.
+    @State private var naming = false
     @State private var pickingEmoji = false
 
     var body: some View {
@@ -109,8 +108,6 @@ struct AreaPage: View {
             away = await missing(contents.listing)
         }
         .onChange(of: id) { _, _ in picked = nil }
-        .onAppear { takeNaming() }
-        .onChange(of: store.naming) { _, _ in takeNaming() }
         .onAppear { [views, tree = store.tree] in views.forget { tree.bud($0) != nil } }
     }
 
@@ -163,7 +160,7 @@ struct AreaPage: View {
                     #endif
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    title(row?.name ?? "")
+                    PageTitle(id: id, store: store, name: row?.name ?? "", editing: $naming)
                     Text(shownPath).textRole(.mono).foregroundStyle(Theme.text3).lineLimit(1).truncationMode(.middle)
                 }
                 if !compact {
@@ -178,66 +175,6 @@ struct AreaPage: View {
                 }
             }
         }
-    }
-
-    /// The name, or the field it becomes on a click or a tap: Return or leaving it renames,
-    /// Escape leaves the name as it was.
-    @ViewBuilder private func title(_ name: String) -> some View {
-        if draft != nil {
-            TextField("Name", text: Binding(get: { draft ?? "" }, set: { draft = $0 }))
-                .textFieldStyle(.plain)
-                .textRole(.display)
-                .foregroundStyle(Theme.text)
-                .focused($naming)
-                .onSubmit { commitName() }
-                #if os(macOS)
-                .onExitCommand { draft = nil }
-                #else
-                .onKeyPress(.escape) {
-                    draft = nil
-                    return .handled
-                }
-                #endif
-                .onChange(of: naming) { _, now in
-                    if now { selectAllText() } else { commitName() }
-                }
-                .onAppear { naming = true }
-        } else {
-            Text(name)
-                .textRole(.display)
-                .foregroundStyle(Theme.text)
-                .lineLimit(1)
-                .contentShape(Rectangle())
-                .onTapGesture { draft = name }
-                .accessibilityAddTraits(.isButton)
-                .accessibilityHint("Renames it")
-                .accessibilityAction { draft = name }
-        }
-    }
-
-    private func commitName() {
-        guard let text = draft else { return }
-        draft = nil
-        store.rename(id, to: text)
-    }
-
-    /// Opens the name field when the store asks for it: a new area, or Rename… in its menu.
-    private func takeNaming() {
-        guard store.naming == id else { return }
-        store.naming = nil
-        draft = store.tree.bud(id).map { AreaRow($0).name } ?? ""
-    }
-
-    /// Selects the whole name in the field that just took focus, so typing replaces it: on the
-    /// Mac its field editor, once the window has made it the first responder.
-    private func selectAllText() {
-        #if os(macOS)
-        DispatchQueue.main.async {
-            (NSApp.keyWindow?.firstResponder as? NSTextView)?.selectAll(nil)
-        }
-        #elseif os(iOS)
-        UIApplication.shared.sendAction(#selector(UIResponder.selectAll(_:)), to: nil, from: nil, for: nil)
-        #endif
     }
 
     /// List or Gallery, and New.
@@ -563,7 +500,8 @@ struct AreaPage: View {
             guard let bud = store.add(name, todo: true, under: id) else { return }
             focus.openNew(bud)
         case .document:
-            if let bud = store.add(name, todo: false, under: id) { store.openAsFile(bud.id) }
+            // Opens with its name ready to type over, as a new area does.
+            if let bud = store.add(name, todo: false, under: id) { store.rename(page: bud.id) }
         }
     }
 

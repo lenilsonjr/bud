@@ -165,6 +165,8 @@ struct ProjectPage: View {
     @Environment(\.keys) private var keys
     /// Whether the page has the keyboard, for Esc and ⌘[ to close it when its list has not.
     @FocusState private var pageKeys: Bool
+    /// Whether the title is a field, its name being typed: every key is the name's own then.
+    @State private var naming = false
 
     var body: some View {
         let lookup = TodoLookup(store.tree)
@@ -188,9 +190,9 @@ struct ProjectPage: View {
                     HStack(spacing: 12) {
                         TodoCheckbox(done: parts.done) { store.toggle(id) }
                         if let emoji = parts.emoji { Text(emoji).textRole(.display) }
-                        Text(parts.title)
-                            .textRole(.display)
-                            .foregroundStyle(parts.done ? Theme.text3 : Theme.text)
+                        PageTitle(
+                            id: id, store: store, name: parts.title, color: parts.done ? Theme.text3 : Theme.text,
+                            lineLimit: nil, editing: $naming)
                     }
                     .padding(.top, 24)
                     HStack(spacing: 12) {
@@ -230,7 +232,7 @@ struct ProjectPage: View {
             .focusable()
             .focused($pageKeys)
             .focusEffectDisabled()
-            .onDayKeys({ DayKeys.listAction(for: $0, in: keys) }) { action in
+            .onDayKeys({ naming ? nil : DayKeys.listAction(for: $0, in: keys) }) { action in
                 // Esc or ⌘[ closes the project, back to the row it was opened over.
                 guard action == .close || action == .closeProject else { return false }
                 store.closeProject()
