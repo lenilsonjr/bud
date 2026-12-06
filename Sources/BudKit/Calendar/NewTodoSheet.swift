@@ -68,6 +68,7 @@ struct NewTodoSheet: View {
         .textRole(.body)
         .tint(Theme.leaf)
         .accessibilityIdentifier("new-todo-sheet")
+        .defaultFocus($naming, true)
         .takesKeyboard($naming)
     }
 

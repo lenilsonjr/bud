@@ -150,15 +150,6 @@ final class CommandTests: XCTestCase {
         XCTAssertFalse(Key("o", .shift).hasModifiers, "Shift alone types a capital, so the key is bare")
         XCTAssertTrue(Key("g", [.command, .shift]).hasModifiers)
     }
-
-    func testTheGoAnywhereKeyOpensAndClosesAndTheDesktopsOnlyOpens() {
-        XCTAssertEqual(Command.searching(after: .goAnywhere, from: false), true)
-        XCTAssertEqual(Command.searching(after: .goAnywhere, from: true), false, "Pressed again, the key closes Go anywhere")
-        XCTAssertEqual(Command.searching(after: .goAnywhereDesktop, from: false), true)
-        XCTAssertEqual(Command.searching(after: .goAnywhereDesktop, from: true), true, "The desktop's key leaves it up")
-        XCTAssertNil(Command.searching(after: .shortcuts, from: true))
-        XCTAssertNil(Command.searching(after: .close, from: true), "Esc closes it in the view, not through the store")
-    }
 }
 
 #if canImport(SwiftUI)
@@ -323,6 +314,8 @@ final class CommandStoreTests: XCTestCase {
         store.perform(.goAnywhere)
         store.perform(.goAnywhereDesktop)
         XCTAssertTrue(store.searching, "The desktop's key leaves the window's Go anywhere up")
+        store.openGoAnywhere()
+        XCTAssertTrue(store.searching, "A button or a menu row only ever opens it")
     }
 
     func testTheRowChosenInGoAnywhereGoesTheSameWayFromTheWindowAndTheDesktop() throws {

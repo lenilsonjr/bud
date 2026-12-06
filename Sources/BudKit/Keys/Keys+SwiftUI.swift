@@ -143,12 +143,17 @@ extension UIResponder {
 
 extension View {
     /// Gives `field` the keyboard as this view comes up, so typing goes to it without a click.
-    /// A focus set in `onAppear` is lost when the view arrives inside a transition or a new
-    /// sheet, before the field can take it: the default focus covers the first look, and the
-    /// same ask on the next turn of the run loop covers the rest.
+    /// A focus set once in `onAppear` is lost when the view arrives inside a transition, before
+    /// the field can take it, so the ask repeats on a short beat until the focus reads back, a
+    /// few times at most. A view that opens a scope of its own, a sheet, may add `defaultFocus`.
     public func takesKeyboard(_ field: FocusState<Bool>.Binding) -> some View {
-        defaultFocus(field, true)
-            .onAppear { DispatchQueue.main.async { field.wrappedValue = true } }
+        task { @MainActor in
+            for _ in 0..<5 {
+                field.wrappedValue = true
+                try? await Task.sleep(for: .milliseconds(50))
+                if field.wrappedValue || Task.isCancelled { return }
+            }
+        }
     }
 
     /// Runs `action` on a command's key while this view or one inside it has focus; the key's
