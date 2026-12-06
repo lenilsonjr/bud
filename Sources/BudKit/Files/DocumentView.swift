@@ -22,6 +22,8 @@ struct DocumentView: View {
     /// Whether the last edit was typed at the open `[[`, so ↩, ⇥ and the arrows are the picker's.
     @State private var armed = false
     @FocusState private var bodyFocused: Bool
+    /// Whether the title is a field, its name being typed.
+    @State private var naming = false
     @Environment(\.compact) private var compact
     @Environment(\.stillEditing) private var stillEditing
 
@@ -34,9 +36,7 @@ struct DocumentView: View {
                 VStack(alignment: .leading, spacing: 20) {
                     docBar(bud)
                     VStack(alignment: .leading, spacing: 10) {
-                        Text(bud.text)
-                            .textRole(.title)
-                            .foregroundStyle(Theme.text)
+                        PageTitle(id: id, store: store, name: Self.title(bud), role: .title, lineLimit: nil, editing: $naming)
                         if let from = bud.from, SourceRowText.owns(.title, from: from) {
                             FromMark(from: from)
                         }
@@ -91,6 +91,13 @@ struct DocumentView: View {
             .onChange(of: editing) { _, _ in closedAt = nil; armed = false }
             .onDisappear { flush() }
         }
+    }
+
+    /// The title as the page draws it: the bud's emoji, its own or the one its title starts
+    /// with, then its name. A rename splits an emoji typed first back off as its own.
+    static func title(_ bud: Bud) -> String {
+        let row = AreaRow(bud)
+        return [row.emoji, row.name].compactMap { $0 }.joined(separator: " ")
     }
 
     // MARK: page bar

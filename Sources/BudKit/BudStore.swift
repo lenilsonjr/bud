@@ -72,7 +72,8 @@ public final class BudStore: ObservableObject {
     /// The row the Mac's sidebar has open; nil while it shows a page with no row of its own: the
     /// Inbox, the Trash, the Warehouse, the triggers, a lens or Everything.
     @Published public var opened: SidebarItem? = .today
-    /// The area or folder whose page opens with its name field focused; the page takes it.
+    /// The bud whose page opens with its name field focused: an area, a folder, a document or a
+    /// project; the page takes it.
     @Published public var naming: UUID?
     /// The to-do with to-dos inside whose page shows over the sidebar's row, opened from a list;
     /// nil for none. Another row or page closes it.
@@ -950,7 +951,7 @@ public final class BudStore: ObservableObject {
         })
     }
 
-    /// Renames an area or a folder from its page. An emoji the name starts with becomes its own
+    /// Renames a bud from its page's title. An emoji the name starts with becomes its own
     /// emoji; an empty name or the one it shows changes nothing. Returns whether the rename went
     /// to the vault.
     @discardableResult
@@ -966,7 +967,7 @@ public final class BudStore: ObservableObject {
         rename(id, text: picked.text, emoji: picked.emoji)
     }
 
-    /// Every rename from an area's page: a title a bud beside it already has, or one the vault
+    /// Every rename from a page: a title a bud beside it already has, or one the vault
     /// refuses, keeps the old name and says so. A rename with no links to rewrite offers its own
     /// Undo.
     @discardableResult
@@ -997,13 +998,30 @@ public final class BudStore: ObservableObject {
     @discardableResult
     public func addArea() -> Bud? {
         guard let area = add("New area", todo: false, under: rootID) else { return nil }
-        rename(area: area.id)
+        rename(page: area.id)
         return area
     }
 
     /// Opens an area's page with its name field focused: the page takes `naming` when it shows.
     public func rename(area id: UUID) {
-        show(.area(id))
+        rename(page: id)
+    }
+
+    /// What `id` opens as, from the tree and what the vault read of it.
+    public func pageKind(_ id: UUID) -> PageKind? {
+        PageKind.of(id, in: tree, isFolder: isFolder, isProject: isProject)
+    }
+
+    /// Opens the bud's own page the way the app opens it, with its name field focused: an area
+    /// its row, a folder or a document as Files opens it, a project over the row open now. The
+    /// page takes `naming` when it shows; the rename itself is `rename(_:to:)`.
+    public func rename(page id: UUID) {
+        switch pageKind(id) {
+        case .area: show(.area(id))
+        case .project: openProject(id)
+        case .folder, .document: openAsFile(id)
+        case nil: return
+        }
         naming = id
     }
 

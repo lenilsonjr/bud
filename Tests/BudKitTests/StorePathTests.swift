@@ -282,5 +282,22 @@ final class StorePathTests: XCTestCase {
         XCTAssertEqual(store.tree.bud(line.id)?.state, .open)
         XCTAssertEqual(store.tree.bud(line.id)?.parent, inboxID)
     }
+
+    func testRenamingADocumentFromItsPageMovesItsFileAndThePathShown() async throws {
+        let (store, vault, kitchen, _) = try await planted()
+        let list = try XCTUnwrap(store.add("Shopping list", todo: false, under: kitchen)).id
+        await store.settle()
+        XCTAssertEqual(store.tree.filePath(of: list), "Everything / Kitchen / shopping-list.md")
+        store.rename(page: list)
+        XCTAssertEqual(store.naming, list)
+        XCTAssertTrue(store.rename(list, to: "Pantry list"))
+        XCTAssertEqual(store.tree.filePath(of: list), "Everything / Kitchen / pantry-list.md")
+        await store.settle()
+        let paths = await vault.paths()
+        XCTAssertTrue(paths.contains("Kitchen/Pantry list.md"))
+        XCTAssertFalse(paths.contains("Kitchen/Shopping list.md"))
+        XCTAssertEqual(store.tree.bud(list)?.text, "Pantry list", "the bud kept its id")
+        XCTAssertEqual(store.tree.filePath(of: list), "Everything / Kitchen / pantry-list.md")
+    }
 }
 #endif
