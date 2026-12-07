@@ -82,21 +82,6 @@ fn opening_reads_the_index_as_it_is_and_a_rescan_walks_the_folder() {
 }
 
 #[test]
-fn summaries_list_what_a_snapshot_does_without_the_bodies() {
-    let f = newsletter();
-    let snapshot = f.vault.snapshot().unwrap();
-    let summaries = f.vault.summaries().unwrap();
-    assert_eq!(summaries.len(), snapshot.len());
-    for (summary, bud) in summaries.iter().zip(&snapshot) {
-        assert_eq!(summary.path, bud.path);
-        assert_eq!(summary.title, bud.title);
-        assert_eq!(summary.state, bud.state);
-        assert_eq!(summary.tags, bud.tags);
-        assert!(summary.mtime > 0);
-    }
-}
-
-#[test]
 fn changes_since_names_what_changed_after_a_revision() {
     let f = newsletter();
     let rev = f.vault.revision().unwrap();

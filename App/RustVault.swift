@@ -46,10 +46,6 @@ final class RustVault: BudKit.Vault {
 
     func changesSince(_ rev: UInt64) async throws -> [String]? { try core.changesSince(rev: rev) }
 
-    func summaries() async throws -> [BudKit.BudSummary] {
-        try core.summaries().map(Self.summary)
-    }
-
     func bud(_ path: String) async throws -> BudKit.BudRecord? {
         try core.bud(path: path).map(Self.record)
     }
@@ -326,15 +322,6 @@ final class RustVault: BudKit.Vault {
             pinned: bud.pinned, created: bud.created.flatMap(date), source: bud.source, from: bud.from, fromState: bud.fromState, body: bud.body,
             place: place(bud.place), tags: bud.tags, emoji: bud.emoji, length: bud.length.map(Int.init),
             closed: bud.closed.flatMap(date), closedFrom: bud.closedFrom
-        )
-    }
-
-    private static func summary(_ bud: BudSummary) -> BudKit.BudSummary {
-        BudKit.BudSummary(
-            path: bud.path, parent: bud.parent, title: bud.title, kind: bud.kind == .todo ? .todo : .note,
-            state: bud.state.map { $0 == .done ? .done : .open }, when: bud.when.flatMap(date), due: bud.due.flatMap(date),
-            pinned: bud.pinned, created: bud.created.flatMap(date), place: place(bud.place), tags: bud.tags,
-            emoji: bud.emoji, modified: Date(timeIntervalSince1970: TimeInterval(bud.mtime))
         )
     }
 

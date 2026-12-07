@@ -541,15 +541,6 @@ impl Vault {
         )
     }
 
-    /// [`Vault::all`] without the bodies: every bud's row with an empty `body`, for a caller that
-    /// reads a body only when it needs one.
-    pub fn summaries(&self) -> Result<Vec<Bud>> {
-        self.query(
-            &format!("{SUMMARY} WHERE place != 'journal' ORDER BY length(path), path"),
-            [],
-        )
-    }
-
     fn query(&self, sql: &str, args: impl rusqlite::Params) -> Result<Vec<Bud>> {
         let conn = lock(&self.conn);
         let mut stmt = conn.prepare(sql)?;
@@ -670,11 +661,6 @@ fn insert_row(
 }
 
 pub(crate) const SELECT: &str = "SELECT path, parent, title, kind, state, when_date, due, pinned, created, source, body, mtime, place,
-    (SELECT group_concat(tag, char(31) ORDER BY position) FROM bud_tags
-     WHERE bud_tags.source = buds.rowid AND origin = 'frontmatter'), planted_from, from_state, emoji, length,
-    closed, closed_from FROM buds";
-/// [`SELECT`] with an empty body, in the same column order.
-const SUMMARY: &str = "SELECT path, parent, title, kind, state, when_date, due, pinned, created, source, '', mtime, place,
     (SELECT group_concat(tag, char(31) ORDER BY position) FROM bud_tags
      WHERE bud_tags.source = buds.rowid AND origin = 'frontmatter'), planted_from, from_state, emoji, length,
     closed, closed_from FROM buds";
