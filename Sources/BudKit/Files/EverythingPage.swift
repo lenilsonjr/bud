@@ -42,7 +42,7 @@ public enum EverythingTree {
     public static func rows(
         tree: Tree, isFolder: (UUID) -> Bool, isProject: (UUID) -> Bool, open: Set<UUID>
     ) -> [EverythingRow] {
-        let index = tree.childIndex()
+        let index = tree.childIndex(), titles = tree.titles
         var held: [UUID: Int] = [:]
         // How many buds not closed sit anywhere below, worked out once per bud asked.
         func holds(_ id: UUID) -> Int {
@@ -70,7 +70,8 @@ public enum EverythingTree {
                 let n = holds(bud.id)
                 count = n == 0 ? nil : "\(n)"
             case .project:
-                let n = tree.todosInside(bud.id).filter { $0.state == .open }.count
+                // The titles are the tree's, read once, so a row reads only its own body.
+                let n = tree.todosInside(bud.id, index: titles).filter { $0.state == .open }.count
                 count = n == 0 ? nil : (n == 1 ? "1 to-do" : "\(n) to-dos")
             case .document:
                 count = nil
@@ -102,7 +103,7 @@ struct EverythingPage: View {
             tree: store.tree, isFolder: { store.isFolder($0) }, isProject: { store.isProject($0) }, open: store.everythingOpen)
         ViewPageFrame(title: ViewText.everything.title, store: store) {
             ViewHead(ViewText.everything)
-            VStack(alignment: .leading, spacing: 0) {
+            MaybeLazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(rows) { row in
                     EverythingLine(row: row, store: store)
                 }

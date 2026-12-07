@@ -78,4 +78,39 @@ final class EverythingTests: XCTestCase {
         XCTAssertEqual(shown.map(\.name), ["Newsletter", "Home"])
         XCTAssertEqual(shown.map(\.isOpen), [false, false])
     }
+
+    /// On a large vault with every row open, each count is the plain one: everything not closed
+    /// below an area or a folder, and the open to-dos inside a project, linked ones included.
+    func testTheCountsOnALargeVaultMatchAPlainCount() throws {
+        let tree = LargeVault.tree()
+        let folders = Set(tree.buds.filter { !$0.isTodo && !tree.children(of: $0.id).isEmpty }.map(\.id))
+        let shown = rows(tree, folders: folders, open: Set(tree.buds.map(\.id)))
+        XCTAssertGreaterThan(shown.count, 1_300)
+        func plainHeld(_ id: UUID) -> Int {
+            tree.buds.filter { $0.parent == id && !$0.isDone }.reduce(0) { $0 + 1 + plainHeld($1.id) }
+        }
+        func plainOpenInside(_ id: UUID) -> Int {
+            let titles = TitleIndex(buds: tree.buds)
+            let children = tree.buds.filter { $0.parent == id && $0.isTodo }
+            let linked = tree.linkedTodos(of: id, index: titles).filter { bud in !children.contains { $0.id == bud.id } }
+            return (children + linked).filter { $0.state == .open }.count
+        }
+        var checked = 0
+        for row in shown {
+            switch row.kind {
+            case .area, .folder:
+                let n = plainHeld(row.id)
+                XCTAssertEqual(row.count, n == 0 ? nil : "\(n)", row.name)
+            case .project:
+                let n = plainOpenInside(row.id)
+                XCTAssertEqual(row.count, n == 0 ? nil : (n == 1 ? "1 to-do" : "\(n) to-dos"), row.name)
+            case .document:
+                XCTAssertNil(row.count)
+            }
+            checked += row.kind == .document ? 0 : 1
+        }
+        XCTAssertGreaterThan(checked, 20)
+        let plan = try XCTUnwrap(shown.first { $0.name == "Plan launch the newsletter" })
+        XCTAssertEqual(plan.count, "5 to-dos", "three steps open and two issue to-dos linked")
+    }
 }

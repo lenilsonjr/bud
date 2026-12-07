@@ -25,7 +25,7 @@ struct Sidebar: View {
     var body: some View {
         ScrollViewReader { proxy in
             MaybeScroll {
-                VStack(alignment: .leading, spacing: 2) {
+                MaybeLazyVStack(alignment: .leading, spacing: 2) {
                     // The probe: a first child of no height whose own frame is watched, since a
                     // preference does not leave a scrolling ScrollView. On a phone, a pull down on
                     // the navigator opens Go anywhere, as the third frame.
