@@ -252,8 +252,11 @@ pub struct Vault {
     /// Where the last sync stood in the change log, and when it started; none before the first
     /// sync after open, which looks at every bud.
     synced: Option<sync::Synced>,
-    /// When the last rescan started, in seconds since the epoch, until a sync takes it.
-    scanned_at: Option<i64>,
+    /// Files a sync read in the second they were last written, with the exact time they had:
+    /// the next sync reads one again when that time moved, which the index's seconds cannot tell.
+    racy: HashMap<String, std::time::SystemTime>,
+    /// Whether every document stored before versions were kept has had its version filled.
+    heads_filled: std::sync::atomic::AtomicBool,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -271,7 +274,7 @@ impl Vault {
         if !root.is_dir() {
             return Err(Error::NotAFolder(root));
         }
-        let mut conn = Connection::open(index_path.as_ref())?;
+        let conn = Connection::open(index_path.as_ref())?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         let version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
         if version != SCHEMA_VERSION {
@@ -299,7 +302,6 @@ impl Vault {
             "CREATE INDEX IF NOT EXISTS docs_heads ON docs(id, heads);
              CREATE INDEX IF NOT EXISTS docs_known ON docs(path, known_mtime);",
         )?;
-        sync::fill_heads(&mut conn)?;
         conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         prune_changes(&conn, CHANGES_KEPT)?;
         let index_dir = match index_path.as_ref().parent() {
@@ -312,7 +314,8 @@ impl Vault {
             conn: Arc::new(Mutex::new(conn)),
             written: Arc::new(Mutex::new(HashMap::new())),
             synced: None,
-            scanned_at: None,
+            racy: HashMap::new(),
+            heads_filled: std::sync::atomic::AtomicBool::new(false),
         })
     }
 
@@ -356,7 +359,9 @@ impl Vault {
     /// change since the last scan are not read again. Rows for files that are gone are removed.
     /// Pictures follow the same rule, by their size and modification time.
     pub fn rescan(&mut self) -> Result<ScanReport> {
-        self.scanned_at = Some(edit::now_secs());
+        // Documents stored before their versions were kept get them here, off the caller that
+        // opened the vault.
+        self.fill_heads_once()?;
         let found = scan::walk(&self.root)?;
         let mut conn = lock(&self.conn);
         let known: HashMap<String, (i64, Option<String>)> = {

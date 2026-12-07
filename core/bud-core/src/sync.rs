@@ -62,6 +62,8 @@ pub struct SyncReport {
     pub moved: usize,
     /// Operations added to the documents, the tree document included.
     pub ops: usize,
+    /// Files read to compare with their documents.
+    pub read: usize,
 }
 
 impl SyncReport {
@@ -71,6 +73,7 @@ impl SyncReport {
         self.written += other.written;
         self.moved += other.moved;
         self.ops += other.ops;
+        self.read += other.read;
     }
 
     /// Whether the sync made, changed, wrote or moved a bud on this device, not only operations.
@@ -112,13 +115,11 @@ struct DocUpdate {
     bytes: Vec<u8>,
 }
 
-/// Where a sync stood: the newest revision of the change log it settled, the second, since the
-/// epoch, from which a file could have changed again unseen (the start of the scan before it, or
-/// of the sync), and the paths logged meanwhile that the sync did not write itself.
+/// Where a sync stood: the newest revision of the change log it settled, and the paths logged
+/// meanwhile that the sync did not write itself.
 #[derive(Debug, Clone)]
 pub(crate) struct Synced {
     rev: u64,
-    at: i64,
     carry: Vec<String>,
 }
 
@@ -146,8 +147,9 @@ fn query_in<T>(
 }
 
 /// Keep the version of every document stored without one, in one transaction: a document stored
-/// before versions were kept is read once.
-pub(crate) fn fill_heads(conn: &mut Connection) -> Result<()> {
+/// before versions were kept is read once. A document that does not read keeps none, and is
+/// left out of what this replica says it has.
+fn fill_heads(conn: &mut Connection) -> Result<()> {
     let missing: Vec<String> = {
         let mut stmt = conn.prepare("SELECT id FROM docs WHERE heads IS NULL")?;
         let rows = stmt.query_map([], |r| r.get(0))?;
@@ -162,7 +164,13 @@ pub(crate) fn fill_heads(conn: &mut Connection) -> Result<()> {
             tx.query_row("SELECT bytes FROM docs WHERE id = ?1", params![id], |r| {
                 r.get(0)
             })?;
-        let heads = open_doc(&bytes)?.oplog_vv().encode();
+        let heads = match open_doc(&bytes) {
+            Ok(doc) => doc.oplog_vv().encode(),
+            Err(err) => {
+                eprintln!("bud-core: a document does not read, its version stays unknown: {err}");
+                continue;
+            }
+        };
         tx.execute(
             "UPDATE docs SET heads = ?1 WHERE id = ?2",
             params![heads, id],
@@ -170,6 +178,11 @@ pub(crate) fn fill_heads(conn: &mut Connection) -> Result<()> {
     }
     tx.commit()?;
     Ok(())
+}
+
+fn secs_of(time: std::time::SystemTime) -> i64 {
+    time.duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
 }
 
 fn by_depth(a: &str, b: &str) -> std::cmp::Ordering {
@@ -634,13 +647,7 @@ impl Vault {
     }
 
     fn sync_from(&mut self, from: Option<Synced>) -> Result<SyncReport> {
-        let started = crate::edit::now_secs();
-        // A file the scan before this sync read could change again within the same second and
-        // keep its time; the next sync looks at what has a time from then on.
-        let at = self
-            .scanned_at
-            .take()
-            .map_or(started, |scan| scan.min(started));
+        let moved = self.recheck_racy();
         // The revision and what changed up to it are read together, so a change the watcher
         // makes meanwhile is left for the next sync.
         let (rev, changed) = {
@@ -653,11 +660,7 @@ impl Vault {
                     Some(paths) => {
                         let mut changed: HashSet<String> = paths.into_iter().collect();
                         changed.extend(from.carry);
-                        let mut stmt = conn.prepare("SELECT path FROM buds WHERE mtime >= ?1")?;
-                        let recent = stmt.query_map(params![from.at - 1], |r| r.get(0))?;
-                        for path in recent {
-                            changed.insert(path?);
-                        }
+                        changed.extend(moved);
                         Some(changed)
                     }
                 },
@@ -781,6 +784,9 @@ impl Vault {
                 report.add(self.sync_path(path)?);
             }
         }
+        // A file this sync found gone is not looked at again.
+        self.racy
+            .retain(|path, _| !wanted(path) || live.contains(path.as_str()));
         self.observe_tree(&mut tree, changed.as_ref())?;
         tree.doc.commit();
         let ops = tree.doc.len_ops() - before;
@@ -788,13 +794,13 @@ impl Vault {
         if ops > 0 {
             self.store_tree(&tree.doc)?;
         }
-        self.synced = Some(self.settle(rev, at)?);
+        self.synced = Some(self.settle(rev)?);
         Ok(report)
     }
 
     /// Where this sync leaves the change log: past the rows it wrote itself, whose files the
     /// documents already hold, with what someone else changed meanwhile carried to the next.
-    fn settle(&self, rev: u64, at: i64) -> Result<Synced> {
+    fn settle(&self, rev: u64) -> Result<Synced> {
         let (end, logged) = {
             let conn = lock(&self.conn);
             crate::prune_changes(&conn, crate::CHANGES_KEPT)?;
@@ -802,7 +808,6 @@ impl Vault {
             let Some(paths) = crate::changes_since(&conn, rev)? else {
                 return Ok(Synced {
                     rev,
-                    at,
                     carry: Vec::new(),
                 });
             };
@@ -830,11 +835,7 @@ impl Vault {
             .filter(|(path, mtime)| mtime.is_none() || written.get(path) != mtime.as_ref())
             .map(|(path, _)| path)
             .collect();
-        Ok(Synced {
-            rev: end,
-            at,
-            carry,
-        })
+        Ok(Synced { rev: end, carry })
     }
 
     /// How many files changed since their document last took them in, by their modification
@@ -935,10 +936,11 @@ impl Vault {
     /// What this replica has: the version of the tree document and of every bud's document. A peer
     /// answers with [`Vault::updates_for`]. The versions are read as stored, and no document is.
     pub fn heads(&self) -> Result<Heads> {
+        self.fill_heads_once()?;
         let docs: Vec<(String, Vec<u8>)> = {
-            let mut conn = lock(&self.conn);
-            fill_heads(&mut conn)?;
-            let mut stmt = conn.prepare("SELECT id, heads FROM docs ORDER BY id")?;
+            let conn = lock(&self.conn);
+            let mut stmt =
+                conn.prepare("SELECT id, heads FROM docs WHERE heads IS NOT NULL ORDER BY id")?;
             let found = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
             found.collect::<std::result::Result<_, _>>()?
         };
@@ -946,6 +948,18 @@ impl Vault {
             tree: self.load_tree()?.doc.oplog_vv().encode(),
             docs,
         })
+    }
+
+    /// Fill the versions a document stored before they were kept lacks, the first time they are
+    /// needed after open; every document stored since keeps its own.
+    pub(crate) fn fill_heads_once(&self) -> Result<()> {
+        if self.heads_filled.load(std::sync::atomic::Ordering::Relaxed) {
+            return Ok(());
+        }
+        fill_heads(&mut lock(&self.conn))?;
+        self.heads_filled
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        Ok(())
     }
 
     fn bytes_of(&self, id: &str) -> Result<Vec<u8>> {
@@ -977,9 +991,9 @@ impl Vault {
             .iter()
             .map(|(id, vv)| (id.as_str(), vv))
             .collect();
-        let rows: Vec<(String, Vec<u8>)> = {
-            let mut conn = lock(&self.conn);
-            fill_heads(&mut conn)?;
+        self.fill_heads_once()?;
+        let rows: Vec<(String, Option<Vec<u8>>)> = {
+            let conn = lock(&self.conn);
             let mut stmt = conn.prepare("SELECT id, heads FROM docs ORDER BY id")?;
             let found = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
             found.collect::<std::result::Result<_, _>>()?
@@ -996,6 +1010,10 @@ impl Vault {
                     });
                 }
                 Some(vv) => {
+                    // A document that does not read has nothing to send to a peer that has it.
+                    let Some(heads) = heads else {
+                        continue;
+                    };
                     let vv = version_of(vv)?;
                     if !ahead(&version_of(&heads)?, &vv) {
                         continue;
@@ -1325,7 +1343,9 @@ impl Vault {
     fn sync_path(&mut self, path: &str) -> Result<SyncReport> {
         let mut report = SyncReport::default();
         let is_file = path.ends_with(".md");
+        let read_at = crate::edit::now_secs();
         let file = if is_file {
+            report.read = 1;
             std::fs::read_to_string(self.root.join(path))?
         } else {
             String::new()
@@ -1339,6 +1359,7 @@ impl Vault {
             report.created = 1;
             self.store(path, &id, &doc, Some(&file))?;
             self.settle_known(path, &file)?;
+            self.note_read(path, read_at);
             return Ok(report);
         };
         let Stored { id, doc, known } = stored;
@@ -1397,8 +1418,43 @@ impl Vault {
             return Ok(report);
         }
         self.settle_known(&path, &known)?;
+        self.note_read(&path, read_at);
         report.written = usize::from(wrote);
         Ok(report)
+    }
+
+    /// Remember a file read in the second it was last written, or later, with its exact time: a
+    /// write in that same second keeps the seconds the index holds, so the scan cannot tell it.
+    fn note_read(&mut self, path: &str, read_at: i64) {
+        let modified = std::fs::metadata(self.root.join(path)).and_then(|m| m.modified());
+        match modified {
+            Ok(time) if path.ends_with(".md") && secs_of(time) >= read_at => {
+                self.racy.insert(path.to_string(), time);
+            }
+            _ => {
+                self.racy.remove(path);
+            }
+        }
+    }
+
+    /// The remembered files whose exact time moved since they were read: the sync reads them
+    /// again. One whose second has passed unchanged is forgotten, since a later write lands in a
+    /// later second, which the scan sees. Looks at the files' times and reads none.
+    fn recheck_racy(&mut self) -> Vec<String> {
+        let now = crate::edit::now_secs();
+        let root = self.root.clone();
+        let mut moved = Vec::new();
+        self.racy.retain(|path, seen| {
+            match std::fs::metadata(root.join(path)).and_then(|m| m.modified()) {
+                Ok(time) if time == *seen => secs_of(time) >= now,
+                Ok(_) => {
+                    moved.push(path.clone());
+                    false
+                }
+                Err(_) => false,
+            }
+        });
+        moved
     }
 
     /// Record in the tree what the folder has: new buds, renames, moves, trashing. With
