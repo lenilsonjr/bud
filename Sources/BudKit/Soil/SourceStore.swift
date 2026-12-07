@@ -230,7 +230,9 @@ public final class SourceStore: ObservableObject {
             }
         }
         guard let last = defaults.string(forKey: Self.lastEventCalendarKey), let i = all.firstIndex(where: { $0.id == last }) else { return all }
-        return [all[i]] + all.enumerated().filter { $0.offset != i }.map(\.element)
+        var rest = all
+        rest.remove(at: i)
+        return [all[i]] + rest
     }
 
     /// Writes a new event to a calendar on its server, remembers that calendar for the next
@@ -238,7 +240,7 @@ public final class SourceStore: ObservableObject {
     public func createEvent(_ event: CalDAV.Event, in target: EventCalendar) async throws {
         guard let config = configs.first(where: { $0.id == target.account }), let server = config.session, let user = config.user,
               let password = tokens.token(for: config.id)
-        else { throw SourceError.unauthorized }
+        else { throw SourceError.notHeld }
         try await CalDAV(server: server, user: user, password: password, http: http).create(event, in: target.url, now: clock())
         defaults.set(target.id, forKey: Self.lastEventCalendarKey)
         calendarSeen["\(config.id)#\(target.url.absoluteString)"] = nil

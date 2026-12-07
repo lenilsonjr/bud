@@ -74,6 +74,8 @@ public enum SourceError: Error, Equatable, Sendable {
     /// The server answered with something Bud cannot read.
     case unreadable(String)
     case status(Int)
+    /// This device no longer holds the account: it was disconnected, or its token is not here.
+    case notHeld
 }
 
 /// Mail over JMAP: a session URL and an API token reach one account; Bud reads the newest mail in

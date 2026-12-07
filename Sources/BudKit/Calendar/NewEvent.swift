@@ -26,16 +26,18 @@ public struct NewEventDraft: Equatable, Sendable {
         NewEventDraft(calendar: calendars.first?.id, slot: here.draft(now: now, calendar: calendar).slot)
     }
 
-    /// Whether a spot offers New event here: some calendar account is read on this device.
-    public static func offered(by accounts: [SourceAccount]) -> Bool {
-        accounts.contains { $0.kind == .calendar && !$0.locked && $0.calendars > 0 }
-    }
-
     /// The title as it is written.
     public var title: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    /// Whether Create does anything: a draft needs a title and a calendar.
-    public var canCreate: Bool { !title.isEmpty && calendar != nil }
+    /// Whether Create does anything: a draft needs a title and one of the calendars offered.
+    public func canCreate(in calendars: [SourceStore.EventCalendar]) -> Bool {
+        !title.isEmpty && calendars.contains { $0.id == calendar }
+    }
+
+    /// Keeps the calendar picked while it is still offered; otherwise picks the first.
+    public mutating func keep(in calendars: [SourceStore.EventCalendar]) {
+        if !calendars.contains(where: { $0.id == calendar }) { calendar = calendars.first?.id }
+    }
 
     /// The event the draft writes: from the slot's start for its length.
     public func event(uid: String = UUID().uuidString, calendar: Calendar) -> CalDAV.Event {
@@ -49,6 +51,7 @@ public struct NewEventDraft: Equatable, Sendable {
         switch error as? SourceError {
         case .status(let code): return "Couldn't create the event: the server answered \(code)"
         case .unauthorized: return "Couldn't create the event: the server refused the password"
+        case .notHeld: return "This device no longer holds the account"
         default: return "Couldn't create the event: the server didn't answer"
         }
     }
