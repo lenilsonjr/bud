@@ -334,7 +334,7 @@ public final class BudStore: ObservableObject {
     /// The rule of every running repeat, read again whenever the triggers change.
     public private(set) var repeatIndex = RepeatIndex()
     var firing: Task<Void, Never>?
-    private(set) weak var soil: SourceStore?
+    private weak var soil: SourceStore?
     private var keepingLive = false
 
     /// Shows what a source store reads below the soil, starts it reading, and keeps the buds
@@ -349,6 +349,16 @@ public final class BudStore: ObservableObject {
             Task { @MainActor in await self?.keepLive(soil) }
         }
         soil.start()
+    }
+
+    /// The calendars a new event can go to, the one last written to first; none without a
+    /// calendar account read on this device.
+    public var eventCalendars: [SourceStore.EventCalendar] { soil?.eventCalendars ?? [] }
+
+    /// Writes a new event to a calendar on its server, then reads that calendar again.
+    public func createEvent(_ event: CalDAV.Event, in target: SourceStore.EventCalendar) async throws {
+        guard let soil else { throw SourceError.notHeld }
+        try await soil.createEvent(event, in: target)
     }
 
     /// How a planted bud stands with its source: its `from-state`, with the last sync this device
