@@ -164,16 +164,24 @@ final class StoreReloadTests: XCTestCase {
         let reloads = Coalesced {
             try? await loaded.read(vault)
         }
-        for n in 0..<10 {
-            await vault.externalChange { $0.add("Arrived by sync \(n)", todo: false, under: rootID) }
+        // The first reload is held at its first read, so the nine notices after it land while it
+        // runs, whatever order the tasks are run in.
+        await vault.holdReads(true)
+        await vault.externalChange { _ = $0.add("Arrived by sync 0", todo: false, under: rootID) }
+        let first = Task { @MainActor in await reloads.run() }
+        while await vault.readsWaiting == 0 { await Task.yield() }
+        var notices = [first]
+        for n in 1..<10 {
+            await vault.externalChange { _ = $0.add("Arrived by sync \(n)", todo: false, under: rootID) }
+            notices.append(Task { @MainActor in await reloads.run() })
         }
-        // The notices arrive together, as one burst of files written by a sync does.
-        let notices = (0..<10).map { _ in Task { @MainActor in await reloads.run() } }
+        while reloads.waiting < 9 { await Task.yield() }
+        await vault.holdReads(false)
         for notice in notices { await notice.value }
         let asked = await vault.changesAsked
         let snapshots = await vault.snapshotsTaken
-        XCTAssertLessThanOrEqual(reloads.runs, 2)
-        XCTAssertLessThanOrEqual(asked + snapshots, 2)
+        XCTAssertEqual(reloads.runs, 2)
+        XCTAssertEqual(asked + snapshots, 2)
         XCTAssertEqual(loaded.tree.children(of: rootID).filter { $0.text.hasPrefix("Arrived by sync") }.count, 10, "the last reload saw every change")
     }
 }
