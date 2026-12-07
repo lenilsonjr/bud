@@ -22,10 +22,10 @@ public enum PageKind: Hashable, Sendable {
     }
 
     /// The symbol a row or a head of this kind wears when it has no emoji to show: an area's
-    /// stack, apart from a folder's folder. `BudMark` is what rows ask.
+    /// grid, apart from a folder's folder. `BudMark` is what rows ask.
     public var symbol: String {
         switch self {
-        case .area: return "square.stack"
+        case .area: return "square.grid.2x2"
         case .folder: return "folder"
         case .project: return "checkmark.square"
         case .document: return "doc.text"

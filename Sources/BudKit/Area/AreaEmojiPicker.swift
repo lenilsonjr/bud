@@ -3,8 +3,8 @@ import SwiftUI
 
 /// The emoji a page wears before its name: a search by name and keyword, the last twelve chosen,
 /// and the grid by group. An area clears it with "Use the area icon", a folder with "Use the folder
-/// icon", a document or a project with "Remove the emoji". Return in the search picks the first match, and one emoji
-/// typed or pasted there is picked at once; Escape closes the picker.
+/// icon", a document or a project with "Remove the emoji". Return in the search picks the first
+/// match, and one emoji typed or pasted there is picked at once; Escape closes the picker.
 struct AreaEmojiPicker: View {
     let current: String?
     /// The kind whose icon the page falls back to with no emoji: an area or a folder; nil for a
@@ -49,9 +49,8 @@ struct AreaEmojiPicker: View {
             HStack(spacing: 8) {
                 if current != nil {
                     if let fallback {
-                        TodoPickerLine(icon: fallback.symbol, title: fallback == .area ? "Use the area icon" : "Use the folder icon") {
-                            pick(nil)
-                        }
+                        let title = fallback == .area ? "Use the area icon" : "Use the folder icon"
+                        TodoPickerLine(icon: fallback.symbol, title: title) { pick(nil) }
                             .fixedSize()
                     } else {
                         TodoPickerLine(icon: "xmark", title: "Remove the emoji") { pick(nil) }
