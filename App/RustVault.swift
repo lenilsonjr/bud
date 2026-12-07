@@ -11,16 +11,23 @@ final class RustVault: BudKit.Vault {
     /// The folder the pictures are read from, where the core found them.
     private let folder: URL
 
-    /// Opens the vault at `paths`, making its folders when they are not there, and brings the
-    /// index up to date with the files.
+    /// Opens the vault at `paths`, making its folders when they are not there. The index is read
+    /// as it was left, so the tree shows at once; `rescan` brings it up to date with the files.
     init(paths: VaultPaths) throws {
         let files = FileManager.default
         try files.createDirectory(at: paths.vaultFolder, withIntermediateDirectories: true)
         try files.createDirectory(at: paths.indexFolder, withIntermediateDirectories: true)
         let core = try openVault(vaultDir: paths.vaultFolder.path, indexPath: paths.indexFile.path)
-        _ = try core.rescan()
         self.core = core
         folder = paths.vaultFolder
+    }
+
+    /// Walks the folder and brings the index up to date with the files: a file whose time did
+    /// not change is not read again. It holds the core while it walks, so it runs off the main
+    /// thread.
+    @discardableResult
+    func rescan() throws -> ScanSummary {
+        try core.rescan()
     }
 
     var vaultFolder: URL? { folder }
@@ -33,6 +40,18 @@ final class RustVault: BudKit.Vault {
 
     func snapshot() async throws -> [BudKit.BudRecord] {
         try core.snapshot().map(Self.record)
+    }
+
+    func revision() async throws -> UInt64 { try core.revision() }
+
+    func changesSince(_ rev: UInt64) async throws -> [String]? { try core.changesSince(rev: rev) }
+
+    func summaries() async throws -> [BudKit.BudSummary] {
+        try core.summaries().map(Self.summary)
+    }
+
+    func bud(_ path: String) async throws -> BudKit.BudRecord? {
+        try core.bud(path: path).map(Self.record)
     }
 
     func create(parent: String?, title: String, kind: BudKit.BudKind, source: String?, preferredPath: String?) async throws -> String {
@@ -307,6 +326,15 @@ final class RustVault: BudKit.Vault {
             pinned: bud.pinned, created: bud.created.flatMap(date), source: bud.source, from: bud.from, fromState: bud.fromState, body: bud.body,
             place: place(bud.place), tags: bud.tags, emoji: bud.emoji, length: bud.length.map(Int.init),
             closed: bud.closed.flatMap(date), closedFrom: bud.closedFrom
+        )
+    }
+
+    private static func summary(_ bud: BudSummary) -> BudKit.BudSummary {
+        BudKit.BudSummary(
+            path: bud.path, parent: bud.parent, title: bud.title, kind: bud.kind == .todo ? .todo : .note,
+            state: bud.state.map { $0 == .done ? .done : .open }, when: bud.when.flatMap(date), due: bud.due.flatMap(date),
+            pinned: bud.pinned, created: bud.created.flatMap(date), place: place(bud.place), tags: bud.tags,
+            emoji: bud.emoji, modified: Date(timeIntervalSince1970: TimeInterval(bud.mtime))
         )
     }
 

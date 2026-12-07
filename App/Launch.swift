@@ -33,10 +33,11 @@ enum Launch {
     static let forPictures = ProcessInfo.processInfo.arguments.contains(BudStore.picturesArgument)
 
     /// The store over this device's vault, with a node that pairs and syncs it. The vault opens
-    /// at once; bringing in the old JSON file and starting the node happen off the main thread,
-    /// and the store reloads and Settings follows the node when they are done. A vault that will
-    /// not open leaves the app on the JSON file, as before; a node that will not start leaves the
-    /// vault unsynced, alone in Settings. A tour starts no node; an app launched for pictures
+    /// at once and the store shows what its index holds; walking the folder for what changed
+    /// while the app was closed, bringing in the old JSON file and starting the node happen off
+    /// the main thread, in that order, and the store reloads and Settings follows the node when
+    /// they are done. A vault that will not open leaves the app on the JSON file, as before; a
+    /// node that will not start leaves the vault unsynced, alone in Settings. A tour starts no node; an app launched for pictures
     /// opens its vault and does none of the rest: no node, no source, no trigger, no old file.
     ///
     /// On the Apple TV the vault is a cache. When the vault takes the pairing kept in the
@@ -63,6 +64,8 @@ enum Launch {
             if !forPictures { listenForCaptures(into: store) }
             return store
         }
+        // A picture is taken of the files as they are, so its index is brought up to date first.
+        if forPictures { _ = try? vault.rescan() }
         // Decided by the vault's state, one small read of the index, so the wait is up before the
         // first card; the restore itself runs off the main thread.
         let restoring = kept.map { (try? vault.core.takesPairing(pairing: $0)) == true } == true
@@ -82,6 +85,14 @@ enum Launch {
         let name = deviceName
         guard !forPictures else { return store }
         Task.detached(priority: .userInitiated) {
+            // The store shows the tree the index already holds; the walk of the folder runs here,
+            // and the reload after it shows what changed in the files while the app was closed.
+            do {
+                try vault.rescan()
+            } catch {
+                NSLog("Bud: the folder could not be read again: \(error)")
+            }
+            await store.reload()
             if await bringOldBuds(into: vault, platform: platform) { await store.reload() }
             // After the old file, so its buds come in before the first capture. Lines captured
             // meanwhile wait in the relay.
