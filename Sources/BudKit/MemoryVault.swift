@@ -51,6 +51,15 @@ public actor MemoryVault: Vault {
         forgotten = newest
     }
 
+    /// Logs `paths` as changed without changing any bud, as a vault on disk logs the journal's
+    /// days it writes.
+    public func logChanged(_ paths: [String]) {
+        for path in paths {
+            newest += 1
+            log.append((newest, path))
+        }
+    }
+
     private static func fingerprint(_ tree: Tree) -> [String: Print] {
         let orders = Dictionary((tree.buds + tree.trashed.flatMap(\.buds)).map { ($0.path, $0.order) }, uniquingKeysWith: { a, _ in a })
         var out: [String: Print] = [:]
@@ -110,10 +119,6 @@ public actor MemoryVault: Vault {
     public func bud(_ path: String) async throws -> BudRecord? {
         budsRead.append(path)
         return printed[path]?.record
-    }
-
-    public func summaries() async throws -> [BudSummary] {
-        tree.records().map { BudSummary($0) }
     }
 
     /// The snapshot's order: the tree's reading order, then the Trash; a record the tree does not

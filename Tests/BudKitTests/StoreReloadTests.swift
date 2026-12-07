@@ -12,10 +12,11 @@ final class StoreReloadTests: XCTestCase {
         var book = PathBook()
 
         var tree: Tree { built?.tree ?? Tree() }
+        var links: LinkGraph { built?.links ?? LinkGraph() }
 
         mutating func read(_ vault: MemoryVault) async throws {
             let trashedAt = Dictionary(tree.trashed.map { ($0.id, $0.at) }, uniquingKeysWith: { a, _ in a })
-            let made = try await load.read(from: vault, book: book, trashedAt: trashedAt, parsed: parsed, current: tree)
+            let made = try await load.read(from: vault, book: book, trashedAt: trashedAt, parsed: parsed, current: tree, links: links)
             parsed = made.parsed
             book = made.book
             built = made
@@ -25,7 +26,7 @@ final class StoreReloadTests: XCTestCase {
     /// What a whole snapshot of the vault builds now, from nothing kept.
     private func fresh(_ vault: MemoryVault) async throws -> Tree {
         var load = TreeLoad()
-        return try await load.read(from: vault, book: PathBook(), trashedAt: [:], parsed: LinkParses(), current: Tree()).tree
+        return try await load.read(from: vault, book: PathBook(), trashedAt: [:], parsed: LinkParses(), current: Tree(), links: LinkGraph()).tree
     }
 
     /// The same buds in the same places, the Trash's branches alike; when each went there is
@@ -109,6 +110,78 @@ final class StoreReloadTests: XCTestCase {
         XCTAssertEqual(read, [])
         XCTAssertEqual(loaded.built?.changed, false)
         XCTAssertEqual(loaded.built?.whole, false)
+    }
+
+    /// Reads `load` again against an empty tree and empty links: a read that builds anything
+    /// hands back the vault's tree, one that builds nothing hands back these.
+    private func readAgainstNothing(_ load: inout TreeLoad, _ vault: MemoryVault, _ loaded: Loaded) async throws -> TreeLoad.Built {
+        try await load.read(from: vault, book: loaded.book, trashedAt: [:], parsed: loaded.parsed, current: Tree(), links: LinkGraph())
+    }
+
+    func testAnEmptyChangeLogReadsNothingAndBuildsNothing() async throws {
+        let (vault, loaded) = try await loaded()
+        var load = loaded.load
+        let built = try await readAgainstNothing(&load, vault, loaded)
+        let read = await vault.budsRead
+        let snapshots = await vault.snapshotsTaken
+        XCTAssertEqual(read, [])
+        XCTAssertEqual(snapshots, 0)
+        XCTAssertEqual(built.changed, false)
+        XCTAssertEqual(built.whole, false)
+        XCTAssertEqual(built.tree, Tree(), "the tree handed in comes back; none was built")
+        XCTAssertEqual(built.links, LinkGraph(), "the links handed in come back; none were built")
+        XCTAssertEqual(built.parsed.parses, loaded.parsed.parses)
+    }
+
+    func testAChangeLogOfOnlyJournalDaysReadsNoBudAndChangesNothing() async throws {
+        let (vault, loaded) = try await loaded()
+        var load = loaded.load
+        let before = load.revision
+        await vault.logChanged(["Journal/2026-11-30.md", "Journal/2026-12-01.md"])
+        let built = try await readAgainstNothing(&load, vault, loaded)
+        let read = await vault.budsRead
+        let snapshots = await vault.snapshotsTaken
+        XCTAssertEqual(read, [], "a journal day is never read as a bud")
+        XCTAssertEqual(snapshots, 0)
+        XCTAssertEqual(built.changed, false)
+        XCTAssertEqual(built.tree, Tree(), "no tree was built")
+        XCTAssertEqual(built.links, LinkGraph(), "no links were built")
+        XCTAssertEqual(load.records, loaded.load.records, "the records stay")
+        XCTAssertNotEqual(load.revision, before, "the revision moves past the days")
+
+        // The next read asks from the moved revision: one changed bud is the one read.
+        let note = try XCTUnwrap(loaded.tree.buds.first { $0.text == "Issue 20 notes 2026-01-20" })
+        try await vault.setBody(note.path, "Proofs went out.")
+        await vault.logChanged(["Journal/2026-12-02.md"])
+        await vault.resetCounts()
+        let next = try await readAgainstNothing(&load, vault, loaded)
+        let again = await vault.budsRead
+        XCTAssertEqual(again, [note.path])
+        XCTAssertEqual(next.changed, true)
+    }
+
+    func testATreeNotShownIsBuiltAgainWhenNothingChanged() async throws {
+        let (vault, loaded) = try await loaded()
+        var load = loaded.load
+        load.keepUnshown()
+        let built = try await readAgainstNothing(&load, vault, loaded)
+        let read = await vault.budsRead
+        XCTAssertEqual(read, [], "nothing is read again")
+        assertSame(built.tree, loaded.tree, "the kept records are built into a tree")
+        XCTAssertEqual(built.changed, true)
+        let after = try await readAgainstNothing(&load, vault, loaded)
+        XCTAssertEqual(after.tree, Tree(), "once built, a read with nothing changed builds nothing")
+    }
+
+    func testOnlyARootDayFileIsAJournalDay() {
+        XCTAssertTrue(TreeLoad.isJournalDay("Journal/2026-11-30.md"))
+        XCTAssertFalse(TreeLoad.isJournalDay("Journal/Ideas.md"))
+        XCTAssertFalse(TreeLoad.isJournalDay("Journal"))
+        XCTAssertFalse(TreeLoad.isJournalDay("Journal.md"))
+        XCTAssertFalse(TreeLoad.isJournalDay("Journal/2026-11-30.txt"))
+        XCTAssertFalse(TreeLoad.isJournalDay("Journal/Old/2026-11-30.md"))
+        XCTAssertFalse(TreeLoad.isJournalDay("Garden/Journal/2026-11-30.md"))
+        XCTAssertFalse(TreeLoad.isJournalDay("Journal/2026-1-30.md"))
     }
 
     func testALogThatNoLongerReachesBackFallsBackToTheWholeSnapshot() async throws {

@@ -580,11 +580,11 @@ public final class BudStore: ObservableObject {
 
     private func reloadOnce() async {
         let started = generation, edits = bookEdits
-        let source = self.vault, named = self.book, parsed = linkParses, current = tree, before = load
+        let source = self.vault, named = self.book, parsed = linkParses, current = tree, shown = links, before = load
         let trashedAt = Dictionary(tree.trashed.map { ($0.id, $0.at) }, uniquingKeysWith: { first, _ in first })
         let read = await Task.detached(priority: .userInitiated) { () -> (TreeLoad, TreeLoad.Built)? in
             var next = before
-            guard let built = try? await next.read(from: source, book: named, trashedAt: trashedAt, parsed: parsed, current: current) else {
+            guard let built = try? await next.read(from: source, book: named, trashedAt: trashedAt, parsed: parsed, current: current, links: shown) else {
                 return nil
             }
             return (next, built)
@@ -593,11 +593,15 @@ public final class BudStore: ObservableObject {
         let built = read.1
         // What the vault holds is kept even when the tree is not set: the next load asks from there.
         load = read.0
-        guard started == generation, inFlight == 0 else { return }
+        guard started == generation, inFlight == 0 else {
+            load.keepUnshown()
+            return
+        }
         // A bud planted while the read ran was learned into the live book after the copy: the
         // tree must name it by the id the book gave it, so it is built again from the live book,
         // reading nothing more from the vault than what changed meanwhile.
         guard edits == bookEdits else {
+            load.keepUnshown()
             await reloadOnce()
             return
         }
