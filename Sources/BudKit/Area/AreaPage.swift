@@ -192,7 +192,7 @@ struct AreaPage: View {
     // MARK: table
 
     private func table(_ rows: [ListingRow]) -> some View {
-        VStack(spacing: 0) {
+        MaybeLazyVStack(spacing: 0) {
             line(name: Text("Name"), kind: Text("Kind"), count: Text(""), modified: Text("Modified"))
                 .textRole(.eyebrow)
                 .foregroundStyle(Theme.text3)
