@@ -53,7 +53,7 @@ public struct DayColumn: Equatable, Sendable {
         var progress: [UUID: String] = [:]
         var marks: [UUID: MadeTimeMark] = [:]
         if let tree {
-            let index = TitleIndex(tree)
+            let index = tree.titles
             for entry in entries where !entry.isEvent && progress[entry.block.entry] == nil && marks[entry.block.entry] == nil {
                 let counted = tree.progress(of: entry.block.entry, index: index)
                 if let text = Rail.progress(done: counted.done, total: counted.total) { progress[entry.block.entry] = text }

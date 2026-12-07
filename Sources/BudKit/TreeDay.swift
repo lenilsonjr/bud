@@ -90,7 +90,7 @@ extension Tree {
     /// done, and the one to do next among them. Those whose `when` falls on the day come first
     /// and the repeating ones last, then by urgency. `repeating` are the to-dos a repeat was set on.
     public func projects(on day: Date, calendar: Calendar = .current, repeating: Set<UUID> = []) -> [ProjectLine] {
-        let index = childIndex(), titles = TitleIndex(self)
+        let index = childIndex(), titles = self.titles
         let lines: [ProjectLine] = listed(index).compactMap { bud, area in
             guard bud.state == .open else { return nil }
             // A linked to-do in the Warehouse is a template, as the core leaves it out.

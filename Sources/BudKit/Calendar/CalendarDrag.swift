@@ -385,7 +385,7 @@ extension Tree {
     /// which is that bud when it names one the rail makes time for and the file otherwise. Nil
     /// for anything else.
     public func madeTime(for id: UUID) -> TimeFor? {
-        madeTime(for: id, index: TitleIndex(self))
+        madeTime(for: id, index: titles)
     }
 
     func madeTime(for id: UUID, index: TitleIndex) -> TimeFor? {
@@ -409,7 +409,7 @@ public struct MadeTimeMark: Hashable, Sendable {
     /// The mark of the to-do `id`, nil when it makes time for nothing. `kind` says what a bud
     /// opens as; nil reads it from the tree alone.
     public init?(_ id: UUID, in tree: Tree, kind: ((UUID) -> PageKind?)? = nil) {
-        self.init(id, in: tree, index: TitleIndex(tree), kind: kind)
+        self.init(id, in: tree, index: tree.titles, kind: kind)
     }
 
     init?(_ id: UUID, in tree: Tree, index: TitleIndex, kind: ((UUID) -> PageKind?)? = nil) {

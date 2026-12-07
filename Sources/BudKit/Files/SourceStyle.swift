@@ -64,7 +64,7 @@ struct SourceLinks {
 
     init(_ tree: Tree) {
         self.tree = tree
-        index = TitleIndex(tree)
+        index = tree.titles
     }
 
     /// Whether what is inside `[[…]]` names a bud, the way the read mode resolves it.

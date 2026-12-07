@@ -15,7 +15,7 @@ public struct TodoLookup {
     public init(_ tree: Tree, places: VaultPlaces = VaultPlaces()) {
         self.tree = tree
         self.places = places
-        index = TitleIndex(tree)
+        index = tree.titles
         parents = Dictionary(tree.buds.map { ($0.id, $0.parent) }, uniquingKeysWith: { first, _ in first })
     }
 
