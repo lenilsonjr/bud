@@ -2,7 +2,10 @@ import Foundation
 
 /// One item of the bud menu, in the order `BudMenuModel.items` lists them.
 public enum BudMenuItem: Hashable, Sendable {
+    /// Opens the bud; on a block made for a thing, the thing it links to.
     case open
+    /// A block made for a thing: the to-do itself, where Open goes on any other block.
+    case openTodo
     /// The classic face only, away from Files.
     case openAsFile
     case rename
@@ -70,6 +73,7 @@ public enum BudMenuModel {
     ) -> [BudMenuItem] {
         guard id != rootID, let bud = tree.bud(id) else { return [] }
         var items: [BudMenuItem] = [.open]
+        if place.block, tree.madeTime(for: id) != nil { items.append(.openTodo) }
         if !place.dayFace, !place.inFiles { items.append(.openAsFile) }
         if place.dayFace || place.renamesInPlace { items.append(.rename) }
         if place.dayFace, wearsEmoji(bud, kind: kind) {
@@ -196,6 +200,7 @@ extension BudMenuItem {
     public var label: MenuLabel {
         switch self {
         case .open: return .open
+        case .openTodo: return MenuLabel(title: "Open to-do", symbol: "checkmark.square")
         case .openAsFile: return MenuLabel(title: "Open as file", symbol: "doc.text")
         case .rename: return .rename
         case .chooseEmoji: return MenuLabel(title: "Choose an emoji…", symbol: "face.smiling")

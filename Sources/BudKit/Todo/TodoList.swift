@@ -22,6 +22,8 @@ public struct TodoLookup {
 
     public func note(of id: UUID) -> String? { tree.note(of: id, index: index) }
 
+    public func vaultLink(of id: UUID) -> TodoVaultLink? { tree.vaultLink(of: id, index: index) }
+
     /// The area `id` lives in, as `SidebarItem.area(containing:in:)` finds it, from the parents
     /// read once.
     public func area(of id: UUID) -> AreaRow? {
@@ -43,6 +45,8 @@ public struct TodoRowParts: Hashable, Sendable {
     public var hasNote: Bool
     /// "2/5", the to-dos inside done out of all.
     public var count: String?
+    /// The first link in its body to something in the vault; the row draws the thing's mark.
+    public var vault: TodoVaultLink?
     public var link: URL?
     public var host: String?
     /// What the link is when it points at a GitHub, Linear or ClickUp item; the row shows the
@@ -63,7 +67,9 @@ public struct TodoRowParts: Hashable, Sendable {
         // Its own emoji before the name, as a rename from its card keeps one the name starts with.
         title = AreaRow(bud).shown
         done = bud.isDone
-        hasNote = lookup.note(of: bud.id) != nil
+        vault = lookup.vaultLink(of: bud.id)
+        // A body that is only the link has no note: the link is drawn as its mark.
+        hasNote = TodoText.note(lookup.note(of: bud.id), without: vault?.line) != nil
         count = TodoText.count(lookup.progress(of: bud.id))
         link = TodoText.firstURL(in: bud.body) ?? bud.from.flatMap(TodoText.firstURL)
         host = link.flatMap(TodoText.host)

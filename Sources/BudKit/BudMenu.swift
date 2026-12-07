@@ -3,7 +3,8 @@ import SwiftUI
 
 /// The one menu for a bud, the system's own: a long press on touch and TV, a right click or
 /// control click on the Mac. Its items and their order are `BudMenuModel.items`: Open (and Open
-/// as file on the classic face, away from Files), Rename…, Choose an emoji… and Remove the emoji
+/// to-do on a block made for a thing, Open as file on the classic face, away from Files),
+/// Rename…, Choose an emoji… and Remove the emoji
 /// (the day face, for a bud with a page), Close or Reopen, Today, Unschedule, Move to tomorrow (a
 /// to-do's block on the hours), Make a to-do, Add
 /// inside…, Move earlier and Move later where the surface shows every sibling (the canvas and
@@ -124,6 +125,7 @@ struct BudMenuItems: View {
     let onMove: () -> Void
     var onTag: (() -> Void)? = nil
     var onEmoji: (() -> Void)? = nil
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         let place = BudMenuPlace(
@@ -136,11 +138,25 @@ struct BudMenuItems: View {
         }
     }
 
+    /// The bud's own Open, which a block made for a thing calls Open to-do.
+    private func openTodo() {
+        if let onOpen { onOpen() } else if store.dayFace { store.openPage(id) } else { store.openAsFile(id) }
+    }
+
+    /// Opens what a block made for a thing links to: its bud in the app, else a file on disk
+    /// with no bud for it in the app the system picks for it.
+    private func openMade(_ made: TimeFor) {
+        guard !store.open(made), case .file(let path) = made else { return }
+        let url = path.hasPrefix("/") ? URL(fileURLWithPath: path) : store.vaultFolder?.appendingPathComponent(path)
+        if let url, FileManager.default.fileExists(atPath: url.path) { openURL(url) }
+    }
+
     /// What an item does; the Archive's menu runs the bud menu's items through it too.
     func perform(_ item: BudMenuItem) {
         switch item {
         case .open:
-            if let onOpen { onOpen() } else if store.dayFace { store.openPage(id) } else { store.openAsFile(id) }
+            if block, let made = store.tree.madeTime(for: id) { openMade(made) } else { openTodo() }
+        case .openTodo: openTodo()
         case .openAsFile: store.openAsFile(id)
         case .rename:
             if let onRename { onRename() } else { store.rename(page: id) }

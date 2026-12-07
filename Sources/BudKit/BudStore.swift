@@ -1172,6 +1172,37 @@ public final class BudStore: ObservableObject {
         return true
     }
 
+    /// Opens what a to-do links to in the vault, in the app: the bud a `[[link]]` or a path
+    /// names, found by its title or its place in the vault, opened as its page, or through Go
+    /// anywhere's way for one in the Inbox or the Warehouse. False when it names no bud here; a
+    /// web link is never one of these and opens in the browser.
+    @discardableResult
+    public func open(_ link: TimeFor) -> Bool {
+        let found: UUID?
+        switch link {
+        case .bud(let id): found = tree.bud(id) == nil ? nil : id
+        case .file(let path): found = linkedBud(path)
+        }
+        guard let id = found, id != rootID else { return false }
+        let ancestors = tree.ancestors(of: id)
+        if ancestors.contains(inboxID) || ancestors.contains(warehouseID) || !openPage(id) {
+            go(to: id, inFiles: true)
+        }
+        return true
+    }
+
+    /// The bud a path in the vault names: by the tree's link rules, then by where the vault keeps
+    /// each bud. A path under the vault's folder is read from the folder.
+    private func linkedBud(_ path: String) -> UUID? {
+        var path = path
+        if let root = vault.vaultFolder?.standardizedFileURL.path, path.hasPrefix(root + "/") {
+            path = String(path.dropFirst(root.count + 1))
+        }
+        if let id = tree.linkedBud(path) { return id }
+        let bare = path.hasSuffix(".md") ? String(path.dropLast(3)) : path
+        return [path, bare + ".md", bare].lazy.map { self.book.id(for: $0) }.first { self.tree.bud($0) != nil }
+    }
+
     /// Takes a rename back, and the links it rewrote, where nothing has changed them since.
     private func undoRename(_ id: UUID, from title: String, to old: String, relinked: [UUID: String], bodies: [UUID: String]) {
         guard let now = tree.bud(id), now.text == title else { return }

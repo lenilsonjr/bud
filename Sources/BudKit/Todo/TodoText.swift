@@ -108,6 +108,17 @@ public enum TodoText {
         return nil
     }
 
+    /// The note without the line that holds a vault link alone, which the card draws as the
+    /// link instead: the first line that reads `line`, trimmed, goes. Nil when nothing is left.
+    public static func note(_ note: String?, without line: String?) -> String? {
+        guard let note else { return nil }
+        guard let line else { return note }
+        var lines = note.components(separatedBy: "\n")
+        if let at = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == line }) { lines.remove(at: at) }
+        let rest = lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        return rest.isEmpty ? nil : rest
+    }
+
     /// The host a link mark shows, without a leading "www.".
     public static func host(_ url: URL) -> String? {
         guard let host = url.host, !host.isEmpty else { return nil }
