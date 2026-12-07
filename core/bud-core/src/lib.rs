@@ -163,6 +163,11 @@ impl Place {
         }
     }
 
+    /// The place a column of the index holds; Everything for one it does not know.
+    pub(crate) fn from_column(text: &str) -> Place {
+        Place::parse(text).unwrap_or(Place::Everything)
+    }
+
     pub fn parse(text: &str) -> Option<Place> {
         match text {
             "everything" => Some(Place::Everything),
@@ -247,6 +252,8 @@ pub struct Vault {
     /// Where the last sync stood in the change log, and when it started; none before the first
     /// sync after open, which looks at every bud.
     synced: Option<sync::Synced>,
+    /// When the last rescan started, in seconds since the epoch, until a sync takes it.
+    scanned_at: Option<i64>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -264,7 +271,7 @@ impl Vault {
         if !root.is_dir() {
             return Err(Error::NotAFolder(root));
         }
-        let conn = Connection::open(index_path.as_ref())?;
+        let mut conn = Connection::open(index_path.as_ref())?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         let version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
         if version != SCHEMA_VERSION {
@@ -286,6 +293,13 @@ impl Vault {
                 conn.execute_batch(&format!("ALTER TABLE docs ADD COLUMN {column} {kind}"))?;
             }
         }
+        // What a replica has and what waits to sync are read from these alone, never from the
+        // rows that hold the document bytes.
+        conn.execute_batch(
+            "CREATE INDEX IF NOT EXISTS docs_heads ON docs(id, heads);
+             CREATE INDEX IF NOT EXISTS docs_known ON docs(path, known_mtime);",
+        )?;
+        sync::fill_heads(&mut conn)?;
         conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         prune_changes(&conn, CHANGES_KEPT)?;
         let index_dir = match index_path.as_ref().parent() {
@@ -298,6 +312,7 @@ impl Vault {
             conn: Arc::new(Mutex::new(conn)),
             written: Arc::new(Mutex::new(HashMap::new())),
             synced: None,
+            scanned_at: None,
         })
     }
 
@@ -341,6 +356,7 @@ impl Vault {
     /// change since the last scan are not read again. Rows for files that are gone are removed.
     /// Pictures follow the same rule, by their size and modification time.
     pub fn rescan(&mut self) -> Result<ScanReport> {
+        self.scanned_at = Some(edit::now_secs());
         let found = scan::walk(&self.root)?;
         let mut conn = lock(&self.conn);
         let known: HashMap<String, (i64, Option<String>)> = {
@@ -684,7 +700,7 @@ pub(crate) fn read_bud(row: &SqlRow<'_>) -> rusqlite::Result<Bud> {
         closed_from: row.get(19)?,
         body: row.get(10)?,
         mtime: row.get(11)?,
-        place: Place::parse(&place).unwrap_or(Place::Everything),
+        place: Place::from_column(&place),
         tags: tags.map_or_else(Vec::new, |t| {
             t.split('\u{1f}').map(str::to_string).collect()
         }),

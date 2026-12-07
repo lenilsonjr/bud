@@ -25,7 +25,7 @@ use loro::{
     ExportMode, LoroDoc, LoroMap, LoroText, LoroTree, LoroValue, TreeID, TreeParentId,
     ValueOrContainer, VersionVector,
 };
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
@@ -112,18 +112,68 @@ struct DocUpdate {
     bytes: Vec<u8>,
 }
 
-/// Where a sync stood: the newest revision of the change log it looked at, and the second, since
-/// the epoch, it started at.
-#[derive(Debug, Clone, Copy)]
+/// Where a sync stood: the newest revision of the change log it settled, the second, since the
+/// epoch, from which a file could have changed again unseen (the start of the scan before it, or
+/// of the sync), and the paths logged meanwhile that the sync did not write itself.
+#[derive(Debug, Clone)]
 pub(crate) struct Synced {
     rev: u64,
     at: i64,
+    carry: Vec<String>,
 }
 
-fn now_secs() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+/// How many paths one `IN (...)` list carries.
+const CHUNK: usize = 500;
+
+/// Run `sql`, which ends in `IN`, over `keys` a chunk at a time, and collect what `read` makes
+/// of each row.
+fn query_in<T>(
+    conn: &Connection,
+    sql: &str,
+    keys: &[&str],
+    read: impl Fn(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
+) -> Result<Vec<T>> {
+    let mut found = Vec::new();
+    for chunk in keys.chunks(CHUNK) {
+        let marks = vec!["?"; chunk.len()].join(", ");
+        let mut stmt = conn.prepare(&format!("{sql} ({marks})"))?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(chunk.iter()), &read)?;
+        for row in rows {
+            found.push(row?);
+        }
+    }
+    Ok(found)
+}
+
+/// Keep the version of every document stored without one, in one transaction: a document stored
+/// before versions were kept is read once.
+pub(crate) fn fill_heads(conn: &mut Connection) -> Result<()> {
+    let missing: Vec<String> = {
+        let mut stmt = conn.prepare("SELECT id FROM docs WHERE heads IS NULL")?;
+        let rows = stmt.query_map([], |r| r.get(0))?;
+        rows.collect::<std::result::Result<_, _>>()?
+    };
+    if missing.is_empty() {
+        return Ok(());
+    }
+    let tx = conn.transaction()?;
+    for id in missing {
+        let bytes: Vec<u8> =
+            tx.query_row("SELECT bytes FROM docs WHERE id = ?1", params![id], |r| {
+                r.get(0)
+            })?;
+        let heads = open_doc(&bytes)?.oplog_vv().encode();
+        tx.execute(
+            "UPDATE docs SET heads = ?1 WHERE id = ?2",
+            params![heads, id],
+        )?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+fn by_depth(a: &str, b: &str) -> std::cmp::Ordering {
+    a.len().cmp(&b.len()).then_with(|| a.cmp(b))
 }
 
 fn version_of(bytes: &[u8]) -> Result<VersionVector> {
@@ -575,7 +625,7 @@ impl Vault {
     /// The first sync after open, and one whose revision the log no longer reaches, looks at every
     /// bud, as [`Vault::sync_all_paths`] does.
     pub fn sync(&mut self) -> Result<SyncReport> {
-        self.sync_from(self.synced)
+        self.sync_from(self.synced.clone())
     }
 
     /// [`Vault::sync`] over every bud, whatever the change log says.
@@ -584,7 +634,13 @@ impl Vault {
     }
 
     fn sync_from(&mut self, from: Option<Synced>) -> Result<SyncReport> {
-        let started = now_secs();
+        let started = crate::edit::now_secs();
+        // A file the scan before this sync read could change again within the same second and
+        // keep its time; the next sync looks at what has a time from then on.
+        let at = self
+            .scanned_at
+            .take()
+            .map_or(started, |scan| scan.min(started));
         // The revision and what changed up to it are read together, so a change the watcher
         // makes meanwhile is left for the next sync.
         let (rev, changed) = {
@@ -596,6 +652,7 @@ impl Vault {
                     None => None,
                     Some(paths) => {
                         let mut changed: HashSet<String> = paths.into_iter().collect();
+                        changed.extend(from.carry);
                         let mut stmt = conn.prepare("SELECT path FROM buds WHERE mtime >= ?1")?;
                         let recent = stmt.query_map(params![from.at - 1], |r| r.get(0))?;
                         for path in recent {
@@ -611,23 +668,55 @@ impl Vault {
         let mut report = SyncReport::default();
         let mut tree = self.load_tree()?;
         self.forget_gone(&tree, &mut report)?;
-        let (buds, documented): (Vec<(String, Place)>, HashSet<String>) = {
-            let conn = lock(&self.conn);
-            let mut stmt =
-                conn.prepare("SELECT path, place FROM buds ORDER BY length(path), path")?;
-            let rows = stmt.query_map([], |r| {
-                let place: String = r.get(1)?;
-                Ok((r.get(0)?, Place::parse(&place).unwrap_or(Place::Everything)))
-            })?;
-            let buds = rows.collect::<std::result::Result<_, _>>()?;
-            let mut stmt = conn.prepare("SELECT path FROM docs")?;
-            let rows = stmt.query_map([], |r| r.get(0))?;
-            (buds, rows.collect::<std::result::Result<_, _>>()?)
+        let read_bud = |r: &rusqlite::Row<'_>| {
+            let place: String = r.get(1)?;
+            Ok((r.get::<_, String>(0)?, Place::from_column(&place)))
         };
+        let (mut buds, documented): (Vec<(String, Place)>, HashSet<String>) = {
+            let conn = lock(&self.conn);
+            match &changed {
+                None => {
+                    let mut stmt = conn.prepare("SELECT path, place FROM buds")?;
+                    let buds = stmt
+                        .query_map([], read_bud)?
+                        .collect::<std::result::Result<_, _>>()?;
+                    let mut stmt = conn.prepare("SELECT path FROM docs")?;
+                    let docs = stmt
+                        .query_map([], |r| r.get(0))?
+                        .collect::<std::result::Result<_, _>>()?;
+                    (buds, docs)
+                }
+                // The changed paths, with the file of each folder and the folder of each file,
+                // which the follow below asks about.
+                Some(changed) => {
+                    let mut near: HashSet<String> = HashSet::with_capacity(changed.len() * 2);
+                    for path in changed {
+                        near.insert(path.clone());
+                        match path.strip_suffix(".md") {
+                            Some(folder) => near.insert(folder.to_string()),
+                            None => near.insert(format!("{path}.md")),
+                        };
+                    }
+                    let keys: Vec<&str> = near.iter().map(String::as_str).collect();
+                    let buds = query_in(
+                        &conn,
+                        "SELECT path, place FROM buds WHERE path IN",
+                        &keys,
+                        read_bud,
+                    )?;
+                    let docs =
+                        query_in(&conn, "SELECT path FROM docs WHERE path IN", &keys, |r| {
+                            r.get(0)
+                        })?;
+                    (buds, docs.into_iter().collect())
+                }
+            }
+        };
+        buds.sort_by(|a, b| by_depth(&a.0, &b.0));
         let live: HashSet<&str> = buds.iter().map(|(path, _)| path.as_str()).collect();
         // A document whose bud left its path changed that path's row, so the log names it.
         let mut stale: Vec<String> = documented.iter().filter(|p| wanted(p)).cloned().collect();
-        stale.sort_by(|a, b| a.len().cmp(&b.len()).then_with(|| a.cmp(b)));
+        stale.sort_by(|a, b| by_depth(a, b));
         // A folder bud that gained its `Name.md` from outside the app is the same bud at its
         // file: its document follows it there, unless the file has a document of its own. The
         // folder still being there tells a file it gained from a folder a file replaced.
@@ -699,9 +788,53 @@ impl Vault {
         if ops > 0 {
             self.store_tree(&tree.doc)?;
         }
-        crate::prune_changes(&lock(&self.conn), crate::CHANGES_KEPT)?;
-        self.synced = Some(Synced { rev, at: started });
+        self.synced = Some(self.settle(rev, at)?);
         Ok(report)
+    }
+
+    /// Where this sync leaves the change log: past the rows it wrote itself, whose files the
+    /// documents already hold, with what someone else changed meanwhile carried to the next.
+    fn settle(&self, rev: u64, at: i64) -> Result<Synced> {
+        let (end, logged) = {
+            let conn = lock(&self.conn);
+            crate::prune_changes(&conn, crate::CHANGES_KEPT)?;
+            let end = crate::revision(&conn)?;
+            let Some(paths) = crate::changes_since(&conn, rev)? else {
+                return Ok(Synced {
+                    rev,
+                    at,
+                    carry: Vec::new(),
+                });
+            };
+            let keys: Vec<&str> = paths.iter().map(String::as_str).collect();
+            let mtimes: HashMap<String, i64> = query_in(
+                &conn,
+                "SELECT path, mtime FROM buds WHERE path IN",
+                &keys,
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?
+            .into_iter()
+            .collect();
+            let logged: Vec<(String, Option<i64>)> = paths
+                .into_iter()
+                .map(|path| {
+                    let mtime = mtimes.get(&path).copied();
+                    (path, mtime)
+                })
+                .collect();
+            (end, logged)
+        };
+        let written = lock(&self.written);
+        let carry = logged
+            .into_iter()
+            .filter(|(path, mtime)| mtime.is_none() || written.get(path) != mtime.as_ref())
+            .map(|(path, _)| path)
+            .collect();
+        Ok(Synced {
+            rev: end,
+            at,
+            carry,
+        })
     }
 
     /// How many files changed since their document last took them in, by their modification
@@ -800,38 +933,19 @@ impl Vault {
     }
 
     /// What this replica has: the version of the tree document and of every bud's document. A peer
-    /// answers with [`Vault::updates_for`]. The versions are read as stored; a document stored
-    /// before they were is read once and its version kept.
+    /// answers with [`Vault::updates_for`]. The versions are read as stored, and no document is.
     pub fn heads(&self) -> Result<Heads> {
-        let rows: Vec<(String, Option<Vec<u8>>)> = {
-            let conn = lock(&self.conn);
+        let docs: Vec<(String, Vec<u8>)> = {
+            let mut conn = lock(&self.conn);
+            fill_heads(&mut conn)?;
             let mut stmt = conn.prepare("SELECT id, heads FROM docs ORDER BY id")?;
             let found = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
             found.collect::<std::result::Result<_, _>>()?
         };
-        let mut docs = Vec::with_capacity(rows.len());
-        for (id, heads) in rows {
-            let heads = match heads {
-                Some(heads) => heads,
-                None => self.fill_heads(&id)?,
-            };
-            docs.push((id, heads));
-        }
         Ok(Heads {
             tree: self.load_tree()?.doc.oplog_vv().encode(),
             docs,
         })
-    }
-
-    /// Read the version of the document `id` from its bytes, and keep it.
-    fn fill_heads(&self, id: &str) -> Result<Vec<u8>> {
-        let bytes = self.bytes_of(id)?;
-        let heads = open_doc(&bytes)?.oplog_vv().encode();
-        lock(&self.conn).execute(
-            "UPDATE docs SET heads = ?1 WHERE id = ?2",
-            params![heads, id],
-        )?;
-        Ok(heads)
     }
 
     fn bytes_of(&self, id: &str) -> Result<Vec<u8>> {
@@ -863,8 +977,9 @@ impl Vault {
             .iter()
             .map(|(id, vv)| (id.as_str(), vv))
             .collect();
-        let rows: Vec<(String, Option<Vec<u8>>)> = {
-            let conn = lock(&self.conn);
+        let rows: Vec<(String, Vec<u8>)> = {
+            let mut conn = lock(&self.conn);
+            fill_heads(&mut conn)?;
             let mut stmt = conn.prepare("SELECT id, heads FROM docs ORDER BY id")?;
             let found = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
             found.collect::<std::result::Result<_, _>>()?
@@ -882,10 +997,6 @@ impl Vault {
                 }
                 Some(vv) => {
                     let vv = version_of(vv)?;
-                    let heads = match heads {
-                        Some(heads) => heads,
-                        None => self.fill_heads(&id)?,
-                    };
                     if !ahead(&version_of(&heads)?, &vv) {
                         continue;
                     }
@@ -1300,43 +1411,69 @@ impl Vault {
             title: String,
             place: Place,
         }
-        let rows: Vec<Seen> = {
-            let conn = lock(&self.conn);
-            let mut stmt = conn.prepare(
-                "SELECT docs.id, docs.path, up.id, buds.title, buds.place
-                 FROM docs JOIN buds ON buds.path = docs.path
-                 LEFT JOIN docs AS up
-                    ON up.path = buds.parent AND up.path IN (SELECT path FROM buds)
-                 ORDER BY length(docs.path), docs.path",
-            )?;
-            let found = stmt.query_map([], |r| {
-                let place: String = r.get(4)?;
-                Ok(Seen {
-                    id: r.get(0)?,
-                    path: r.get(1)?,
-                    parent: r.get(2)?,
-                    title: r.get(3)?,
-                    place: Place::parse(&place).unwrap_or(Place::Everything),
-                })
-            })?;
-            found.collect::<std::result::Result<_, _>>()?
-        };
         tree.settle_twins()?;
         let mut nodes = tree.nodes();
         let gone = tree.gone();
+        const SEEN: &str = "SELECT docs.id, docs.path, up.id, buds.title, buds.place
+             FROM docs JOIN buds ON buds.path = docs.path
+             LEFT JOIN docs AS up ON up.path = buds.parent
+                AND EXISTS (SELECT 1 FROM buds AS above WHERE above.path = up.path)";
+        let read = |r: &rusqlite::Row<'_>| {
+            let place: String = r.get(4)?;
+            Ok(Seen {
+                id: r.get(0)?,
+                path: r.get(1)?,
+                parent: r.get(2)?,
+                title: r.get(3)?,
+                place: Place::from_column(&place),
+            })
+        };
+        let mut rows: Vec<Seen> = {
+            let conn = lock(&self.conn);
+            match changed {
+                None => {
+                    let mut stmt = conn.prepare(SEEN)?;
+                    let found = stmt.query_map([], read)?;
+                    found.collect::<std::result::Result<_, _>>()?
+                }
+                Some(changed) => {
+                    let paths: Vec<&str> = changed.iter().map(String::as_str).collect();
+                    let mut rows =
+                        query_in(&conn, &format!("{SEEN} WHERE docs.path IN"), &paths, read)?;
+                    // A document the tree has no node for: a bud that took a new identity.
+                    let unplaced: Vec<String> = {
+                        let mut stmt = conn.prepare("SELECT id FROM docs")?;
+                        let ids = stmt.query_map([], |r| r.get::<_, String>(0))?;
+                        let mut unplaced = Vec::new();
+                        for id in ids {
+                            let id = id?;
+                            if !nodes.contains_key(&id) && !gone.contains(&id) {
+                                unplaced.push(id);
+                            }
+                        }
+                        unplaced
+                    };
+                    let ids: Vec<&str> = unplaced.iter().map(String::as_str).collect();
+                    for row in query_in(&conn, &format!("{SEEN} WHERE docs.id IN"), &ids, read)? {
+                        if !changed.contains(&row.path) {
+                            rows.push(row);
+                        }
+                    }
+                    rows
+                }
+            }
+        };
+        rows.sort_by(|a, b| by_depth(&a.path, &b.path));
         for row in &rows {
             let Seen {
                 id,
-                path,
+                path: _,
                 parent,
                 title,
                 place,
             } = row;
             // A deleted bud stays deleted; [`Vault::forget_gone`] settles what is left of it here.
             if gone.contains(id) {
-                continue;
-            }
-            if changed.is_some_and(|changed| !changed.contains(path) && nodes.contains_key(id)) {
                 continue;
             }
             let parent = parent.as_deref().and_then(|p| nodes.get(p)).copied();

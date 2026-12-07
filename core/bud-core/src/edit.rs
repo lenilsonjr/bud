@@ -81,12 +81,20 @@ fn iso_utc(secs: i64) -> String {
     )
 }
 
-fn now_iso() -> String {
-    let secs = SystemTime::now()
+/// How long since the epoch the clock says it is; zero for a clock set before it.
+pub(crate) fn since_epoch() -> std::time::Duration {
+    SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
-    iso_utc(secs)
+        .unwrap_or_default()
+}
+
+/// The clock, in whole seconds since the epoch.
+pub(crate) fn now_secs() -> i64 {
+    i64::try_from(since_epoch().as_secs()).unwrap_or(i64::MAX)
+}
+
+fn now_iso() -> String {
+    iso_utc(now_secs())
 }
 
 /// Write `text` to a temp file in the same folder, then rename it over `target`.
