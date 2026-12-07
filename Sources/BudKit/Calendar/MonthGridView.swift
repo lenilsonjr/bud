@@ -152,7 +152,8 @@ struct MonthGridView: View {
         }
         .padding(Self.cellPadding)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(target ? Theme.leafFill : quiet ? Theme.sidebar : .clear)
+        // The cell's empty room offers New to-do here; its items keep their own menu.
+        .background { (target ? Theme.leafFill : quiet ? Theme.sidebar : .clear).newTodoSpot(NewTodoHere(day: day.date)) }
         .overlay(alignment: .trailing) { Theme.line.frame(width: 1) }
         .overlay(alignment: .bottom) { Theme.line.frame(height: 1) }
         .overlay { if target { Rectangle().strokeBorder(Theme.leafLine, lineWidth: 1) } }

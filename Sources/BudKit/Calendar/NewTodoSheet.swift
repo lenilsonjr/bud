@@ -210,6 +210,76 @@ struct NewTodoButton: View {
     }
 }
 
+/// Opens the new to-do sheet for a spot on the calendar; the nearest `NewTodoHost` sets it.
+private struct NewTodoHereKey: EnvironmentKey {
+    static let defaultValue: ((NewTodoHere) -> Void)? = nil
+}
+
+extension EnvironmentValues {
+    var newTodoHere: ((NewTodoHere) -> Void)? {
+        get { self[NewTodoHereKey.self] }
+        set { self[NewTodoHereKey.self] = newValue }
+    }
+}
+
+/// Holds the new to-do sheet the spots inside it open: one sheet for a whole calendar, so a
+/// spot holds no presenter of its own. Nothing without a store.
+struct NewTodoHost: ViewModifier {
+    let store: BudStore?
+    @State private var pending: Pending?
+
+    struct Pending: Identifiable {
+        let id = UUID()
+        let draft: NewTodoDraft
+    }
+
+    func body(content: Content) -> some View {
+        if let store {
+            content
+                .environment(\.newTodoHere, { here in
+                    pending = Pending(draft: here.draft(now: store.now, calendar: store.calendar))
+                })
+                .sheet(item: $pending) { pending in
+                    NewTodoSheet(store: store, draft: pending.draft) { self.pending = nil }
+                }
+        } else {
+            content
+        }
+    }
+}
+
+/// An empty spot on the calendar: a right-click, a control-click or a long-press offers New
+/// to-do here, and an option-click on a Mac opens the sheet at once. Blocks drawn over the spot
+/// keep their own menu. Nothing outside a host, or in a still picture.
+struct NewTodoSpot: ViewModifier {
+    @Environment(\.newTodoHere) private var open
+    @Environment(\.stillPicture) private var still
+    let here: NewTodoHere
+
+    func body(content: Content) -> some View {
+        if let open, !still {
+            content
+                .contentShape(Rectangle())
+                .contextMenu {
+                    Button(NewTodoHere.title, systemImage: "plus") { open(here) }
+                }
+                #if os(macOS)
+                .gesture(TapGesture().modifiers(.option).onEnded { open(here) })
+                #endif
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    /// Hosts the new to-do sheet for the spots inside.
+    func newTodoHost(_ store: BudStore?) -> some View { modifier(NewTodoHost(store: store)) }
+
+    /// Makes this an empty spot that offers New to-do here.
+    func newTodoSpot(_ here: NewTodoHere) -> some View { modifier(NewTodoSpot(here: here)) }
+}
+
 /// Hours that take a dragged to-do: dropped at a point, it gets the slot there. `slot` reads
 /// the slot under a point for a to-do of a length. Left off in a still picture, which cannot
 /// draw a drop destination.

@@ -155,6 +155,7 @@ struct CalendarView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipped()
+        .newTodoHost(store)
     }
 
     private func quiet(_ line: String) -> some View {
