@@ -106,32 +106,6 @@ pub struct BudRecord {
     pub tags: Vec<String>,
 }
 
-/// One bud as the index has it, without its body: what a listing needs. `bud(path)` reads the
-/// body.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
-pub struct BudSummary {
-    pub path: String,
-    pub parent: Option<String>,
-    pub title: String,
-    pub kind: BudKind,
-    pub state: Option<BudState>,
-    pub when: Option<String>,
-    pub due: Option<String>,
-    pub pinned: bool,
-    pub created: Option<String>,
-    pub source: Option<String>,
-    pub from: Option<String>,
-    pub from_state: Option<String>,
-    pub emoji: Option<String>,
-    pub length: Option<u32>,
-    pub closed: Option<String>,
-    pub closed_from: Option<String>,
-    pub place: BudPlace,
-    /// The file's modification time, in seconds since the epoch.
-    pub mtime: i64,
-    pub tags: Vec<String>,
-}
-
 /// What a rescan of the folder did, counting the rows of buds and of pictures alike.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
 pub struct ScanSummary {
@@ -816,17 +790,6 @@ impl Vault {
         Ok(self.core().all()?.into_iter().map(Into::into).collect())
     }
 
-    /// Every bud in the index without its body, parents before children, as `snapshot` lists
-    /// them.
-    pub fn summaries(&self) -> Result<Vec<BudSummary>> {
-        Ok(self
-            .core()
-            .summaries()?
-            .into_iter()
-            .map(Into::into)
-            .collect())
-    }
-
     /// Walk the folder and bring the index up to date.
     pub fn rescan(&self) -> Result<ScanSummary> {
         let report = self.core().rescan()?;
@@ -1422,32 +1385,6 @@ impl From<bud_core::Bud> for BudRecord {
             closed_from: bud.closed_from,
             body: bud.body,
             place: bud.place.into(),
-            tags: bud.tags,
-        }
-    }
-}
-
-impl From<bud_core::Bud> for BudSummary {
-    fn from(bud: bud_core::Bud) -> Self {
-        BudSummary {
-            path: bud.path,
-            parent: bud.parent,
-            title: bud.title,
-            kind: bud.kind.into(),
-            state: bud.state.map(Into::into),
-            when: bud.when,
-            due: bud.due,
-            pinned: bud.pinned,
-            created: bud.created,
-            source: bud.source,
-            from: bud.from,
-            from_state: bud.from_state,
-            emoji: bud.emoji,
-            length: bud.length,
-            closed: bud.closed,
-            closed_from: bud.closed_from,
-            place: bud.place.into(),
-            mtime: bud.mtime,
             tags: bud.tags,
         }
     }
