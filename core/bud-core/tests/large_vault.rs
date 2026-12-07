@@ -385,3 +385,72 @@ fn a_document_made_from_a_peer_is_logged_where_its_file_lands() {
     assert!(b.vault.changes_since(rev).unwrap().unwrap().contains(&made));
     assert_eq!(b.read(&made), a.read(&made));
 }
+
+#[test]
+fn a_file_changed_again_within_the_second_of_the_scan_before_a_sync_is_taken_by_the_next() {
+    let mut large = Large::new();
+    let day = large_day(400);
+    let second = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    large.vault.rescan().unwrap();
+    // The sync after the scan starts more than a second after it, as after a long walk.
+    std::thread::sleep(Duration::from_millis(2_100));
+    assert_eq!(large.vault.sync().unwrap(), bud_core::SyncReport::default());
+    let rev = large.vault.revision().unwrap();
+
+    // Meanwhile the day was written again within the second the scan started in: its time is
+    // the one its row holds, and the change log has nothing.
+    let at = std::time::UNIX_EPOCH + Duration::from_secs(second);
+    let text = large.read(&day).replace("quiet", "second");
+    let path = large.dir.path().join(&day);
+    std::fs::write(&path, &text).unwrap();
+    set_mtime(&path, at);
+    let db = large.db();
+    db.execute(
+        "UPDATE buds SET mtime = ?1 WHERE path = ?2",
+        rusqlite::params![second as i64, day],
+    )
+    .unwrap();
+    db.execute("DELETE FROM changes WHERE rev > ?1", [rev as i64])
+        .unwrap();
+
+    let report = large.rescan_and_sync();
+    assert_eq!(report.updated, 1);
+    assert!(large
+        .vault
+        .doc_text(&day)
+        .unwrap()
+        .unwrap()
+        .contains("A second day"));
+}
+
+#[test]
+fn the_tick_after_one_that_took_a_peer_update_stores_nothing() {
+    let (mut a, mut b) = common::pair();
+    let made = a
+        .vault
+        .create(None, "Thank the first readers", bud_core::Kind::Note, None)
+        .unwrap();
+    a.vault
+        .set_body(&made, "Write to the first fifty.\n")
+        .unwrap();
+    a.vault
+        .set_body("Gift ideas.md", "A mug with the masthead.\n")
+        .unwrap();
+    a.vault.sync().unwrap();
+    let updates = a.vault.updates_for(&b.vault.heads().unwrap()).unwrap();
+    let applied = b.vault.apply_updates(&updates).unwrap();
+    assert!(applied.created == 1 && applied.written >= 1, "{applied:?}");
+
+    // The first tick takes the files the update wrote; the second has nothing to do.
+    b.rescan_and_sync();
+    let rev = b.vault.revision().unwrap();
+    let before = b.vault.heads().unwrap();
+    assert_eq!(b.rescan_and_sync(), bud_core::SyncReport::default());
+    assert_eq!(b.vault.revision().unwrap(), rev);
+    assert_eq!(b.vault.heads().unwrap(), before);
+    assert_eq!(b.read(&made), a.read(&made));
+    assert_eq!(b.read("Gift ideas.md"), a.read("Gift ideas.md"));
+}

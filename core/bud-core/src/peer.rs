@@ -91,10 +91,7 @@ const TICKET_LIFETIME: Duration = Duration::from_secs(10 * 60);
 const CLOSE_WAIT: Duration = Duration::from_secs(2);
 
 fn now_millis() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
+    i64::try_from(crate::edit::since_epoch().as_millis()).unwrap_or(i64::MAX)
 }
 
 fn peer_error(err: impl std::fmt::Display) -> Error {
