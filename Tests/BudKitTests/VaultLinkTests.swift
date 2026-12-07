@@ -39,17 +39,47 @@ final class VaultLinkTests: XCTestCase {
         XCTAssertEqual(links.map(\.target), ["Style guide", "Newsletter/Media kit.md", "Review the masthead", "Newsletter/Media kit.md"])
         XCTAssertEqual(links.map(\.line), [0, 0, 1, 3])
         XCTAssertEqual(links.map(\.listed), [false, false, true, false])
+        XCTAssertEqual(links.map(\.wiki), [true, false, true, false])
         XCTAssertEqual(links.map(\.alone), [nil, nil, nil, "[Media kit](<./Newsletter/Media kit.md#contents>)"])
         XCTAssertTrue(LinkParser.vaultLinks(in: "- [ ] a box, not a link\nhttps://example.org").isEmpty)
     }
 
+    func testAPathMayHoldBracketsThatPairUp() {
+        let links = LinkParser.vaultLinks(in: "[plan](Notes/Plan (draft).md) and [x](Notes/(a)(b).md) then (aside)")
+        XCTAssertEqual(links.map(\.target), ["Notes/Plan (draft).md", "Notes/(a)(b).md"])
+        XCTAssertTrue(LinkParser.vaultLinks(in: "[plan](Notes/Plan (draft.md").isEmpty, "a link that never closes is none")
+    }
+
     func testAWikiLinkOrAPathNamesTheBudWithOrWithoutItsMd() {
         let tree = tree()
-        XCTAssertEqual(tree.linkedBud("Style guide"), guide.id)
-        XCTAssertEqual(tree.linkedBud("Newsletter/Style guide"), guide.id)
-        XCTAssertEqual(tree.linkedBud("Newsletter/Style guide.md"), guide.id)
-        XCTAssertEqual(tree.linkedBud("Newsletter/Media kit.md"), kit.id)
-        XCTAssertNil(tree.linkedBud("Newsletter/Press photo.png"))
+        XCTAssertEqual(tree.landing("Style guide"), .bud(guide.id))
+        XCTAssertEqual(tree.landing("Newsletter/Style guide"), .bud(guide.id))
+        XCTAssertEqual(tree.landing("Newsletter/Style guide.md"), .bud(guide.id))
+        XCTAssertEqual(tree.landing("Newsletter/Media kit.md"), .bud(kit.id))
+        XCTAssertNil(tree.landing("Newsletter/Press photo.png"))
+    }
+
+    func testAPathTheTitlesMissLandsOnTheVaultsBudThenOnAFileOnDisk() throws {
+        let folder = URL(fileURLWithPath: "/vault")
+        let places = VaultPlaces(
+            folder: folder, bud: { $0 == "Newsletter/style-guide.md" ? self.guide.id : nil },
+            exists: { $0.path == "/vault/Newsletter/Press photo.png" })
+        let tree = tree()
+        XCTAssertEqual(tree.landing("Newsletter/style-guide", places: places), .bud(guide.id), "a file named apart from its title")
+        XCTAssertEqual(tree.landing("/vault/Newsletter/style-guide.md", places: places), .bud(guide.id), "a whole path inside the vault")
+        XCTAssertEqual(
+            tree.landing("Newsletter/Press photo.png", places: places),
+            .file(folder.appendingPathComponent("Newsletter/Press photo.png")), "a file with no bud")
+        XCTAssertNil(tree.landing("Newsletter/Gone.png", places: places))
+        XCTAssertEqual(LinkParser.vaultRelative("/vault/Launch/Media kit.pdf", in: folder), "Launch/Media kit.pdf")
+        XCTAssertEqual(LinkParser.vaultRelative("/elsewhere/a.png", in: folder), "/elsewhere/a.png")
+
+        let photo = todo("[Press photo.png](<Newsletter/Press photo.png>)\n")
+        let link = try XCTUnwrap(TodoRowParts(photo, in: TodoLookup(self.tree(photo), places: places), mixesAreas: false, now: now, calendar: utc).vault)
+        XCTAssertEqual(link.title, "Press photo.png")
+        XCTAssertEqual(link.symbol, "doc")
+        XCTAssertEqual(link.opens, .file("Newsletter/Press photo.png"), "the row opens what the block opens")
+        XCTAssertEqual(self.tree(photo).madeTime(for: photo.id), .file("Newsletter/Press photo.png"))
     }
 
     func testTheRowDrawsTheThingsEmojiAndTitleAndTheBodyIsNoNote() throws {
@@ -57,7 +87,7 @@ final class VaultLinkTests: XCTestCase {
         let tree = tree(made)
         let row = TodoRowParts(made, in: TodoLookup(tree), mixesAreas: false, now: now, calendar: utc)
         let link = try XCTUnwrap(row.vault)
-        XCTAssertEqual(link.bud, guide.id)
+        XCTAssertEqual(link.landing, .bud(guide.id))
         XCTAssertEqual(link.emoji, "🖋️")
         XCTAssertEqual(link.title, "Style guide", "its title, not the path")
         XCTAssertEqual(link.opens, .bud(guide.id))
@@ -68,11 +98,20 @@ final class VaultLinkTests: XCTestCase {
         XCTAssertNil(TodoText.note(TodoLookup(tree).note(of: made.id), without: link.line))
     }
 
+    func testACRLFBodyDrawsItsLinkOnce() throws {
+        let made = todo("[[Style guide]]\r\nBring the proofs.\r\n")
+        let tree = tree(made)
+        let link = try XCTUnwrap(TodoLookup(tree).vaultLink(of: made.id))
+        XCTAssertEqual(link.line, "[[Style guide]]")
+        XCTAssertEqual(TodoText.note("[[Style guide]]\r\nBring the proofs.", without: link.line), "Bring the proofs.")
+        XCTAssertEqual(TodoText.note(TodoLookup(tree).note(of: made.id), without: link.line), "Bring the proofs.")
+    }
+
     func testAThingWithNoEmojiWearsTheSymbolOfItsKind() throws {
         let project = todo("[Welcome series](Newsletter/Welcome%20series.md)\nAsk the editor first.")
         let tree = tree(project)
         let link = try XCTUnwrap(TodoRowParts(project, in: TodoLookup(tree), mixesAreas: false, now: now, calendar: utc).vault)
-        XCTAssertEqual(link.bud, welcome.id)
+        XCTAssertEqual(link.landing, .bud(welcome.id))
         XCTAssertNil(link.emoji)
         XCTAssertEqual(link.symbol, PageKind.project.symbol)
         XCTAssertEqual(link.title, "Welcome series")
@@ -84,15 +123,15 @@ final class VaultLinkTests: XCTestCase {
     func testALinkThatNamesNoBudShowsItsPathAndOpensNothing() throws {
         let lost = todo("[Press photo.png](</elsewhere/Press photo.png>)\n")
         let link = try XCTUnwrap(TodoRowParts(lost, in: TodoLookup(tree(lost)), mixesAreas: false, now: now, calendar: utc).vault)
-        XCTAssertNil(link.bud)
+        XCTAssertNil(link.landing)
         XCTAssertEqual(link.title, "/elsewhere/Press photo.png")
-        XCTAssertEqual(link.opens, .file("/elsewhere/Press photo.png"))
+        XCTAssertNil(link.opens, "a click does nothing")
     }
 
     func testAToDoInsideIsARowNotTheLink() throws {
         let holder = todo("- [[Review the masthead]]\nSee [[Style guide]] and https://example.org/plan")
         let row = TodoRowParts(holder, in: TodoLookup(tree(holder)), mixesAreas: false, now: now, calendar: utc)
-        XCTAssertEqual(row.vault?.bud, guide.id, "the list line's to-do is inside, so the link is the next one")
+        XCTAssertEqual(row.vault?.landing, .bud(guide.id), "the list line's to-do is inside, so the link is the next one")
         XCTAssertNil(row.vault?.line, "not alone on its line: the note draws it")
         XCTAssertEqual(row.host, "example.org", "a web link still opens in the browser")
         XCTAssertEqual(row.count, "0/1")
@@ -102,7 +141,8 @@ final class VaultLinkTests: XCTestCase {
         var tree = tree()
         let slot = HourSlot(day: utc.startOfDay(for: now), start: 15 * 60, length: 60)
         let made = try XCTUnwrap(tree.makeTime(for: .bud(guide.id), named: "Style guide", in: slot, calendar: utc))
-        let block = BudMenuPlace(dayFace: true, template: false, block: true)
+        let block = BudMenuPlace(dayFace: true, template: false, block: true, made: tree.madeTime(for: made.id))
+        XCTAssertEqual(block.made, .bud(guide.id))
         let items = BudMenuModel.items(for: made.id, in: tree, kind: .document, at: block, today: now, calendar: utc)
         XCTAssertEqual(Array(items.prefix(3)), [.open, .openTodo, .rename])
         XCTAssertEqual(BudMenuItem.openTodo.label.title, "Open to-do")
@@ -110,10 +150,11 @@ final class VaultLinkTests: XCTestCase {
 
         let plain = try XCTUnwrap(tree.add("Send the issue", todo: true, under: inboxID))
         tree.setWhen(plain.id, now)
-        let plainItems = BudMenuModel.items(for: plain.id, in: tree, kind: .document, at: block, today: now, calendar: utc)
+        let plainBlock = BudMenuPlace(dayFace: true, template: false, block: true, made: tree.madeTime(for: plain.id))
+        let plainItems = BudMenuModel.items(for: plain.id, in: tree, kind: .document, at: plainBlock, today: now, calendar: utc)
         XCTAssertEqual(plainItems.first, .open)
         XCTAssertFalse(plainItems.contains(.openTodo), "a plain to-do's block keeps Open as it is")
-        let row = BudMenuModel.items(for: made.id, in: tree, kind: .document, at: BudMenuPlace(dayFace: true), today: now, calendar: utc)
+        let row = BudMenuModel.items(for: made.id, in: tree, kind: .document, at: BudMenuPlace(dayFace: true, made: .bud(guide.id)), today: now, calendar: utc)
         XCTAssertFalse(row.contains(.openTodo), "a row in a list is no block")
     }
 }

@@ -125,15 +125,15 @@ struct BudMenuItems: View {
     let onMove: () -> Void
     var onTag: (() -> Void)? = nil
     var onEmoji: (() -> Void)? = nil
-    @Environment(\.openURL) private var openURL
 
     var body: some View {
+        let made = block ? store.tree.madeTime(for: id) : nil
         let place = BudMenuPlace(
             dayFace: store.dayFace, inFiles: store.surface == .files, renamesInPlace: onRename != nil, reorder: reorder,
-            tags: onTag != nil, template: template, block: block)
+            tags: onTag != nil, template: template, block: block, made: made)
         let items = BudMenuModel.items(
             for: id, in: store.tree, kind: store.pageKind(id), at: place, today: store.today, calendar: store.calendar)
-        MenuButtons(items: items, perform: perform) { item in
+        MenuButtons(items: items, perform: { perform($0, made: made) }) { item in
             BudMenuModel.command(for: item, dayFace: store.dayFace).map { store.keys.key(for: $0) }
         }
     }
@@ -143,19 +143,12 @@ struct BudMenuItems: View {
         if let onOpen { onOpen() } else if store.dayFace { store.openPage(id) } else { store.openAsFile(id) }
     }
 
-    /// Opens what a block made for a thing links to: its bud in the app, else a file on disk
-    /// with no bud for it in the app the system picks for it.
-    private func openMade(_ made: TimeFor) {
-        guard !store.open(made), case .file(let path) = made else { return }
-        let url = path.hasPrefix("/") ? URL(fileURLWithPath: path) : store.vaultFolder?.appendingPathComponent(path)
-        if let url, FileManager.default.fileExists(atPath: url.path) { openURL(url) }
-    }
-
-    /// What an item does; the Archive's menu runs the bud menu's items through it too.
-    func perform(_ item: BudMenuItem) {
+    /// What an item does; the Archive's menu runs the bud menu's items through it too. `made`
+    /// is what a block made for a thing links to, which its Open opens.
+    func perform(_ item: BudMenuItem, made: TimeFor? = nil) {
         switch item {
         case .open:
-            if block, let made = store.tree.madeTime(for: id) { openMade(made) } else { openTodo() }
+            if let made { store.open(made) } else { openTodo() }
         case .openTodo: openTodo()
         case .openAsFile: store.openAsFile(id)
         case .rename:

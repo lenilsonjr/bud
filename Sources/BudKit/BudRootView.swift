@@ -1,6 +1,9 @@
 #if canImport(SwiftUI) && !os(tvOS)
 import Combine
 import SwiftUI
+#if os(iOS)
+import QuickLook
+#endif
 
 /// The whole app. On the Mac and the iPad, the sidebar and the page its row opens; on the
 /// iPhone, the rows, each pushing its page; with `Flags.classic`, the bar across the top and the
@@ -55,6 +58,10 @@ public struct BudRootView: View {
         .sheet(isPresented: Binding(get: { store.searching && compact }, set: { store.searching = $0 })) { paletteSheet }
         .overlay(alignment: .bottomTrailing) { helpButton }
         .overlay { ModalHost(store: store) }
+        #if os(iOS)
+        // A file a to-do links to, opened from its row, its card or its block's Open.
+        .quickLookPreview($store.previewing)
+        #endif
         // Above the modal too, so a toast from a dialog shows while Settings still covers the window.
         .overlay(alignment: .bottom) {
             ToastView(center: store.toasts, keys: store.keys)
