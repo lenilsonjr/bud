@@ -34,7 +34,7 @@ struct ArchivePage: View {
         return HStack(alignment: .top, spacing: 12) {
             RowMark(bud: thread, onTick: { store.tick(thread.id) })
             VStack(alignment: .leading, spacing: 2) {
-                Text(thread.text)
+                Text(AreaRow(thread).shown)
                     .textRole(.body)
                     .foregroundStyle(Theme.text2)
                 if !compact, !lede.isEmpty {

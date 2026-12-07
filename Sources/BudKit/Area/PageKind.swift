@@ -21,11 +21,13 @@ public enum PageKind: Hashable, Sendable {
         return .document
     }
 
-    /// The symbol a row of this kind wears when it has no emoji to show.
+    /// The symbol a row or a head of this kind wears when it has no emoji to show: an area's
+    /// stack, apart from a folder's folder. `BudMark` is what rows ask.
     public var symbol: String {
         switch self {
-        case .area, .folder: return "folder"
-        case .project: return "checklist"
+        case .area: return "square.stack"
+        case .folder: return "folder"
+        case .project: return "checkmark.square"
         case .document: return "doc.text"
         }
     }

@@ -16,6 +16,16 @@ public struct EverythingRow: Hashable, Sendable, Identifiable {
     /// Whether the row has rows inside it, so a chevron opens it.
     public let opens: Bool
     public let isOpen: Bool
+
+    /// The emoji, else the kind's symbol.
+    public var mark: BudMark {
+        switch kind {
+        case .area: return BudMark.of(emoji: emoji, kind: .area)
+        case .folder: return BudMark.of(emoji: emoji, kind: .folder)
+        case .project: return BudMark.of(emoji: emoji, kind: .project)
+        case .document: return BudMark.of(emoji: emoji, kind: .document)
+        }
+    }
 }
 
 /// The whole vault as one tree, told from the tree alone so it tests on any platform: each area
@@ -129,15 +139,8 @@ private struct EverythingLine: View {
                         .frame(width: 16, height: 16)
                 }
             }
-            Group {
-                if let emoji = row.emoji {
-                    Text(emoji)
-                } else {
-                    Image(systemName: Self.symbol(row.kind))
-                        .foregroundStyle(Theme.text2)
-                }
-            }
-            .frame(width: 20)
+            BudMarkView(mark: row.mark)
+                .frame(width: 20)
             Text(row.name)
                 .textRole(row.kind == .area ? .heading : .body)
                 .lineLimit(1)
@@ -159,15 +162,6 @@ private struct EverythingLine: View {
         .budMenu(row.id, store: store)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
-    }
-
-    static func symbol(_ kind: EverythingRow.Kind) -> String {
-        switch kind {
-        case .area: return PageKind.area.symbol
-        case .folder: return PageKind.folder.symbol
-        case .project: return PageKind.project.symbol
-        case .document: return PageKind.document.symbol
-        }
     }
 }
 #endif

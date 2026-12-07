@@ -87,13 +87,8 @@ private struct BacklinkRow: View {
     @ViewBuilder private var mark: some View {
         switch row.source {
         case .bud(let id):
-            if let bud = store.tree.bud(id), let emoji = AreaRow(bud).emoji {
-                Text(emoji).textRole(.label)
-            } else {
-                Image(systemName: (store.pageKind(id) ?? .document).symbol)
-                    .textRole(.label)
-                    .foregroundStyle(Theme.text2)
-            }
+            BudMarkView(mark: store.mark(id) ?? .symbol(PageKind.document.symbol))
+                .textRole(.label)
         case .journal:
             Image(systemName: Self.journalSymbol)
                 .textRole(.label)

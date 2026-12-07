@@ -77,10 +77,13 @@ struct TodoRowTrail: View {
     var body: some View {
         HStack(spacing: 14) {
             if let area = parts.shownArea {
-                Text(area.shown)
-                    .textRole(.label)
-                    .foregroundStyle(Theme.text3)
-                    .lineLimit(1)
+                HStack(spacing: 5) {
+                    BudMarkView(mark: area.mark, tint: Theme.text3).imageScale(.small)
+                    Text(area.name).lineLimit(1)
+                }
+                .textRole(.label)
+                .foregroundStyle(Theme.text3)
+                .accessibilityElement(children: .combine)
             }
             if let time = parts.time {
                 Text(time).textRole(.mono).foregroundStyle(Theme.text2)

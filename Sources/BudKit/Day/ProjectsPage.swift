@@ -73,7 +73,7 @@ private struct ProjectSectionView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
-                if let emoji = section.emoji { Text(emoji).textRole(.label) }
+                if let mark = section.mark { BudMarkView(mark: mark).textRole(.label) }
                 Text(section.title)
                     .textRole(.label)
                     .foregroundStyle(Theme.text2)
@@ -98,7 +98,7 @@ private struct ProjectRow: View {
         Button(action: open) {
             HStack(spacing: 16) {
                 HStack(spacing: 10) {
-                    Text(parts.emoji ?? "")
+                    BudMarkView(mark: BudMark.of(emoji: parts.emoji, kind: .project))
                         .frame(width: 22)
                         .accessibilityHidden(true)
                     Text(parts.title)
