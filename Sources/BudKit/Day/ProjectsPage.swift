@@ -278,7 +278,9 @@ private struct ProjectBoard: View {
                         .textRole(.label)
                         .foregroundStyle(Theme.text2)
                     ForEach(column.todos) { bud in
-                        TodoRow(parts: TodoRowParts(bud, in: lookup, mixesAreas: false, now: now), onCheck: { onCheck(bud.id) })
+                        TodoRow(
+                            parts: TodoRowParts(bud, in: lookup, mixesAreas: false, now: now), onCheck: { onCheck(bud.id) },
+                            onLink: { _ = store.open($0) })
                             .padding(.horizontal, 12)
                             .background(Theme.raised, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
                             .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Theme.line, lineWidth: 1))
