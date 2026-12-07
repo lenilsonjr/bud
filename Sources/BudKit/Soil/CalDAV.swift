@@ -76,6 +76,45 @@ public struct CalDAV: Sendable {
         return tree.all("calendar-data").flatMap { ICS.events(in: $0.text) }.map { $0.item(me: user) }
     }
 
+    /// An event Bud writes: a uid, a title, and when it starts and ends.
+    public struct Event: Hashable, Sendable {
+        public var uid: String
+        public var title: String
+        public var start: Date
+        public var end: Date
+
+        public init(uid: String = UUID().uuidString, title: String, start: Date, end: Date) {
+            self.uid = uid
+            self.title = title
+            self.start = start
+            self.end = end
+        }
+    }
+
+    /// Puts a new event in a calendar, as a calendar object named for its uid, and hands back
+    /// where it lives. The server refuses it rather than replace an object already there.
+    @discardableResult
+    public func create(_ event: Event, in calendar: URL, now: Date = Date()) async throws -> URL {
+        let url = Self.resource(of: event.uid, in: calendar)
+        try await write("PUT", at: url, body: ICS.calendar(event, stamp: now), headers: ["If-None-Match": "*"])
+        return url
+    }
+
+    /// Writes an event over the object at `url`, which keeps its uid.
+    public func update(_ event: Event, at url: URL, now: Date = Date()) async throws {
+        try await write("PUT", at: url, body: ICS.calendar(event, stamp: now), headers: [:])
+    }
+
+    /// Takes the object at `url` out of its calendar.
+    public func delete(at url: URL) async throws {
+        try await write("DELETE", at: url, body: nil, headers: [:])
+    }
+
+    /// Where an event of this uid lives in a calendar.
+    static func resource(of uid: String, in calendar: URL) -> URL {
+        calendar.appendingPathComponent("\(uid).ics")
+    }
+
     // MARK: requests
 
     /// The principal behind the address given, or behind the host's `.well-known/caldav` (RFC 6764)
@@ -105,14 +144,33 @@ public struct CalDAV: Sendable {
         request.httpMethod = method
         request.setValue("\(depth)", forHTTPHeaderField: "Depth")
         request.setValue("application/xml; charset=utf-8", forHTTPHeaderField: "Content-Type")
-        request.setValue("Basic \(Data("\(user):\(password)".utf8).base64EncodedString())", forHTTPHeaderField: "Authorization")
         request.httpBody = Data(body.utf8)
-        let (data, status) = try await http.send(request)
-        if status == 401 || status == 403 { throw SourceError.unauthorized }
-        guard (200..<300).contains(status) else { throw SourceError.status(status) }
+        let data = try await send(request)
         guard let tree = XMLNode.parse(data) else { throw SourceError.unreadable(method) }
         tree.dropMissing()
         return tree
+    }
+
+    private func write(_ method: String, at url: URL, body: String?, headers: [String: String]) async throws {
+        var request = URLRequest(url: url)
+        request.httpMethod = method
+        if let body {
+            request.setValue("text/calendar; charset=utf-8", forHTTPHeaderField: "Content-Type")
+            request.httpBody = Data(body.utf8)
+        }
+        for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
+        _ = try await send(request)
+    }
+
+    /// Sends a request with the account's password; a refused one throws `unauthorized`, any
+    /// other answer outside 2xx its status.
+    private func send(_ request: URLRequest) async throws -> Data {
+        var request = request
+        request.setValue("Basic \(Data("\(user):\(password)".utf8).base64EncodedString())", forHTTPHeaderField: "Authorization")
+        let (data, status) = try await http.send(request)
+        if status == 401 || status == 403 { throw SourceError.unauthorized }
+        guard (200..<300).contains(status) else { throw SourceError.status(status) }
+        return data
     }
 
     private static func propfind(_ props: String) -> String {
@@ -287,6 +345,58 @@ enum ICS {
             }
         }
         return events
+    }
+
+    /// One event as a calendar object: a VCALENDAR holding one VEVENT with its uid, the time it
+    /// was written, its start and end in UTC, and its title; lines end in CRLF and fold at 75
+    /// octets, as RFC 5545 asks.
+    static func calendar(_ event: CalDAV.Event, stamp: Date) -> String {
+        let lines = [
+            "BEGIN:VCALENDAR",
+            "VERSION:2.0",
+            "PRODID:-//Bud//Bud//EN",
+            "CALSCALE:GREGORIAN",
+            "BEGIN:VEVENT",
+            "UID:\(event.uid)",
+            "DTSTAMP:\(CalDAV.stamp(stamp))",
+            "DTSTART:\(CalDAV.stamp(event.start))",
+            "DTEND:\(CalDAV.stamp(event.end))",
+            "SUMMARY:\(escape(event.title))",
+            "END:VEVENT",
+            "END:VCALENDAR",
+        ]
+        return lines.map(fold).joined(separator: "\r\n") + "\r\n"
+    }
+
+    /// Text as a value: a backslash, a semicolon and a comma escaped, a line break as `\n`.
+    static func escape(_ text: String) -> String {
+        var out = ""
+        for char in text {
+            switch char {
+            case "\\": out += "\\\\"
+            case ";": out += "\\;"
+            case ",": out += "\\,"
+            case "\n", "\r\n", "\r": out += "\\n"
+            default: out.append(char)
+            }
+        }
+        return out
+    }
+
+    /// A line longer than 75 octets broken into a first line and continuations that start with
+    /// a space, never inside a character.
+    static func fold(_ line: String) -> String {
+        var out = "", count = 0
+        for char in line {
+            let size = String(char).utf8.count
+            if count + size > 75 {
+                out += "\r\n "
+                count = 1
+            }
+            out.append(char)
+            count += size
+        }
+        return out
     }
 
     /// A long line continues on the next one after a space or a tab.
