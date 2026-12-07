@@ -126,10 +126,15 @@ fn a_second_sync_of_an_unchanged_vault_stores_nothing() {
     assert!(before.1 == after.1, "the tree document is not stored again");
 
     // A full sync finds nothing to store either.
+    let full = large.vault.sync_all_paths().unwrap();
     assert_eq!(
-        large.vault.sync_all_paths().unwrap(),
-        bud_core::SyncReport::default()
+        full,
+        bud_core::SyncReport {
+            read: full.read,
+            ..Default::default()
+        }
     );
+    assert!(full.read > 2_000, "a full sync reads every file");
     assert_eq!(
         differing(&before.0, &large.stored().0),
         Vec::<String>::new()
@@ -168,21 +173,25 @@ fn heads_read_from_the_index_match_the_decoded_documents() {
     let large = Large::new();
     let stored = large.vault.heads().unwrap();
 
-    // A document stored before its version was kept gets it on first use.
+    // Documents stored before their versions were kept, as an older index has them: opening
+    // reads none of them, and the first call that needs the versions fills them.
+    let nulls = |db: &Connection| -> i64 {
+        db.query_row("SELECT COUNT(*) FROM docs WHERE heads IS NULL", [], |r| {
+            r.get(0)
+        })
+        .unwrap()
+    };
     large
         .db()
         .execute("UPDATE docs SET heads = NULL", [])
         .unwrap();
-    let filled = large.vault.heads().unwrap();
-    assert_eq!(filled, stored);
+    let reopened = Vault::open(large.dir.path(), &large.index).unwrap();
+    assert!(nulls(&large.db()) > 2_000, "opening decodes nothing");
+    assert_eq!(reopened.heads().unwrap(), stored);
+    drop(reopened);
 
     let db = large.db();
-    let nulls: i64 = db
-        .query_row("SELECT COUNT(*) FROM docs WHERE heads IS NULL", [], |r| {
-            r.get(0)
-        })
-        .unwrap();
-    assert_eq!(nulls, 0, "every version was written back");
+    assert_eq!(nulls(&db), 0, "every version was written back");
     let mut stmt = db.prepare("SELECT bytes, heads FROM docs").unwrap();
     let rows: Vec<(Vec<u8>, Vec<u8>)> = stmt
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
@@ -194,6 +203,19 @@ fn heads_read_from_the_index_match_the_decoded_documents() {
         let decoded = loro::LoroDoc::from_snapshot(&bytes).unwrap();
         assert_eq!(decoded.oplog_vv().encode(), heads);
     }
+
+    // A document that does not read keeps no version and stops nothing: the vault opens, scans
+    // and says what it has without it.
+    let day = large_day(5);
+    db.execute(
+        "UPDATE docs SET heads = NULL, bytes = x'00' WHERE path = ?1",
+        [&day],
+    )
+    .unwrap();
+    let mut reopened = Vault::open(large.dir.path(), &large.index).unwrap();
+    reopened.rescan().unwrap();
+    assert_eq!(nulls(&db), 1);
+    assert!(reopened.heads().is_ok());
 }
 
 #[test]
@@ -387,37 +409,40 @@ fn a_document_made_from_a_peer_is_logged_where_its_file_lands() {
 }
 
 #[test]
-fn a_file_changed_again_within_the_second_of_the_scan_before_a_sync_is_taken_by_the_next() {
+fn the_sync_after_the_first_reads_no_file() {
+    let mut large = Large::new();
+    // However long after the launch's scan and full sync it comes.
+    assert_eq!(large.vault.sync().unwrap(), bud_core::SyncReport::default());
+    assert_eq!(large.rescan_and_sync(), bud_core::SyncReport::default());
+}
+
+#[test]
+fn a_file_read_in_the_second_it_was_written_is_read_again_by_the_next_sync() {
     let mut large = Large::new();
     let day = large_day(400);
-    let second = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs();
-    large.vault.rescan().unwrap();
-    // The sync after the scan starts more than a second after it, as after a long walk.
-    std::thread::sleep(Duration::from_millis(2_100));
-    assert_eq!(large.vault.sync().unwrap(), bud_core::SyncReport::default());
-    let rev = large.vault.revision().unwrap();
-
-    // Meanwhile the day was written again within the second the scan started in: its time is
-    // the one its row holds, and the change log has nothing.
-    let at = std::time::UNIX_EPOCH + Duration::from_secs(second);
-    let text = large.read(&day).replace("quiet", "second");
+    // A second no clock has reached yet stands for the second the sync reads the file in.
+    let second = std::time::UNIX_EPOCH
+        + Duration::from_secs(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_secs()
+                + 3_600,
+        );
     let path = large.dir.path().join(&day);
+    let text = large.read(&day).replace("quiet", "first");
     std::fs::write(&path, &text).unwrap();
-    set_mtime(&path, at);
-    let db = large.db();
-    db.execute(
-        "UPDATE buds SET mtime = ?1 WHERE path = ?2",
-        rusqlite::params![second as i64, day],
-    )
-    .unwrap();
-    db.execute("DELETE FROM changes WHERE rev > ?1", [rev as i64])
-        .unwrap();
+    set_mtime(&path, second);
+    assert_eq!(large.rescan_and_sync().updated, 1);
 
+    // Written again within that second, after the sync read it: the same time, and the scan
+    // sees no change.
+    std::fs::write(&path, text.replace("first", "second")).unwrap();
+    set_mtime(&path, second + Duration::from_millis(500));
+    let rev = large.vault.revision().unwrap();
     let report = large.rescan_and_sync();
-    assert_eq!(report.updated, 1);
+    assert_eq!(large.vault.revision().unwrap(), rev, "the scan saw nothing");
+    assert_eq!((report.read, report.updated), (1, 1));
     assert!(large
         .vault
         .doc_text(&day)
@@ -448,6 +473,7 @@ fn the_tick_after_one_that_took_a_peer_update_stores_nothing() {
     b.rescan_and_sync();
     let rev = b.vault.revision().unwrap();
     let before = b.vault.heads().unwrap();
+    // Nothing is read either: the files the update wrote are the ones the documents hold.
     assert_eq!(b.rescan_and_sync(), bud_core::SyncReport::default());
     assert_eq!(b.vault.revision().unwrap(), rev);
     assert_eq!(b.vault.heads().unwrap(), before);
