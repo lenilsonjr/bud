@@ -100,7 +100,6 @@ private struct ProjectRow: View {
                 HStack(spacing: 10) {
                     BudMarkView(mark: BudMark.of(emoji: parts.emoji, kind: .project))
                         .frame(width: 22)
-                        .accessibilityHidden(true)
                     Text(parts.title)
                         .textRole(.heading)
                         .foregroundStyle(Theme.text)

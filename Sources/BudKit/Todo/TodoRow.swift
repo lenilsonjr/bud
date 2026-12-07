@@ -375,7 +375,7 @@ struct TodoCardIcons: View {
         case .when: return "calendar"
         case .deadline: return "flag"
         case .tags: return "tag"
-        case .area: return "folder"
+        case .area: return PageKind.area.symbol
         case .link: return "arrow.up.right"
         case .repeats: return "repeat"
         }

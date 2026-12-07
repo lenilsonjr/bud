@@ -255,10 +255,7 @@ struct DocumentView: View {
         LinkPickerList(
             rows: pickerRows(picker), pick: pick, tree: store.tree,
             here: store.tree.title(of: plantFolder),
-            mark: { bud in
-                let kind = store.pageKind(bud.id) ?? .document
-                return bud.isTodo && kind == .document ? "square" : kind.symbol
-            }
+            mark: { store.mark($0.id) ?? BudMark.of($0, kind: nil) }
         ) { row in choose(row, labelled: false) }
     }
 
@@ -353,8 +350,8 @@ struct LinkPickerList: View {
     let tree: Tree
     /// The title of the folder a planted document goes in, for the plant row.
     let here: String
-    /// The symbol a row's bud wears for its kind.
-    var mark: (Bud) -> String = { $0.isTodo ? "square" : "doc.text" }
+    /// The mark a row's bud wears, as every row draws it.
+    var mark: (Bud) -> BudMark = { BudMark.of($0, kind: nil) }
     let choose: (Row) -> Void
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -410,11 +407,11 @@ struct LinkPickerList: View {
         HStack(spacing: 10) {
             switch row {
             case .bud(let bud):
-                Image(systemName: mark(bud))
-                    .foregroundStyle(Theme.text2)
+                let shown = mark(bud)
+                BudMarkView(mark: shown)
                     .frame(width: 18)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(bud.text)
+                    Text(BudMark.title(of: bud, beside: shown))
                         .textRole(.label)
                         .fontWeight(.semibold)
                         .foregroundStyle(Theme.text)

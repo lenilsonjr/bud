@@ -55,7 +55,7 @@ struct TrashPage: View {
                         .textRole(.caption)
                         .foregroundStyle(Theme.text3)
                 }
-                Text(AreaRow(branch.head).name)
+                Text(BudMark.title(of: branch.head, beside: Self.mark(branch)))
                     .textRole(.body)
                     .foregroundStyle(Theme.text)
                 Text(Self.caption(branch, now: store.now))
@@ -89,11 +89,10 @@ struct TrashPage: View {
     }
 
     /// The branch's kind: a to-do's box, a folder for one with buds inside, a page otherwise.
-    /// The trashed bud's mark: its emoji, else a to-do's square, a folder for a note with buds
+    /// The trashed bud's mark: a to-do's box, else its emoji, a folder for a note with buds
     /// inside, a page for one without.
     static func mark(_ branch: TrashedBranch) -> BudMark {
-        let kind: PageKind = branch.head.isTodo ? .document : branch.inside > 0 ? .folder : .document
-        return BudMark.of(branch.head, kind: kind)
+        BudMark.of(branch.head, kind: !branch.head.isTodo && branch.inside > 0 ? .folder : .document)
     }
 
     /// "Trashed Today · 09:14 · 3 inside"; a lone bud has no count.

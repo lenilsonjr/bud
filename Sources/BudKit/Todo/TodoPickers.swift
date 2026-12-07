@@ -390,7 +390,7 @@ struct TodoAreaPicker: View {
             ForEach(areas, id: \.id) { area in
                 Button { choose(area.id) } label: {
                     HStack(spacing: 8) {
-                        Text(area.emoji ?? "").frame(width: 18)
+                        BudMarkView(mark: area.mark).frame(width: 18)
                         Text(area.name).textRole(.body).foregroundStyle(Theme.text).lineLimit(1)
                         Spacer(minLength: 8)
                         if area.id == current {

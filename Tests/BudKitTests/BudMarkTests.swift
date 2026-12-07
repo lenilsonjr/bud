@@ -71,4 +71,26 @@ final class BudMarkTests: XCTestCase {
         XCTAssertEqual(section.mark, .emoji("📮"))
         XCTAssertNil(ProjectSection(kind: .repeating, title: "Repeating", lines: []).mark)
     }
+
+    func testADoneToDoWearsTheTickedBoxAndAToDoKeepsItsBoxOverItsEmoji() throws {
+        var tree = Tree()
+        let area = tree.add("Newsletter", todo: false, under: rootID)
+        let todo = tree.add("🖨️ Book the printer", todo: true, under: area.id)
+        let open = try XCTUnwrap(tree.bud(todo.id))
+        XCTAssertEqual(BudMark.of(open, kind: .document), .symbol(PageKind.todoSymbol))
+        XCTAssertEqual(BudMark.of(open, kind: nil), .symbol(PageKind.todoSymbol))
+        XCTAssertEqual(BudMark.title(of: open, beside: BudMark.of(open, kind: .document)), "🖨️ Book the printer")
+        tree.toggle(todo.id)
+        let done = try XCTUnwrap(tree.bud(todo.id))
+        XCTAssertTrue(done.isDone)
+        XCTAssertEqual(BudMark.of(done, kind: .document), .done)
+        XCTAssertNil(BudMark.done.emoji)
+        XCTAssertNil(BudMark.done.symbol)
+        let project = tree.add("Launch", todo: true, under: area.id)
+        tree.setEmoji(project.id, "🚀")
+        let named = try XCTUnwrap(tree.bud(project.id))
+        XCTAssertEqual(BudMark.title(of: named, beside: BudMark.of(named, kind: .project)), "Launch")
+        tree.toggle(project.id)
+        XCTAssertEqual(BudMark.of(try XCTUnwrap(tree.bud(project.id)), kind: .project), .done)
+    }
 }

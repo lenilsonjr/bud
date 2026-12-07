@@ -154,7 +154,7 @@ struct CommandPalette: View {
             case .bud(let hit):
                 budMark(hit.id)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(store.tree.bud(hit.id).map { AreaRow($0).name } ?? hit.title)
+                    Text(budTitle(hit.id) ?? hit.title)
                         .textRole(.body)
                         .lineLimit(1)
                         .foregroundStyle(Theme.text)
@@ -219,8 +219,14 @@ struct CommandPalette: View {
 
     /// A page's name without the emoji its mark already draws.
     private func entryTitle(_ entry: PaletteEntry) -> String {
-        guard case .bud(let id) = entry.target, let bud = store.tree.bud(id) else { return entry.title }
-        return AreaRow(bud).name
+        guard case .bud(let id) = entry.target else { return entry.title }
+        return budTitle(id) ?? entry.title
+    }
+
+    /// A bud's title beside its mark: the emoji left out when the mark draws it.
+    private func budTitle(_ id: UUID) -> String? {
+        guard let bud = store.tree.bud(id), let mark = store.mark(id) else { return nil }
+        return BudMark.title(of: bud, beside: mark)
     }
 
     private func glyph(_ d: Destination) -> String {
