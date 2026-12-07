@@ -9,6 +9,7 @@ final class StoreVaultTests: XCTestCase {
         let vault = MemoryVault(tree: Tree.seed())
         let store = BudStore(vault: vault)
         await store.reload()
+        await store.started()
         return (store, vault)
     }
 
