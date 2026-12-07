@@ -32,7 +32,14 @@ public final class BudStore: ObservableObject {
     @Published public private(set) var tree: Tree {
         didSet {
             treeGeneration += 1
-            links = LinkGraph(tree)
+            // A reload hands over the links it built with the tree, off the main thread; a change
+            // made here reads only the bodies it changed.
+            if let handed = handedLinks {
+                links = handed
+                handedLinks = nil
+            } else {
+                links = LinkGraph(tree, parsed: &linkParses)
+            }
             linkedCache = [:]
             projectCache = nil
             projectKnown = [:]
@@ -47,6 +54,17 @@ public final class BudStore: ObservableObject {
     }
     /// Which buds link to which, read again whenever the tree changes.
     @Published public private(set) var links = LinkGraph()
+    /// The links a reload built with the tree it is about to set, taken by `tree`'s didSet.
+    private var handedLinks: LinkGraph?
+    /// The link targets of each body read so far, so a change reads only the bodies it touched.
+    private var linkParses = LinkParses()
+    /// What the last reload read from the vault, and the revision it read it at.
+    private var load = TreeLoad()
+    /// Reloads run one at a time; one asked for while another runs runs once after it.
+    private lazy var reloads = Coalesced { [weak self] in await self?.reloadOnce() }
+    /// The same for the refresh after the vault changed under the store: the tree, then the
+    /// journal reads.
+    private lazy var refreshes = Coalesced { [weak self] in await self?.refreshAfterChange() }
     /// The rows of Linked from, pages and journal lines, kept from the first ask until the tree
     /// or a journal read changes, so a page does not read every body again on each publish.
     private var linkedCache: [UUID: [LinkedLine]] = [:]
@@ -493,17 +511,16 @@ public final class BudStore: ObservableObject {
         self.railOpen = defaults.bool(forKey: Self.railOpenKey)
         let tree = Self.normalized(tree)
         self.tree = tree
-        self.links = LinkGraph(tree)
+        var parses = LinkParses()
+        self.links = LinkGraph(tree, parsed: &parses)
+        self.linkParses = parses
         self.center = rootID
         self.layout = LayoutEngine.layout(of: tree, center: rootID)
         keyFeed = keys.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         self.devices.onSyncFinished = { [weak self] summary in
             // A sync writes the files itself, which the vault's watch does not report.
             Task { @MainActor in
-                await self?.reload()
-                await self?.reloadJournal()
-                await self?.reloadShownJournal()
-                await self?.rereadPastJournal()
+                await self?.refreshes.run()
                 await self?.soil?.reloadShared()
                 await self?.reloadTriggers()
                 await self?.reloadLayout()
@@ -546,21 +563,48 @@ public final class BudStore: ObservableObject {
         return Tree(records: tree.records(), trashedAt: { seen[$0] })
     }
 
-    /// Loads the vault's snapshot into the tree. The center stays where it is while its bud
-    /// exists; a snapshot that went stale while it was being taken is dropped.
+    /// Loads what changed in the vault into the tree: the buds the vault says changed since the
+    /// last load, or its whole snapshot when it cannot say. The reading, the tree and its links
+    /// are built off the main thread and set here at once. The center stays where it is while
+    /// its bud exists; a load that went stale while it was being read is dropped. A reload asked
+    /// for while one runs runs once more after it, not once per ask.
     public func reload() async {
+        await reloads.run()
+    }
+
+    private func reloadOnce() async {
         let started = generation
-        guard let snapshot = try? await vault.snapshot(), started == generation, inFlight == 0 else { return }
-        let records = BudRecord.withoutTrashFolders(snapshot)
-        let seen = Dictionary(tree.trashed.map { ($0.id, $0.at) }, uniquingKeysWith: { first, _ in first })
-        book.keep(records)
-        let loaded = Tree(records: records, trashedAt: { seen[$0] }, id: book.id(for:))
-        guard loaded != tree else { return }
-        tree = loaded
+        let source = self.vault, named = self.book, parsed = linkParses, current = tree, before = load
+        let trashedAt = Dictionary(tree.trashed.map { ($0.id, $0.at) }, uniquingKeysWith: { first, _ in first })
+        let read = await Task.detached(priority: .userInitiated) { () -> (TreeLoad, TreeLoad.Built)? in
+            var next = before
+            guard let built = try? await next.read(from: source, book: named, trashedAt: trashedAt, parsed: parsed, current: current) else {
+                return nil
+            }
+            return (next, built)
+        }.value
+        guard let read else { return }
+        let built = read.1
+        // What the vault holds is kept even when the tree is not set: the next load asks from there.
+        load = read.0
+        guard started == generation, inFlight == 0 else { return }
+        self.book = built.book
+        linkParses = built.parsed
+        guard built.changed else { return }
+        handedLinks = built.links
+        tree = built.tree
         if center != rootID, tree.bud(center) == nil { center = rootID }
         relayout()
         relight()
         keepOpenedRow()
+    }
+
+    /// After the vault changed under the store: the tree once, then the journal's reads.
+    private func refreshAfterChange() async {
+        await reload()
+        await reloadJournal()
+        await reloadShownJournal()
+        await rereadPastJournal()
     }
 
     /// Waits until every queued vault write is done and the tree has reloaded after it.
@@ -574,12 +618,7 @@ public final class BudStore: ObservableObject {
 
     private func startWatching() async {
         watch = try? await vault.watch { [weak self] in
-            Task { @MainActor in
-                await self?.reload()
-                await self?.reloadJournal()
-                await self?.reloadShownJournal()
-                await self?.rereadPastJournal()
-            }
+            Task { @MainActor in await self?.refreshes.run() }
         }
     }
 

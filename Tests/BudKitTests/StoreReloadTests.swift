@@ -1,0 +1,154 @@
+import XCTest
+@testable import BudKit
+
+/// A reload asks the vault what changed and reads only those buds: the tree and the links it
+/// builds must be the ones a whole snapshot gives.
+final class StoreReloadTests: XCTestCase {
+    /// A load that kept what it read, and what it built from it.
+    private struct Loaded {
+        var load = TreeLoad()
+        var built: TreeLoad.Built?
+        var parsed = LinkParses()
+        var book = PathBook()
+
+        var tree: Tree { built?.tree ?? Tree() }
+
+        mutating func read(_ vault: MemoryVault) async throws {
+            let trashedAt = Dictionary(tree.trashed.map { ($0.id, $0.at) }, uniquingKeysWith: { a, _ in a })
+            let made = try await load.read(from: vault, book: book, trashedAt: trashedAt, parsed: parsed, current: tree)
+            parsed = made.parsed
+            book = made.book
+            built = made
+        }
+    }
+
+    /// What a whole snapshot of the vault builds now, from nothing kept.
+    private func fresh(_ vault: MemoryVault) async throws -> Tree {
+        var load = TreeLoad()
+        return try await load.read(from: vault, book: PathBook(), trashedAt: [:], parsed: LinkParses(), current: Tree()).tree
+    }
+
+    /// The same buds in the same places, the Trash's branches alike; when each went there is
+    /// told by the caller, so it is left out.
+    private func assertSame(_ a: Tree, _ b: Tree, _ step: String, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(a.buds, b.buds, step, file: file, line: line)
+        XCTAssertEqual(a.trashed.map(\.buds), b.trashed.map(\.buds), step, file: file, line: line)
+    }
+
+    private func loaded() async throws -> (MemoryVault, Loaded) {
+        let vault = MemoryVault(tree: LargeVault.tree())
+        var loaded = Loaded()
+        try await loaded.read(vault)
+        XCTAssertEqual(loaded.built?.whole, true, "the first read takes the whole snapshot")
+        await vault.resetCounts()
+        return (vault, loaded)
+    }
+
+    func testEachKindOfChangeReloadsToTheTreeAWholeSnapshotGives() async throws {
+        let (vault, start) = try await loaded()
+        var loaded = start
+        let tree = loaded.tree
+        let areas = tree.children(of: rootID)
+        let issues = try XCTUnwrap(tree.children(of: areas[0].id).first { $0.text == "Issue notes" })
+        let notes = tree.children(of: issues.id)
+
+        func check(_ step: String) async throws {
+            await vault.resetCounts()
+            try await loaded.read(vault)
+            let snapshots = await vault.snapshotsTaken
+            XCTAssertEqual(snapshots, 0, "\(step): no whole snapshot")
+            XCTAssertEqual(loaded.built?.whole, false, step)
+            let whole = try await fresh(vault)
+            assertSame(loaded.tree, whole, step)
+            XCTAssertEqual(loaded.built?.links, LinkGraph(whole), "\(step): the links")
+        }
+
+        _ = try await vault.rename(notes[3].path, to: "Issue 4 notes, renamed")
+        try await check("a rename")
+        _ = try await vault.move(notes[5].path, to: areas[2].path)
+        try await check("a move")
+        let trashed = try await vault.trash(areas[7].path)
+        try await check("a trash")
+        _ = try await vault.restore(trashed)
+        try await check("a restore")
+        try await vault.setBody(notes[9].path, "Now it links to [[\(notes[400].text)]] and [[Garden club]].")
+        try await check("a body edit")
+        _ = try await vault.create(parent: issues.path, title: "Issue 1301 notes", kind: .note, source: nil, preferredPath: nil)
+        try await check("an added bud")
+        await vault.externalChange { $0.remove(notes[11].id) }
+        try await check("a removed bud")
+        try await vault.reorder(tree.children(of: areas[1].id).map(\.path).reversed(), under: areas[1].path)
+        try await check("a reorder")
+        try await vault.setState(areas[4].path, .done)
+        try await check("a closed area")
+    }
+
+    func testOneChangedBodyIsTheOneBudReadAndTheOneBodyParsed() async throws {
+        let (vault, start) = try await loaded()
+        var loaded = start
+        let note = try XCTUnwrap(loaded.tree.buds.first { $0.text == "Issue 20 notes 2026-01-20" })
+        let parsesBefore = loaded.parsed.parses
+        try await vault.setBody(note.path, "See [[Garden club]] and [[Printing]].")
+        await vault.resetCounts()
+        try await loaded.read(vault)
+        let read = await vault.budsRead
+        let snapshots = await vault.snapshotsTaken
+        XCTAssertEqual(read, [note.path], "only the changed bud is read")
+        XCTAssertEqual(snapshots, 0)
+        XCTAssertEqual(loaded.parsed.parses - parsesBefore, 1, "only the changed body is parsed")
+        XCTAssertEqual(loaded.built?.changed, true)
+        let garden = try XCTUnwrap(loaded.tree.children(of: rootID).first { $0.text == "Garden club" })
+        XCTAssertTrue(loaded.built?.links.out[note.id]?.contains(garden.id) == true)
+    }
+
+    func testNothingChangedReadsNoBudAndSaysSo() async throws {
+        let (vault, start) = try await loaded()
+        var loaded = start
+        try await loaded.read(vault)
+        let read = await vault.budsRead
+        XCTAssertEqual(read, [])
+        XCTAssertEqual(loaded.built?.changed, false)
+        XCTAssertEqual(loaded.built?.whole, false)
+    }
+
+    func testALogThatNoLongerReachesBackFallsBackToTheWholeSnapshot() async throws {
+        let (vault, start) = try await loaded()
+        var loaded = start
+        let area = loaded.tree.children(of: rootID)[3]
+        _ = try await vault.rename(area.path, to: "Readers, all of them")
+        await vault.forgetChanges()
+        try await loaded.read(vault)
+        let snapshots = await vault.snapshotsTaken
+        XCTAssertEqual(snapshots, 1)
+        XCTAssertEqual(loaded.built?.whole, true)
+        XCTAssertEqual(loaded.tree.bud(area.id)?.text, "Readers, all of them")
+        assertSame(loaded.tree, try await fresh(vault), "after the whole snapshot")
+    }
+
+    func testTheDiskOrderIsByPathLengthThenByBytes() {
+        let records = ["Garden/Seeds.md", "Garden.md", "Garden", "Ärchive.md", "Zines.md", "a.md", "B.md", "A.md"].map { BudRecord(path: $0, title: $0) }
+        XCTAssertEqual(BudRecord.diskOrder(records).map(\.path), ["A.md", "B.md", "a.md", "Garden", "Zines.md", "Garden.md", "Ärchive.md", "Garden/Seeds.md"])
+    }
+
+    /// Ten change notices in a row, each asking for a reload while the first runs: the reload
+    /// runs once more after it, not ten times.
+    @MainActor
+    func testTenNoticesInARowReloadAtMostTwice() async throws {
+        let (vault, start) = try await loaded()
+        var loaded = start
+        let reloads = Coalesced {
+            try? await loaded.read(vault)
+        }
+        for n in 0..<10 {
+            await vault.externalChange { $0.add("Arrived by sync \(n)", todo: false, under: rootID) }
+        }
+        // The notices arrive together, as one burst of files written by a sync does.
+        let notices = (0..<10).map { _ in Task { @MainActor in await reloads.run() } }
+        for notice in notices { await notice.value }
+        let asked = await vault.changesAsked
+        let snapshots = await vault.snapshotsTaken
+        XCTAssertLessThanOrEqual(reloads.runs, 2)
+        XCTAssertLessThanOrEqual(asked + snapshots, 2)
+        XCTAssertEqual(loaded.tree.children(of: rootID).filter { $0.text.hasPrefix("Arrived by sync") }.count, 10, "the last reload saw every change")
+    }
+}

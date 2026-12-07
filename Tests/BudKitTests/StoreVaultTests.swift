@@ -321,6 +321,36 @@ final class StoreVaultTests: XCTestCase {
         XCTAssertNotNil(store.tree.children(of: rootID).first { $0.text == "Added in the folder" })
     }
 
+    func testTenChangeNoticesInARowReloadAtMostTwice() async throws {
+        let (store, vault) = await loaded()
+        try await Task.sleep(for: .milliseconds(100))
+        await vault.resetCounts()
+        var edits: [(inout Tree) -> Void] = []
+        for n in 0..<10 { edits.append { tree in _ = tree.add("Arrived by sync \(n)", todo: false, under: rootID) } }
+        await vault.externalChanges(edits)
+        try await Task.sleep(for: .milliseconds(400))
+        let asked = await vault.changesAsked
+        let snapshots = await vault.snapshotsTaken
+        XCTAssertLessThanOrEqual(asked + snapshots, 2)
+        XCTAssertEqual(store.tree.children(of: rootID).filter { $0.text.hasPrefix("Arrived by sync") }.count, 10)
+    }
+
+    func testOneChangedFileReloadsThatBudAlone() async throws {
+        let (store, vault) = await loaded()
+        try await Task.sleep(for: .milliseconds(100))
+        let name = try XCTUnwrap(store.tree.walk(under: rootID).first { $0.text == "Pick a name" })
+        let roadmap = try XCTUnwrap(store.tree.children(of: rootID).first { $0.text == "Q4 roadmap" })
+        await vault.resetCounts()
+        await vault.externalChange { $0.setBody(name.id, "Ask the [[Q4 roadmap]] first.") }
+        try await Task.sleep(for: .milliseconds(300))
+        let read = await vault.budsRead
+        let snapshots = await vault.snapshotsTaken
+        XCTAssertEqual(read, [name.path])
+        XCTAssertEqual(snapshots, 0)
+        XCTAssertEqual(store.tree.bud(name.id)?.body, "Ask the [[Q4 roadmap]] first.")
+        XCTAssertEqual(store.links.out[name.id], [roadmap.id])
+    }
+
     func testTheCenterStaysPutAcrossReloadsUntilItsBudIsGone() async throws {
         let (store, vault) = await loaded()
         let name = try XCTUnwrap(store.tree.walk(under: rootID).first { $0.text == "Pick a name" })

@@ -4,13 +4,101 @@ import Foundation
 /// file it also keeps the tree as JSON after every change, which is how the app stores buds until
 /// the Rust vault takes over. A bud's path is its id.
 public actor MemoryVault: Vault {
-    public private(set) var tree: Tree
+    public private(set) var tree: Tree {
+        didSet { logChanges() }
+    }
     private let fileURL: URL?
     private var watchers: [UUID: @Sendable () -> Void] = [:]
 
     public init(tree: Tree = Tree.seed(), fileURL: URL? = nil) {
         self.tree = tree
         self.fileURL = fileURL
+        self.printed = Self.fingerprint(tree)
+    }
+
+    // MARK: The change log
+
+    /// What each path held at the last change, with its place among its siblings: a change to
+    /// either is a change to the path.
+    private struct Print: Hashable {
+        var record: BudRecord
+        var order: Double
+    }
+
+    private var printed: [String: Print]
+    /// Every change, oldest first: the revision it made and the path it touched.
+    private var log: [(rev: UInt64, path: String)] = []
+    private var newest: UInt64 = 0
+    /// The newest revision the log no longer reaches: asking from before it reads everything.
+    private var forgotten: UInt64 = 0
+
+    /// How many times the store asked what changed, and which buds it read one at a time since
+    /// a test last looked.
+    public private(set) var changesAsked = 0
+    public private(set) var budsRead: [String] = []
+
+    /// Starts the counts again, for a test that counts one reload.
+    public func resetCounts() {
+        snapshotsTaken = 0
+        changesAsked = 0
+        budsRead = []
+    }
+
+    /// Forgets the whole log, as a vault on disk does past its size: the next ask from before
+    /// now reads everything.
+    public func forgetChanges() {
+        log = []
+        forgotten = newest
+    }
+
+    private static func fingerprint(_ tree: Tree) -> [String: Print] {
+        let orders = Dictionary((tree.buds + tree.trashed.flatMap(\.buds)).map { ($0.path, $0.order) }, uniquingKeysWith: { a, _ in a })
+        var out: [String: Print] = [:]
+        for record in tree.records() where out[record.path] == nil {
+            out[record.path] = Print(record: record, order: orders[record.path] ?? 0)
+        }
+        return out
+    }
+
+    private func logChanges() {
+        let now = Self.fingerprint(tree)
+        for path in Set(printed.keys).union(now.keys).sorted() where printed[path] != now[path] {
+            newest += 1
+            log.append((newest, path))
+        }
+        printed = now
+    }
+
+    public func revision() async throws -> UInt64 { newest }
+
+    public func changesSince(_ rev: UInt64) async throws -> [String]? {
+        changesAsked += 1
+        guard rev <= newest, rev >= forgotten else { return nil }
+        var seen: Set<String> = []
+        var paths: [String] = []
+        // Newest last, each path once at its newest change.
+        for entry in log.reversed() where entry.rev > rev && seen.insert(entry.path).inserted {
+            paths.append(entry.path)
+        }
+        return paths.reversed()
+    }
+
+    public func bud(_ path: String) async throws -> BudRecord? {
+        budsRead.append(path)
+        return printed[path]?.record
+    }
+
+    public func summaries() async throws -> [BudSummary] {
+        tree.records().map { BudSummary($0) }
+    }
+
+    /// The snapshot's order: the tree's reading order, then the Trash; a record the tree does not
+    /// hold goes last.
+    public func ordered(_ records: [BudRecord]) async throws -> [BudRecord] {
+        let rank = Dictionary(tree.records().enumerated().map { ($1.path, $0) }, uniquingKeysWith: { a, _ in a })
+        return records.enumerated()
+            .sorted { (rank[$0.element.path] ?? Int.max, $0.offset) < (rank[$1.element.path] ?? Int.max, $1.offset) }
+            .map(\.element)
     }
 
     /// A vault over what the file holds, or over `fallback` when it is missing or unreadable.
@@ -25,6 +113,12 @@ public actor MemoryVault: Vault {
         edit(&tree)
         save()
         for notify in watchers.values { notify() }
+    }
+
+    /// Changes made outside the app one after another, each told to every watcher as it lands,
+    /// as a burst of files a sync writes would be.
+    public func externalChanges(_ edits: [(inout Tree) -> Void]) {
+        for edit in edits { externalChange(edit) }
     }
 
     /// How many snapshots have been taken: each is a reload of the store over it.

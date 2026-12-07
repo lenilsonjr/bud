@@ -71,6 +71,53 @@ public struct BudRecord: Codable, Hashable, Sendable {
     }
 }
 
+/// One bud as a vault lists it without reading its body: what a long listing needs.
+public struct BudSummary: Hashable, Sendable {
+    public var path: String
+    public var parent: String?
+    public var title: String
+    public var kind: BudKind
+    public var state: BudState?
+    public var when: Date?
+    public var due: Date?
+    public var pinned: Bool
+    public var created: Date?
+    public var place: BudPlace
+    public var tags: [String]
+    public var emoji: String?
+    /// When its file last changed; nil for a vault that keeps no files.
+    public var modified: Date?
+
+    public init(
+        path: String, parent: String? = nil, title: String, kind: BudKind = .note, state: BudState? = nil,
+        when: Date? = nil, due: Date? = nil, pinned: Bool = false, created: Date? = nil, place: BudPlace = .everything,
+        tags: [String] = [], emoji: String? = nil, modified: Date? = nil
+    ) {
+        self.path = path
+        self.parent = parent
+        self.title = title
+        self.kind = kind
+        self.state = state
+        self.when = when
+        self.due = due
+        self.pinned = pinned
+        self.created = created
+        self.place = place
+        self.tags = tags
+        self.emoji = emoji
+        self.modified = modified
+    }
+
+    /// The summary of a full record.
+    public init(_ record: BudRecord, modified: Date? = nil) {
+        self.init(
+            path: record.path, parent: record.parent, title: record.title, kind: record.kind, state: record.state,
+            when: record.when, due: record.due, pinned: record.pinned, created: record.created, place: record.place,
+            tags: record.tags, emoji: record.emoji, modified: modified
+        )
+    }
+}
+
 /// Where a planted item went, and whether planting made that bud or found the one it made before.
 public struct Planting: Hashable, Sendable {
     public var path: String
@@ -230,6 +277,18 @@ public protocol Vault: Sendable {
 
     /// Every bud, parents before children, siblings in their order, the Trash's buds last.
     func snapshot() async throws -> [BudRecord]
+    /// The newest revision of the vault's change log; 0 while nothing changed.
+    func revision() async throws -> UInt64
+    /// The paths whose bud was made, changed or removed after revision `rev`, each once. Nil when
+    /// the log no longer reaches back to `rev`: the caller takes a whole snapshot then.
+    func changesSince(_ rev: UInt64) async throws -> [String]?
+    /// Every bud the snapshot holds, without its body, in the snapshot's order.
+    func summaries() async throws -> [BudSummary]
+    /// The bud at `path` with its body, as the snapshot would have it; nil when none is there.
+    func bud(_ path: String) async throws -> BudRecord?
+    /// `records` in the order `snapshot` would hand them back, so a snapshot patched with the
+    /// buds that changed reads as a fresh one.
+    func ordered(_ records: [BudRecord]) async throws -> [BudRecord]
 
     /// Returns the new bud's path. A nil parent is the top level. `preferredPath` is the path the
     /// caller would like the bud to have; a vault that names its own buds may ignore it.
@@ -359,6 +418,15 @@ public enum SharedMap: String, Sendable {
 }
 
 extension Vault {
+    /// A vault that keeps no change log is always at revision 0 and never says what changed, so
+    /// a reload over it takes the whole snapshot.
+    public func revision() async throws -> UInt64 { 0 }
+    public func changesSince(_ rev: UInt64) async throws -> [String]? { nil }
+    public func summaries() async throws -> [BudSummary] { try await snapshot().map { BudSummary($0) } }
+    public func bud(_ path: String) async throws -> BudRecord? { try await snapshot().first { $0.path == path } }
+    /// The order of a vault on disk: by the length of the path, then by the path, byte by byte,
+    /// so a folder comes before what is inside it.
+    public func ordered(_ records: [BudRecord]) async throws -> [BudRecord] { BudRecord.diskOrder(records) }
     public var inboxPath: String { inboxID.uuidString }
     public var warehousePath: String { warehouseID.uuidString }
     public func pathAfterEdit(_ path: String) -> String { path }
@@ -375,5 +443,18 @@ extension Vault {
     public func progress(_ path: String) async throws -> ProgressRecord {
         let todos = try await snapshot().filter { $0.parent == path && $0.kind == .todo && $0.place != .trash }
         return ProgressRecord(done: todos.filter { $0.state == .done }.count, total: todos.count)
+    }
+}
+
+extension BudRecord {
+    /// Records in the order the index lists them: by the length of the path in characters, then
+    /// by the path's bytes, as the index's `ORDER BY length(path), path` does.
+    public static func diskOrder(_ records: [BudRecord]) -> [BudRecord] {
+        records
+            .map { (length: $0.path.unicodeScalars.count, record: $0) }
+            .sorted { a, b in
+                a.length != b.length ? a.length < b.length : a.record.path.utf8.lexicographicallyPrecedes(b.record.path.utf8)
+            }
+            .map(\.record)
     }
 }
