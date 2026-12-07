@@ -253,6 +253,7 @@ struct DayColumnView: View {
                         .foregroundStyle(Theme.text3)
                         .offset(y: top + 6)
                 }
+                hourSpots(width: width, span: span)
                 ForEach(column.entries) { entry in
                     let top = y(entry.start, span: span)
                     ColumnBlock(
@@ -318,6 +319,24 @@ struct DayColumnView: View {
     }
 
     static let space = "calendar-day-column-hours"
+
+    /// The empty hours: each quarter hour offers New to-do here, the blocks over it keep their
+    /// own menu. The rail has no calendar around it, so the column holds the sheet itself.
+    private func hourSpots(width: CGFloat, span: CGFloat) -> some View {
+        ZStack(alignment: .topLeading) {
+            if let day = column.day {
+                ForEach(NewTodoHere.cells(firstHour: column.firstHour, lastHour: column.lastHour), id: \.start) { cell in
+                    Color.clear
+                        .frame(width: max(0, width), height: CGFloat(cell.bottom - cell.top) * span)
+                        .newTodoSpot(NewTodoHere(day: day, start: cell.start))
+                        .offset(x: gutter, y: Self.inset + CGFloat(cell.top) * span)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .newTodoHost(store)
+    }
+
     /// How faded a block in hand is where it was.
     static let liftedOpacity = 0.35
 

@@ -100,6 +100,9 @@ public struct Timeline: Equatable, Sendable {
     public let today: Int?
     /// The threads with a bud in the range, in their order; hidden threads are left out.
     public let threads: [Thread]
+    /// The axis's first day, midnight in `calendar`.
+    public let start: Date
+    public let calendar: Calendar
 
     /// The timeline of `range` around `date`, or nil while the range has no timeline.
     public init?(range: CalendarRange, containing date: Date, now: Date, entries: [CalendarEntry], threads: [CalendarThread], state: CalendarState, calendar: Calendar = .current) {
@@ -108,6 +111,8 @@ public struct Timeline: Equatable, Sendable {
         let span = range.interval(containing: date, calendar: calendar)
         let days = max(1, calendar.dateComponents([.day], from: span.start, to: span.end).day ?? 1)
         self.days = days
+        start = span.start
+        self.calendar = calendar
         func day(of date: Date) -> Int {
             calendar.dateComponents([.day], from: span.start, to: calendar.startOfDay(for: date)).day ?? 0
         }
@@ -195,5 +200,10 @@ public struct Timeline: Equatable, Sendable {
     /// the last.
     public func position(ofDay day: Int) -> Double {
         Double(day) / Double(days)
+    }
+
+    /// The date of a day on the axis.
+    public func date(ofDay day: Int) -> Date {
+        calendar.date(byAdding: .day, value: day, to: start) ?? start
     }
 }

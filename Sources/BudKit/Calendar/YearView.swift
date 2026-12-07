@@ -90,6 +90,7 @@ struct SmallMonthView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(day.shade.map { Color($0.soft) } ?? .clear)
+        .newTodoSpot(NewTodoHere(day: day.date))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label(day))
     }

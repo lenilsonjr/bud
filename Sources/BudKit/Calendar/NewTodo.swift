@@ -135,3 +135,51 @@ extension Tree {
         return self.bud(id) ?? bud
     }
 }
+
+/// A spot on the calendar that offers "New to-do here": a day, and the minute it starts when
+/// the spot sits in the hours. A spot that holds a block shows the block's own menu instead.
+public struct NewTodoHere: Equatable, Sendable {
+    /// The menu item's name.
+    public static let title = "New to-do here"
+
+    /// Midnight at the start of the day, in the calendar's zone.
+    public let day: Date
+    /// Minutes from midnight for a spot in the hours; nil for a day cell with no hours.
+    public let start: Int?
+
+    public init(day: Date, start: Int? = nil) {
+        self.day = day
+        self.start = start
+    }
+
+    /// The draft the sheet opens with: an hour from the spot's start, snapped and kept inside
+    /// the day as a drop is; a day cell with no hours reads as New to-do does on that day.
+    public func draft(now: Date, calendar: Calendar) -> NewTodoDraft {
+        guard let start else { return .on(day, now: now, calendar: calendar) }
+        return NewTodoDraft(slot: .drop(on: day, at: start, length: HourSlot.defaultLength, calendar: calendar))
+    }
+
+    /// One quarter hour's place down hours that run from `firstHour` to `lastHour`: the start it
+    /// gives, and its top and bottom as shares of the hours drawn. Each reaches half a quarter
+    /// either side of its start, so the one under the pointer is the quarter a drop there would
+    /// snap to.
+    public struct Cell: Hashable, Sendable {
+        public let start: Int
+        public let top: Double
+        public let bottom: Double
+    }
+
+    /// The quarter hours from `firstHour` to `lastHour`, the last line's included where the
+    /// day still has one after it.
+    public static func cells(firstHour: Int, lastHour: Int) -> [Cell] {
+        let low = firstHour * 60, high = lastHour * 60
+        guard high > low else { return [] }
+        let span = Double(high - low)
+        let half = Double(HourSlot.step) / 2
+        return stride(from: low, through: min(high, 24 * 60 - HourSlot.step), by: HourSlot.step).compactMap { start in
+            let top = max(Double(low), Double(start) - half), bottom = min(Double(high), Double(start) + half)
+            guard bottom > top else { return nil }
+            return Cell(start: start, top: (top - Double(low)) / span, bottom: (bottom - Double(low)) / span)
+        }
+    }
+}

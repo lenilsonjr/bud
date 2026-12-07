@@ -144,6 +144,7 @@ struct HoursView: View {
         let span = hourHeight * CGFloat(plan.hourCount)
         let height = span + 2 * Self.topInset
         func y(_ minutes: Int) -> CGFloat { Self.topInset + CGFloat(plan.position(ofMinutes: minutes)) * span }
+        let cells = NewTodoHere.cells(firstHour: plan.firstHour, lastHour: plan.lastHour)
         return ZStack(alignment: .topLeading) {
             ForEach(Array(plan.days.enumerated()), id: \.offset) { index, day in
                 if day.isWeekend {
@@ -163,6 +164,15 @@ struct HoursView: View {
             Theme.line.frame(width: width - gutter, height: 1).offset(x: gutter, y: Self.topInset + span)
             ForEach(1..<max(1, plan.days.count), id: \.self) { index in
                 Theme.line.frame(width: 1, height: height).offset(x: gutter + CGFloat(index) * columnWidth)
+            }
+            // Each quarter hour of each day offers New to-do here; the blocks over it keep theirs.
+            ForEach(Array(plan.days.enumerated()), id: \.offset) { index, day in
+                ForEach(cells, id: \.start) { cell in
+                    Color.clear
+                        .frame(width: max(0, columnWidth), height: CGFloat(cell.bottom - cell.top) * span)
+                        .newTodoSpot(NewTodoHere(day: day.date, start: cell.start))
+                        .offset(x: gutter + CGFloat(index) * columnWidth, y: Self.topInset + CGFloat(cell.top) * span)
+                }
             }
             ForEach(plan.blocks) { block in
                 let room = min(columnWidth, blockWidth ?? columnWidth) - 2 * Self.blockInset

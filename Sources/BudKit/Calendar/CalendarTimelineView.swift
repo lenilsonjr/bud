@@ -40,9 +40,15 @@ struct CalendarTimelineView: View {
     var body: some View {
         VStack(spacing: 0) {
             scale
-            MaybeScroll { rows }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .background { chartBackground }
+            GeometryReader { geo in
+                MaybeScroll {
+                    rows
+                        .frame(maxWidth: .infinity, minHeight: geo.size.height, alignment: .top)
+                        .background { daySpots }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background { chartBackground }
         }
         .background(Theme.surface)
         .clipped()
@@ -262,6 +268,24 @@ struct CalendarTimelineView: View {
             .clipped()
         }
         .accessibilityHidden(true)
+    }
+
+    /// Under the rows, a strip down each day that offers New to-do here; the bars and points
+    /// over it keep theirs.
+    private var daySpots: some View {
+        HStack(spacing: 0) {
+            Color.clear.frame(width: labelColumn)
+            GeometryReader { geo in
+                ZStack(alignment: .topLeading) {
+                    ForEach(0..<timeline.days, id: \.self) { day in
+                        Color.clear
+                            .frame(width: dayWidth(in: geo.size.width), height: geo.size.height)
+                            .newTodoSpot(NewTodoHere(day: timeline.date(ofDay: day)))
+                            .offset(x: x(day, in: geo.size.width))
+                    }
+                }
+            }
+        }
     }
 
     /// Label every nth column, so neighbours never overlap: every one where a column is wider
