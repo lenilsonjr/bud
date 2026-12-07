@@ -840,7 +840,7 @@ impl Vault {
 
     /// How many files changed since their document last took them in, by their modification
     /// time, or have no document yet: the edits the next sync will take. Reads the index and no
-    /// file, so call after [`Vault::rescan`].
+    /// file; the watcher and the sync tick keep the index current through [`Vault::rescan`].
     pub fn pending_changes(&self) -> Result<usize> {
         let count: i64 = lock(&self.conn).query_row(
             "SELECT COUNT(*) FROM buds LEFT JOIN docs ON docs.path = buds.path

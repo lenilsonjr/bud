@@ -3,14 +3,14 @@
 
 mod common;
 
-use bud_core::{Vault, VaultListener};
+use bud_core::{Node, NodeOptions, Relay, Vault, VaultListener};
 use common::{large_day, large_note, large_vault, large_vault_time, set_mtime, LARGE_DAYS};
 use pretty_assertions::assert_eq;
 use rusqlite::Connection;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Sender};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 struct Large {
@@ -252,6 +252,38 @@ fn pending_changes_follow_the_file_times_and_read_no_file() {
     large.edit("Readers/Letters to answer.md", "Three letters.\n", 180);
     large.vault.rescan().unwrap();
     assert_eq!(large.vault.pending_changes().unwrap(), 1);
+}
+
+#[test]
+fn the_node_state_reads_the_index_and_no_file() {
+    let large = Large::new();
+    let note = format!("Sponsors/{}.md", large_note("Sponsors", 5));
+    let text = large.read(&note).replace("Friday", "Monday");
+    let Large {
+        vault,
+        dir,
+        index: _index,
+        _index_dir,
+    } = large;
+    let vault = Arc::new(Mutex::new(vault));
+    let options = NodeOptions {
+        relay: Relay::Off,
+        interval: None,
+        identity: Default::default(),
+    };
+    let node = Node::start_with(Arc::clone(&vault), options).unwrap();
+    assert_eq!(node.state().unwrap().pending, 0);
+
+    // A file newer than the index: the state does not walk the folder to find it.
+    let path = dir.path().join(&note);
+    std::fs::write(&path, text).unwrap();
+    set_mtime(&path, large_vault_time() + Duration::from_secs(60));
+    assert_eq!(node.state().unwrap().pending, 0);
+    assert_eq!(node.state().unwrap().pending, 0);
+
+    // Once a rescan takes the new time in, the state counts it.
+    vault.lock().unwrap().rescan().unwrap();
+    assert_eq!(node.state().unwrap().pending, 1);
 }
 
 struct Heard(Mutex<Sender<Vec<String>>>);

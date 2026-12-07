@@ -76,7 +76,7 @@ pub const SESSION_TIMEOUT: Duration = Duration::from_secs(60);
 /// How long the person at a device that showed a join request has to keep or refuse the key a
 /// phone brought; the phone waits a session for the answer.
 const CONFIRM_TIMEOUT: Duration = Duration::from_secs(45);
-const DEFAULT_INTERVAL: Duration = Duration::from_secs(15);
+const DEFAULT_INTERVAL: Duration = Duration::from_secs(5);
 
 /// The code a session is closed with when the node that answers removed the one that dialed, or
 /// turned it away for good: not paired any more, as against a key it lacks, which closes with 1
@@ -2300,14 +2300,10 @@ impl Node {
     }
 
     /// Whether a sync is running, how many peers the last session reached, and how many files wait
-    /// to be synced. A peer that only dials this node counts as connected until a dial to it
-    /// fails.
+    /// to be synced. Reads the index only, which the watcher and the sync tick keep current. A peer
+    /// that only dials this node counts as connected until a dial to it fails.
     pub fn state(&self) -> Result<NodeState> {
-        let pending = {
-            let mut vault = self.shared.vault();
-            vault.rescan()?;
-            vault.pending_changes()?
-        };
+        let pending = self.shared.vault().pending_changes()?;
         Ok(NodeState {
             syncing: self.shared.active.load(Ordering::SeqCst) > 0,
             connected: lock(&self.shared.connected).len(),

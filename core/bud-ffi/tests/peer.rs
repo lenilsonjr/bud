@@ -153,6 +153,10 @@ fn the_state_counts_connected_peers_and_pending_changes() {
     assert_eq!(synced.pending_changes, 0);
 
     std::fs::write(b.dir.path().join("Newsletter/Outside.md"), "Hello.\n").unwrap();
+    // The state reads the index only: the file counts once a rescan, the watcher's or the
+    // tick's, takes it in.
+    assert_eq!(b.node.state().unwrap().pending_changes, 0);
+    b.vault.rescan().unwrap();
     assert_eq!(b.node.state().unwrap().pending_changes, 1);
     b.node.sync_now().unwrap();
     assert_eq!(b.node.state().unwrap().pending_changes, 0);
