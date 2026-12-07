@@ -324,15 +324,22 @@ final class StoreVaultTests: XCTestCase {
 
     func testTenChangeNoticesInARowReloadAtMostTwice() async throws {
         let (store, vault) = await loaded()
-        try await Task.sleep(for: .milliseconds(100))
         await vault.resetCounts()
+        // The first notice's reload is held at its first read, so the nine after it land while
+        // it runs, whatever order the tasks are run in.
+        await vault.holdReads(true)
+        await vault.externalChange { _ = $0.add("Arrived by sync 0", todo: false, under: rootID) }
+        while await vault.readsWaiting == 0 { await Task.yield() }
         var edits: [(inout Tree) -> Void] = []
-        for n in 0..<10 { edits.append { tree in _ = tree.add("Arrived by sync \(n)", todo: false, under: rootID) } }
+        for n in 1..<10 { edits.append { tree in _ = tree.add("Arrived by sync \(n)", todo: false, under: rootID) } }
         await vault.externalChanges(edits)
-        try await Task.sleep(for: .milliseconds(400))
+        while store.refreshesWaiting < 9 { await Task.yield() }
+        await vault.holdReads(false)
+        while store.refreshesWaiting > 0 { await Task.yield() }
         let asked = await vault.changesAsked
         let snapshots = await vault.snapshotsTaken
-        XCTAssertLessThanOrEqual(asked + snapshots, 2)
+        // The held reload, and the one the nine folded into.
+        XCTAssertEqual(asked + snapshots, 2)
         XCTAssertEqual(store.tree.children(of: rootID).filter { $0.text.hasPrefix("Arrived by sync") }.count, 10)
     }
 

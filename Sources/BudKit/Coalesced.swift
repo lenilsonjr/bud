@@ -10,6 +10,8 @@ public final class Coalesced {
     private var again = false
     /// How many times the work ran, for a test that counts.
     public private(set) var runs = 0
+    /// How many asks are waiting on the run in progress now, folded into the one run after it.
+    public private(set) var waiting = 0
 
     public init(_ work: @escaping @MainActor () async -> Void) {
         self.work = work
@@ -18,7 +20,9 @@ public final class Coalesced {
     public func run() async {
         if let running {
             again = true
+            waiting += 1
             await running.value
+            waiting -= 1
             return
         }
         let task = Task { @MainActor [self] in
