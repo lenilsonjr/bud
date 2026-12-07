@@ -9,9 +9,12 @@ public struct TodoLookup {
     public let tree: Tree
     let index: TitleIndex
     private let parents: [UUID: UUID]
+    /// What a link's path is read against beyond the titles.
+    let places: VaultPlaces
 
-    public init(_ tree: Tree) {
+    public init(_ tree: Tree, places: VaultPlaces = VaultPlaces()) {
         self.tree = tree
+        self.places = places
         index = TitleIndex(tree)
         parents = Dictionary(tree.buds.map { ($0.id, $0.parent) }, uniquingKeysWith: { first, _ in first })
     }
@@ -22,7 +25,7 @@ public struct TodoLookup {
 
     public func note(of id: UUID) -> String? { tree.note(of: id, index: index) }
 
-    public func vaultLink(of id: UUID) -> TodoVaultLink? { tree.vaultLink(of: id, index: index) }
+    public func vaultLink(of id: UUID) -> TodoVaultLink? { tree.vaultLink(of: id, index: index, places: places) }
 
     /// The area `id` lives in, as `SidebarItem.area(containing:in:)` finds it, from the parents
     /// read once.

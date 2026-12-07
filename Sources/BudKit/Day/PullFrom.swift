@@ -53,10 +53,10 @@ final class PullFromCache {
     let lookup: TodoLookup
     var found: [String: [Bud]] = [:]
 
-    init(_ tree: Tree, now: Date, calendar: Calendar) {
+    init(_ tree: Tree, now: Date, calendar: Calendar, places: VaultPlaces = VaultPlaces()) {
         day = calendar.startOfDay(for: now)
         pull = PullFrom(tree, now: now, calendar: calendar)
-        lookup = TodoLookup(tree)
+        lookup = TodoLookup(tree, places: places)
     }
 }
 
@@ -86,7 +86,7 @@ extension BudStore {
 
     private func pullCached() -> PullFromCache {
         if let cache = pullCache, cache.day == calendar.startOfDay(for: now) { return cache }
-        let made = PullFromCache(tree, now: now, calendar: calendar)
+        let made = PullFromCache(tree, now: now, calendar: calendar, places: vaultPlaces)
         pullCache = made
         return made
     }

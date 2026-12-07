@@ -10,8 +10,8 @@ struct TodoRow: View {
     var onCheck: () -> Void = {}
     var onOpen: () -> Void = {}
     var onCount: () -> Void = {}
-    /// Opens what the to-do links to in the vault; without it the mark only shows.
-    var onLink: ((TimeFor) -> Void)? = nil
+    /// Opens what the to-do links to in the vault, `BudStore.open`.
+    var onLink: (TimeFor) -> Void = { _ in }
 
     @Environment(\.openURL) private var openURL
 
@@ -144,18 +144,18 @@ struct LinkedItemMark: View {
     }
 }
 
-/// A to-do's link to something in the vault: the thing's emoji or kind symbol and its title. A
-/// click opens the thing in the app; a link that names no bud is its path, greyed, and does
-/// nothing.
+/// A to-do's link to something in the vault: the thing's emoji or kind symbol and its title, or
+/// a file's name. A click opens it, `BudStore.open`; a link that leads nowhere is its path,
+/// greyed, and does nothing.
 struct VaultLinkButton: View {
     let link: TodoVaultLink
-    var open: ((TimeFor) -> Void)?
+    let open: (TimeFor) -> Void
     /// The row's label type, or the card's body type for its link line.
     var role: TextRole = .label
 
     var body: some View {
-        if link.bud != nil, let open {
-            Button { open(link.opens) } label: { label }
+        if let opens = link.opens {
+            Button { open(opens) } label: { label }
                 .buttonStyle(.plain)
         } else {
             label
@@ -171,10 +171,10 @@ struct VaultLinkButton: View {
             }
             Text(link.title).textRole(role).lineLimit(1)
         }
-        .foregroundStyle(link.bud == nil ? Theme.text3 : Theme.text2)
+        .foregroundStyle(link.landing == nil ? Theme.text3 : Theme.text2)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(link.bud == nil ? "\(link.title), no such bud" : link.title)
+        .accessibilityLabel(link.title)
     }
 }
 
@@ -250,7 +250,7 @@ struct TodoCard: View {
             Group {
                 // A link alone on its line is drawn as the thing it opens, the rest as the note.
                 if let vault = row.vault, vault.line != nil {
-                    VaultLinkButton(link: vault, open: store == nil ? nil : { _ = store?.open($0) }, role: .body)
+                    VaultLinkButton(link: vault, open: { _ = store?.open($0) }, role: .body)
                 }
                 if let note = TodoText.note(lookup.note(of: bud.id), without: row.vault?.line) {
                     RenderedBody(source: note, tree: lookup.tree) { _ = store?.open(.bud($0)) }
@@ -266,7 +266,7 @@ struct TodoCard: View {
                                 onCheck: { onCheck(line.bud.id) },
                                 onOpen: { focus.goInside(line.bud.id) },
                                 onCount: { line.depth == 0 ? focus.toggleFold(line.id) : focus.goInside(line.bud.id) },
-                                onLink: store == nil ? nil : { _ = store?.open($0) }
+                                onLink: { _ = store?.open($0) }
                             )
                         }
                     }
@@ -411,7 +411,7 @@ struct TodoList: View {
     @FocusState private var hasKeys: Bool
 
     var body: some View {
-        let lookup = TodoLookup(store.tree), now = store.now
+        let lookup = TodoLookup(store.tree, places: store.vaultPlaces), now = store.now
         let lines = TodoLine.lines(ids, in: lookup, unfolded: focus.unfolded, open: focus.open)
         VStack(alignment: .leading, spacing: 0) {
             ForEach(lines) { line in

@@ -306,13 +306,9 @@ public enum RailDrop: Hashable, Sendable {
             guard let name = [row.name, row.emoji ?? ""].first(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) else { return nil }
             return .makeTime(.bud(id), name: name)
         case .file(let url)?:
-            let path = url.standardizedFileURL.path
             let name = url.lastPathComponent
             guard !name.isEmpty else { return nil }
-            if let folder = vaultFolder?.standardizedFileURL.path, path.hasPrefix(folder + "/") {
-                return .makeTime(.file(String(path.dropFirst(folder.count + 1))), name: name)
-            }
-            return .makeTime(.file(path), name: name)
+            return .makeTime(.file(LinkParser.vaultRelative(url.standardizedFileURL.path, in: vaultFolder)), name: name)
         case nil:
             return nil
         }
@@ -384,29 +380,19 @@ extension Tree {
     }
 
     /// What the to-do `id` makes time for: a to-do whose body opens with a line holding one
-    /// link alone, to another bud the rail makes time for (never a plain to-do), or to a file
-    /// as `[name](<path>)`. Nil for anything else.
+    /// link alone, as `LinkParser.vaultLinks` reads it: a `[[link]]` to another bud the rail
+    /// makes time for (never a plain to-do), or a Markdown link to a path, `[name](<path>)`,
+    /// which is that bud when it names one the rail makes time for and the file otherwise. Nil
+    /// for anything else.
     public func madeTime(for id: UUID) -> TimeFor? {
         madeTime(for: id, index: TitleIndex(self))
     }
 
     func madeTime(for id: UUID, index: TitleIndex) -> TimeFor? {
         guard let holder = bud(id), holder.isTodo, holder.body.hasPrefix("[") else { return nil }
-        let first = holder.body.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? ""
-        let line = first.trimmingCharacters(in: .whitespaces)
-        if let path = Self.fileLink(line) { return .file(path) }
-        let found = BudLinks.parse(line)
-        guard found.count == 1, let target = found.first?.target, line == "[[\(target)]]",
-              let to = resolve(target, in: index), to != id, let thing = bud(to), makesTime(for: thing) else { return nil }
-        return .bud(to)
-    }
-
-    /// The path of a line that is one file link alone, `[name](<path>)`; nil for anything else.
-    private static func fileLink(_ line: String) -> String? {
-        guard line.hasPrefix("["), line.hasSuffix(">)"), let open = line.range(of: "](<") else { return nil }
-        guard !line[line.index(after: line.startIndex)..<open.lowerBound].contains("]") else { return nil }
-        let path = String(line[open.upperBound..<line.index(line.endIndex, offsetBy: -2)])
-        return path.isEmpty || path.contains(">") ? nil : path
+        guard let link = LinkParser.vaultLinks(in: holder.body).first, link.line == 0, link.alone != nil else { return nil }
+        if let to = resolve(link.target, in: index), to != id, let thing = bud(to), makesTime(for: thing) { return .bud(to) }
+        return link.wiki ? nil : .file(link.target)
     }
 }
 

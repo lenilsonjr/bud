@@ -46,10 +46,13 @@ public struct BudMenuPlace: Hashable, Sendable {
     public var template: Bool
     /// A to-do's block on a calendar's hours, which offers Move to tomorrow.
     public var block: Bool
+    /// What a block made for a thing links to, `Tree.madeTime`, read once by the menu: Open
+    /// opens it and Open to-do the to-do. Nil for any other block or row.
+    public var made: TimeFor?
 
     public init(
         dayFace: Bool, inFiles: Bool = true, renamesInPlace: Bool = false, reorder: Bool = false, tags: Bool = true,
-        template: Bool = true, block: Bool = false
+        template: Bool = true, block: Bool = false, made: TimeFor? = nil
     ) {
         self.dayFace = dayFace
         self.inFiles = inFiles
@@ -58,6 +61,7 @@ public struct BudMenuPlace: Hashable, Sendable {
         self.tags = tags
         self.template = template
         self.block = block
+        self.made = block ? made : nil
     }
 }
 
@@ -73,7 +77,7 @@ public enum BudMenuModel {
     ) -> [BudMenuItem] {
         guard id != rootID, let bud = tree.bud(id) else { return [] }
         var items: [BudMenuItem] = [.open]
-        if place.block, tree.madeTime(for: id) != nil { items.append(.openTodo) }
+        if place.made != nil { items.append(.openTodo) }
         if !place.dayFace, !place.inFiles { items.append(.openAsFile) }
         if place.dayFace || place.renamesInPlace { items.append(.rename) }
         if place.dayFace, wearsEmoji(bud, kind: kind) {

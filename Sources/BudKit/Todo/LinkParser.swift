@@ -129,6 +129,8 @@ public struct VaultLinkText: Hashable, Sendable {
     /// The `[[link]]`'s target, or the path with its percent escapes read and any `./` or
     /// `#heading` left off.
     public var target: String
+    /// Whether it is a `[[link]]`; a Markdown link to a path otherwise.
+    public var wiki: Bool
     /// Which line of the body holds it, from 0.
     public var line: Int
     /// The line, trimmed, when it holds this link and nothing else.
@@ -136,8 +138,9 @@ public struct VaultLinkText: Hashable, Sendable {
     /// Whether the line is a list item, `- `, `* ` or `+ `.
     public var listed: Bool
 
-    public init(target: String, line: Int, alone: String? = nil, listed: Bool = false) {
+    public init(target: String, wiki: Bool, line: Int, alone: String? = nil, listed: Bool = false) {
         self.target = target
+        self.wiki = wiki
         self.line = line
         self.alone = alone
         self.listed = listed
@@ -150,22 +153,24 @@ extension LinkParser {
     /// `![...](...)`, neither.
     public static func vaultLinks(in body: String) -> [VaultLinkText] {
         BudLinks.prose(body).flatMap { line -> [VaultLinkText] in
-            let wiki = BudLinks.links(in: line.blank).map { ($0.range, $0.link.target) }
+            let wiki = BudLinks.links(in: line.blank).map { ($0.range, $0.link.target, true) }
             let paths = markdownLinks(in: line.blank).filter { found in
                 !wiki.contains { $0.0.overlaps(found.0) }
-            }
-            let text = String(line.written).trimmingCharacters(in: .whitespaces)
+            }.map { ($0.0, $0.1, false) }
+            let text = String(line.written).trimmingCharacters(in: .whitespacesAndNewlines)
             let lead = String(line.written.drop { $0 == " " || $0 == "\t" })
             let listed = ["- ", "* ", "+ "].contains { lead.hasPrefix($0) }
-            return (wiki + paths).sorted { $0.0.lowerBound < $1.0.lowerBound }.map { range, target in
-                let written = String(line.written[range]).trimmingCharacters(in: .whitespaces)
-                return VaultLinkText(target: target, line: line.index, alone: written == text ? text : nil, listed: listed)
+            return (wiki + paths).sorted { $0.0.lowerBound < $1.0.lowerBound }.map { range, target, isWiki in
+                let written = String(line.written[range]).trimmingCharacters(in: .whitespacesAndNewlines)
+                return VaultLinkText(
+                    target: target, wiki: isWiki, line: line.index, alone: written == text ? text : nil, listed: listed)
             }
         }
     }
 
     /// Each `[name](path)` and `[name](<path>)` in a line whose path has no scheme, with the
-    /// characters it takes.
+    /// characters it takes. A path without angle brackets may hold brackets of its own as long
+    /// as they pair up: `[plan](Notes/Plan (draft).md)`.
     private static func markdownLinks(in line: [Character]) -> [(Range<Int>, String)] {
         var out: [(Range<Int>, String)] = []
         var i = 0
@@ -175,12 +180,7 @@ extension LinkParser {
                 i += 1
                 continue
             }
-            var start = close + 2
-            let angled = start < line.count && line[start] == "<"
-            if angled { start += 1 }
-            guard let end = line[start...].firstIndex(of: angled ? ">" : ")") else { break }
-            let after = angled ? end + 1 : end
-            guard after < line.count, line[after] == ")" else {
+            guard let (start, end, after) = destination(in: line, from: close + 2) else {
                 i = close + 1
                 continue
             }
@@ -188,6 +188,28 @@ extension LinkParser {
             i = after + 1
         }
         return out
+    }
+
+    /// Where a destination that starts at `from` sits: its first character, the one after its
+    /// last, and the `)` that closes the link. Nil when the link does not close on the line.
+    private static func destination(in line: [Character], from: Int) -> (Int, Int, Int)? {
+        if from < line.count, line[from] == "<" {
+            guard let end = line[(from + 1)...].firstIndex(of: ">"), end + 1 < line.count, line[end + 1] == ")" else { return nil }
+            return (from + 1, end, end + 1)
+        }
+        var depth = 0
+        var j = from
+        while j < line.count {
+            switch line[j] {
+            case "(": depth += 1
+            case ")":
+                if depth == 0 { return (from, j, j) }
+                depth -= 1
+            default: break
+            }
+            j += 1
+        }
+        return nil
     }
 
     /// The vault path a Markdown link's destination names: nil for one with a scheme, an empty
@@ -200,59 +222,102 @@ extension LinkParser {
         while path.hasPrefix("./") { path.removeFirst(2) }
         return path.isEmpty || path.contains(where: \.isNewline) ? nil : path
     }
+
+    /// A file's path as the vault names it: relative to `folder` when it sits inside it, whole
+    /// otherwise.
+    public static func vaultRelative(_ path: String, in folder: URL?) -> String {
+        guard let root = folder?.standardizedFileURL.path, path.hasPrefix(root + "/") else { return path }
+        return String(path.dropFirst(root.count + 1))
+    }
+}
+
+/// Where a link to the vault leads: a bud, or a file on disk with no bud for it.
+public enum LinkLanding: Hashable, Sendable {
+    case bud(UUID)
+    case file(URL)
+}
+
+/// What a link's path is read against beyond the titles: the vault's folder, the bud the vault
+/// keeps at a path, and whether a file is on disk. The default knows none of them, as the
+/// memory vault and a picture do.
+public struct VaultPlaces {
+    public var folder: URL?
+    /// The bud the vault keeps at a path, if it knows one there.
+    public var bud: (String) -> UUID?
+    public var exists: (URL) -> Bool
+
+    public init(folder: URL? = nil, bud: @escaping (String) -> UUID? = { _ in nil }, exists: @escaping (URL) -> Bool = { _ in false }) {
+        self.folder = folder
+        self.bud = bud
+        self.exists = exists
+    }
 }
 
 /// A to-do's link to something in the vault, as its row and card draw it: the thing's emoji or
-/// the symbol of its kind, and its title; a link that names no bud draws its path, greyed.
+/// the symbol of its kind, and its title; a link that leads nowhere draws its path, greyed.
 public struct TodoVaultLink: Hashable, Sendable {
-    /// The target as written, which the store resolves again when it opens the link.
+    /// The target as written.
     public var target: String
-    /// The bud it names; nil when it names none.
-    public var bud: UUID?
+    /// Where it leads; nil when nowhere.
+    public var landing: LinkLanding?
     public var emoji: String?
     /// The symbol of the thing's kind, drawn when it has no emoji.
     public var symbol: String
-    /// The thing's title, or the path as written when it names no bud.
+    /// The thing's title, a file's name, or the path as written when it leads nowhere.
     public var title: String
     /// The body's line that holds the link alone, trimmed: the card draws the link in its place.
     public var line: String?
 
-    /// What opens on a click: the bud, or the path the store may still find in the vault.
-    public var opens: TimeFor { bud.map(TimeFor.bud) ?? .file(target) }
+    /// What the store opens on a click: the bud, or the path it reads again; nil when nowhere.
+    public var opens: TimeFor? {
+        switch landing {
+        case .bud(let id): return .bud(id)
+        case .file: return .file(target)
+        case nil: return nil
+        }
+    }
 }
 
 extension Tree {
-    /// The bud a link to the vault names: a `[[link]]`'s target as `resolve` reads it, else a
-    /// path with or without its `.md`. Nil when it names none.
-    public func linkedBud(_ target: String) -> UUID? {
-        linkedBud(target, in: TitleIndex(self))
+    /// Where a link to the vault leads: the bud its target names by title or place, then the
+    /// bud the vault keeps at that path, then a file on disk. A path under the vault's folder
+    /// is read relative to it.
+    public func landing(_ target: String, places: VaultPlaces = VaultPlaces()) -> LinkLanding? {
+        landing(target, index: TitleIndex(self), places: places)
     }
 
-    func linkedBud(_ target: String, in index: TitleIndex) -> UUID? {
-        let bare = target.hasSuffix(".md") ? String(target.dropLast(3)) : target
-        for written in [target, bare, bare + ".md"] {
-            if let id = resolve(written, in: index) { return id }
+    func landing(_ target: String, index: TitleIndex, places: VaultPlaces) -> LinkLanding? {
+        let path = LinkParser.vaultRelative(target, in: places.folder)
+        if let id = resolve(path, in: index) { return .bud(id) }
+        for written in path.hasSuffix(".md") ? [path] : [path, path + ".md"] {
+            if let id = places.bud(written), bud(id) != nil { return .bud(id) }
         }
+        let url = path.hasPrefix("/") ? URL(fileURLWithPath: path) : places.folder?.appendingPathComponent(path)
+        if let url, places.exists(url) { return .file(url) }
         return nil
     }
 
     /// The first link to the vault in `id`'s body that is not a to-do inside it, the way its
     /// row and card draw it. A list line's link to a to-do is one of the to-dos inside, which
     /// the card shows as rows; a link to the to-do itself is left out too.
-    func vaultLink(of id: UUID, index: TitleIndex) -> TodoVaultLink? {
+    func vaultLink(of id: UUID, index: TitleIndex, places: VaultPlaces) -> TodoVaultLink? {
         guard let holder = bud(id) else { return nil }
         for link in LinkParser.vaultLinks(in: holder.body) {
-            let to = linkedBud(link.target, in: index)
-            if to == id { continue }
-            if let to, link.listed, bud(to)?.state != nil { continue }
-            guard let to, let thing = bud(to) else {
+            let landing = landing(link.target, index: index, places: places)
+            switch landing {
+            case .bud(let to)?:
+                guard to != id, let thing = bud(to) else { continue }
+                if link.listed, thing.state != nil { continue }
+                let row = AreaRow(thing)
+                let kind = pageKind(to, index: index) ?? .document
+                return TodoVaultLink(
+                    target: link.target, landing: landing, emoji: row.emoji, symbol: kind.symbol,
+                    title: row.name.isEmpty ? (row.emoji ?? link.target) : row.name, line: link.alone)
+            case .file(let url)?:
+                return TodoVaultLink(target: link.target, landing: landing, symbol: "doc", title: url.lastPathComponent, line: link.alone)
+            case nil:
                 return TodoVaultLink(target: link.target, symbol: "circle.dashed", title: link.target, line: link.alone)
             }
-            let row = AreaRow(thing)
-            let kind = pageKind(to, index: index) ?? .document
-            return TodoVaultLink(
-                target: link.target, bud: to, emoji: row.emoji, symbol: kind.symbol,
-                title: row.name.isEmpty ? (row.emoji ?? link.target) : row.name, line: link.alone)
         }
         return nil
     }

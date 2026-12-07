@@ -113,8 +113,9 @@ public enum TodoText {
     public static func note(_ note: String?, without line: String?) -> String? {
         guard let note else { return nil }
         guard let line else { return note }
-        var lines = note.components(separatedBy: "\n")
-        if let at = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == line }) { lines.remove(at: at) }
+        // Split on "\n" alone, so a "\r" before it stays with its line and is trimmed with it.
+        var lines = note.unicodeScalars.split(separator: "\n", omittingEmptySubsequences: false).map { String(String.UnicodeScalarView($0)) }
+        if let at = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespacesAndNewlines) == line }) { lines.remove(at: at) }
         let rest = lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
         return rest.isEmpty ? nil : rest
     }
