@@ -28,6 +28,7 @@ fn side(files: &[(&str, &str)], relay: RelaySetting) -> Side {
         index.path().join("index.db").to_str().unwrap().to_string(),
     )
     .unwrap();
+    vault.rescan().unwrap();
     let node = start_node(Arc::clone(&vault), relay).unwrap();
     Side {
         vault,
@@ -239,6 +240,7 @@ fn a_node_started_as_a_device_is_seen_as_one_and_can_be_relabelled() {
         index.path().join("index.db").to_str().unwrap().to_string(),
     )
     .unwrap();
+    vault.rescan().unwrap();
     let a = start_node_as(
         Arc::clone(&vault),
         RelaySetting::Off,

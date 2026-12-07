@@ -17,7 +17,9 @@ final class RustVault: BudKit.Vault {
         let files = FileManager.default
         try files.createDirectory(at: paths.vaultFolder, withIntermediateDirectories: true)
         try files.createDirectory(at: paths.indexFolder, withIntermediateDirectories: true)
-        core = try openVault(vaultDir: paths.vaultFolder.path, indexPath: paths.indexFile.path)
+        let core = try openVault(vaultDir: paths.vaultFolder.path, indexPath: paths.indexFile.path)
+        _ = try core.rescan()
+        self.core = core
         folder = paths.vaultFolder
     }
 
