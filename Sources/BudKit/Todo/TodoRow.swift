@@ -10,6 +10,8 @@ struct TodoRow: View {
     var onCheck: () -> Void = {}
     var onOpen: () -> Void = {}
     var onCount: () -> Void = {}
+    /// Opens what the to-do links to in the vault; without it the mark only shows.
+    var onLink: ((TimeFor) -> Void)? = nil
 
     @Environment(\.openURL) private var openURL
 
@@ -39,6 +41,9 @@ struct TodoRow: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("\(count) to-dos inside")
+                }
+                if let vault = parts.vault {
+                    VaultLinkButton(link: vault, open: onLink)
                 }
                 if let link = parts.link, let linked = parts.linked, let shown = linked.shown {
                     // Opens the item in the browser; nothing is asked of or sent to the service.
@@ -139,6 +144,40 @@ struct LinkedItemMark: View {
     }
 }
 
+/// A to-do's link to something in the vault: the thing's emoji or kind symbol and its title. A
+/// click opens the thing in the app; a link that names no bud is its path, greyed, and does
+/// nothing.
+struct VaultLinkButton: View {
+    let link: TodoVaultLink
+    var open: ((TimeFor) -> Void)?
+    /// The row's label type, or the card's body type for its link line.
+    var role: TextRole = .label
+
+    var body: some View {
+        if link.bud != nil, let open {
+            Button { open(link.opens) } label: { label }
+                .buttonStyle(.plain)
+        } else {
+            label
+        }
+    }
+
+    private var label: some View {
+        HStack(spacing: 4) {
+            if let emoji = link.emoji {
+                Text(emoji).textRole(role)
+            } else {
+                Image(systemName: link.symbol).imageScale(.small)
+            }
+            Text(link.title).textRole(role).lineLimit(1)
+        }
+        .foregroundStyle(link.bud == nil ? Theme.text3 : Theme.text2)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(link.bud == nil ? "\(link.title), no such bud" : link.title)
+    }
+}
+
 /// The round-cornered box of a to-do; a click checks or unchecks it.
 struct TodoCheckbox: View {
     let done: Bool
@@ -209,8 +248,12 @@ struct TodoCard: View {
             // clicks, and the field all of its own while the name is typed.
             .gesture(TapGesture().onEnded { focus.close() }, including: draft == nil ? .all : .subviews)
             Group {
-                if let note = lookup.note(of: bud.id) {
-                    RenderedBody(source: note, tree: lookup.tree)
+                // A link alone on its line is drawn as the thing it opens, the rest as the note.
+                if let vault = row.vault, vault.line != nil {
+                    VaultLinkButton(link: vault, open: store == nil ? nil : { _ = store?.open($0) }, role: .body)
+                }
+                if let note = TodoText.note(lookup.note(of: bud.id), without: row.vault?.line) {
+                    RenderedBody(source: note, tree: lookup.tree) { _ = store?.open(.bud($0)) }
                 }
                 let lines = TodoLine.lines(lookup.inside(bud.id).map(\.id), under: bud.id, in: lookup, unfolded: focus.unfolded)
                 if !lines.isEmpty {
@@ -222,7 +265,8 @@ struct TodoCard: View {
                                 unfolded: line.unfolded,
                                 onCheck: { onCheck(line.bud.id) },
                                 onOpen: { focus.goInside(line.bud.id) },
-                                onCount: { line.depth == 0 ? focus.toggleFold(line.id) : focus.goInside(line.bud.id) }
+                                onCount: { line.depth == 0 ? focus.toggleFold(line.id) : focus.goInside(line.bud.id) },
+                                onLink: store == nil ? nil : { _ = store?.open($0) }
                             )
                         }
                     }
@@ -386,7 +430,8 @@ struct TodoList: View {
                                 select(line)
                                 open(line)
                             },
-                            onCount: { line.depth == 0 ? focus.toggleFold(line.id) : focus.toggleOpen(line) }
+                            onCount: { line.depth == 0 ? focus.toggleFold(line.id) : focus.toggleOpen(line) },
+                            onLink: { _ = store.open($0) }
                         )
                         // A plain to-do renames in its card; a project on its page, as Rename… does
                         // without a field of its own.

@@ -101,7 +101,8 @@ struct PullFromColumn: View {
                         parts: TodoRowParts(bud, in: lookup, mixesAreas: mixesAreas, now: store.now, calendar: store.calendar),
                         onCheck: { store.toggle(bud.id) },
                         onOpen: { store.go(to: bud.id, inFiles: false) },
-                        onCount: { store.go(to: bud.id, inFiles: false) }
+                        onCount: { store.go(to: bud.id, inFiles: false) },
+                        onLink: { _ = store.open($0) }
                     )
                     // Into the day the page shows: Today, or the future day's weekday.
                     Button(store.shownKind == .future ? store.shownPage.weekday : "Today") { store.pull(bud.id) }
