@@ -204,6 +204,47 @@ public final class SourceStore: ObservableObject {
         for key in calendarItems.keys where key.hasPrefix("\(id)#") { calendarItems[key] = nil }
     }
 
+    // MARK: writing events
+
+    /// A calendar a new event can go to: one a calendar account reads, with the account's
+    /// password on this device.
+    public struct EventCalendar: Hashable, Sendable, Identifiable {
+        public let account: String
+        public let url: URL
+        /// The calendar's name, with its account's after it when more than one account reads
+        /// calendars: "Home", "Home · Fastmail".
+        public let name: String
+        public var id: String { "\(account)#\(url.absoluteString)" }
+    }
+
+    static let lastEventCalendarKey = "lastEventCalendar"
+
+    /// The calendars new events can go to, in the order the accounts read them, the one last
+    /// written to first. None without a calendar account this device can read.
+    public var eventCalendars: [EventCalendar] {
+        let accounts = configs.filter { $0.kind == .calendar && $0.session != nil && $0.user != nil && tokens.token(for: $0.id) != nil }
+        let all = accounts.flatMap { config in
+            config.calendarPicks.map { pick in
+                let name = pick.name.isEmpty ? config.name : pick.name
+                return EventCalendar(account: config.id, url: pick.url, name: accounts.count > 1 && !pick.name.isEmpty ? "\(name) · \(config.name)" : name)
+            }
+        }
+        guard let last = defaults.string(forKey: Self.lastEventCalendarKey), let i = all.firstIndex(where: { $0.id == last }) else { return all }
+        return [all[i]] + all.enumerated().filter { $0.offset != i }.map(\.element)
+    }
+
+    /// Writes a new event to a calendar on its server, remembers that calendar for the next
+    /// one, and reads that calendar's window again so the event shows at once.
+    public func createEvent(_ event: CalDAV.Event, in target: EventCalendar) async throws {
+        guard let config = configs.first(where: { $0.id == target.account }), let server = config.session, let user = config.user,
+              let password = tokens.token(for: config.id)
+        else { throw SourceError.unauthorized }
+        try await CalDAV(server: server, user: user, password: password, http: http).create(event, in: target.url, now: clock())
+        defaults.set(target.id, forKey: Self.lastEventCalendarKey)
+        calendarSeen["\(config.id)#\(target.url.absoluteString)"] = nil
+        await read(config)
+    }
+
     // MARK: connecting with a token alone
 
     /// Checks a token of an account that needs nothing else, and hands back what it reads: the
