@@ -63,6 +63,9 @@ pub use watch::{VaultListener, Watch};
 
 const SCHEMA: &str = include_str!("schema.sql");
 const SCHEMA_VERSION: i64 = 11;
+/// How many entries of the change log are kept: the newest. A revision older than what is left
+/// gets no answer from [`Vault::changes_since`], and its caller reads everything again.
+const CHANGES_KEPT: i64 = 10_000;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -241,6 +244,9 @@ pub struct Vault {
     conn: Arc<Mutex<Connection>>,
     /// The modification time of each file this vault wrote, so the watcher can skip its echo.
     written: Arc<Mutex<HashMap<String, i64>>>,
+    /// Where the last sync stood in the change log, and when it started; none before the first
+    /// sync after open, which looks at every bud.
+    synced: Option<sync::Synced>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -269,7 +275,19 @@ impl Vault {
             )?;
         }
         conn.execute_batch(SCHEMA)?;
+        // `docs` outlives a schema change, so a column it gained is added to an older table.
+        for (column, kind) in [("heads", "BLOB"), ("known_mtime", "INTEGER")] {
+            let has: bool = conn.query_row(
+                "SELECT EXISTS (SELECT 1 FROM pragma_table_info('docs') WHERE name = ?1)",
+                params![column],
+                |row| row.get(0),
+            )?;
+            if !has {
+                conn.execute_batch(&format!("ALTER TABLE docs ADD COLUMN {column} {kind}"))?;
+            }
+        }
         conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+        prune_changes(&conn, CHANGES_KEPT)?;
         let index_dir = match index_path.as_ref().parent() {
             Some(dir) if !dir.as_os_str().is_empty() => dir.to_path_buf(),
             _ => PathBuf::from("."),
@@ -279,7 +297,28 @@ impl Vault {
             index_dir,
             conn: Arc::new(Mutex::new(conn)),
             written: Arc::new(Mutex::new(HashMap::new())),
+            synced: None,
         })
+    }
+
+    /// The newest revision of the change log: every made, changed or removed row of the index
+    /// moves it on. 0 while nothing was ever logged.
+    pub fn revision(&self) -> Result<u64> {
+        revision(&lock(&self.conn))
+    }
+
+    /// The paths whose row was made, changed or removed after revision `rev`, each once, in the
+    /// order of their newest change. A path may name a row that is gone; [`Vault::bud`] says so.
+    /// None when the log no longer reaches back to `rev`, or `rev` is ahead of it: the caller
+    /// reads everything again.
+    pub fn changes_since(&self, rev: u64) -> Result<Option<Vec<String>>> {
+        changes_since(&lock(&self.conn), rev)
+    }
+
+    /// Forget all but the newest `keep` entries of the change log. Opening a vault and syncing
+    /// keep the log to its size on their own.
+    pub fn prune_changes(&self, keep: u64) -> Result<()> {
+        prune_changes(&lock(&self.conn), i64::try_from(keep).unwrap_or(i64::MAX))
     }
 
     /// Follow the folder: watch it for changes made by other programs, reindex the paths each
@@ -481,9 +520,13 @@ impl Vault {
         )
     }
 
-    /// [`Vault::all`] with the journal's days: everything a sync reconciles.
-    pub(crate) fn indexed(&self) -> Result<Vec<Bud>> {
-        self.query(&format!("{SELECT} ORDER BY length(path), path"), [])
+    /// [`Vault::all`] without the bodies: every bud's row with an empty `body`, for a caller that
+    /// reads a body only when it needs one.
+    pub fn summaries(&self) -> Result<Vec<Bud>> {
+        self.query(
+            &format!("{SUMMARY} WHERE place != 'journal' ORDER BY length(path), path"),
+            [],
+        )
     }
 
     fn query(&self, sql: &str, args: impl rusqlite::Params) -> Result<Vec<Bud>> {
@@ -492,6 +535,37 @@ impl Vault {
         let rows = stmt.query_map(args, read_bud)?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
+}
+
+pub(crate) fn revision(conn: &Connection) -> Result<u64> {
+    let rev: i64 = conn.query_row("SELECT COALESCE(MAX(rev), 0) FROM changes", [], |r| {
+        r.get(0)
+    })?;
+    Ok(u64::try_from(rev).unwrap_or(0))
+}
+
+pub(crate) fn changes_since(conn: &Connection, rev: u64) -> Result<Option<Vec<String>>> {
+    let (oldest, newest): (Option<i64>, i64) = conn.query_row(
+        "SELECT MIN(rev), COALESCE(MAX(rev), 0) FROM changes",
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let rev = i64::try_from(rev).unwrap_or(i64::MAX);
+    if rev > newest || oldest.is_some_and(|oldest| rev.saturating_add(1) < oldest) {
+        return Ok(None);
+    }
+    let mut stmt =
+        conn.prepare("SELECT path FROM changes WHERE rev > ?1 GROUP BY path ORDER BY MAX(rev)")?;
+    let rows = stmt.query_map(params![rev], |r| r.get(0))?;
+    Ok(Some(rows.collect::<std::result::Result<_, _>>()?))
+}
+
+fn prune_changes(conn: &Connection, keep: i64) -> Result<()> {
+    conn.execute(
+        "DELETE FROM changes WHERE rev <= (SELECT MAX(rev) FROM changes) - ?1",
+        params![keep],
+    )?;
+    Ok(())
 }
 
 /// Read the file behind `item` (a folder has none) and write its row.
@@ -575,6 +649,11 @@ fn insert_row(
 }
 
 pub(crate) const SELECT: &str = "SELECT path, parent, title, kind, state, when_date, due, pinned, created, source, body, mtime, place,
+    (SELECT group_concat(tag, char(31) ORDER BY position) FROM bud_tags
+     WHERE bud_tags.source = buds.rowid AND origin = 'frontmatter'), planted_from, from_state, emoji, length,
+    closed, closed_from FROM buds";
+/// [`SELECT`] with an empty body, in the same column order.
+const SUMMARY: &str = "SELECT path, parent, title, kind, state, when_date, due, pinned, created, source, '', mtime, place,
     (SELECT group_concat(tag, char(31) ORDER BY position) FROM bud_tags
      WHERE bud_tags.source = buds.rowid AND origin = 'frontmatter'), planted_from, from_state, emoji, length,
     closed, closed_from FROM buds";

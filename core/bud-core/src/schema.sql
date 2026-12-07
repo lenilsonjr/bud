@@ -96,6 +96,24 @@ CREATE TRIGGER IF NOT EXISTS bud_tags_delete AFTER DELETE ON buds BEGIN
     DELETE FROM bud_tags WHERE source = old.rowid;
 END;
 
+-- Every path whose row in `buds` was made, changed or removed, in order: a sync and the apps ask
+-- what changed since a revision they saw instead of reading every row. An update records the old
+-- path too, so a rename or a move names both. Only the newest entries are kept (lib.rs).
+CREATE TABLE IF NOT EXISTS changes (
+    rev  INTEGER PRIMARY KEY AUTOINCREMENT,
+    path TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS buds_changes_insert AFTER INSERT ON buds BEGIN
+    INSERT INTO changes(path) VALUES (new.path);
+END;
+CREATE TRIGGER IF NOT EXISTS buds_changes_update AFTER UPDATE ON buds BEGIN
+    INSERT INTO changes(path) SELECT old.path WHERE old.path IS NOT new.path;
+    INSERT INTO changes(path) VALUES (new.path);
+END;
+CREATE TRIGGER IF NOT EXISTS buds_changes_delete AFTER DELETE ON buds BEGIN
+    INSERT INTO changes(path) VALUES (old.path);
+END;
+
 -- One CRDT document per bud (sync module). Unlike `buds` this is not derived from the folder:
 -- the document bytes carry history, so a schema change never drops these tables. `known_text` is
 -- the last full file text the document knew; a file that differs from it was edited outside.
@@ -103,7 +121,13 @@ CREATE TABLE IF NOT EXISTS docs (
     path       TEXT PRIMARY KEY NOT NULL,
     id         TEXT NOT NULL UNIQUE,
     bytes      BLOB NOT NULL,
-    known_text TEXT NOT NULL DEFAULT ''
+    known_text TEXT NOT NULL DEFAULT '',
+    -- The document's version vector, encoded, so what a replica has is read without decoding
+    -- the document. None for a document stored before the column was there; filled on first use.
+    heads      BLOB,
+    -- The modification time of the file when the document last took it in: a row of `buds`
+    -- with another time holds an edit the next sync takes.
+    known_mtime INTEGER
 );
 -- The tree document of all buds: names, parents and trashing, keyed by bud identity.
 CREATE TABLE IF NOT EXISTS tree_doc (

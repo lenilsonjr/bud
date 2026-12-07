@@ -112,6 +112,32 @@ struct DocUpdate {
     bytes: Vec<u8>,
 }
 
+/// Where a sync stood: the newest revision of the change log it looked at, and the second, since
+/// the epoch, it started at.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Synced {
+    rev: u64,
+    at: i64,
+}
+
+fn now_secs() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+}
+
+fn version_of(bytes: &[u8]) -> Result<VersionVector> {
+    VersionVector::decode(bytes).map_err(|err| Error::Invalid(format!("document version: {err}")))
+}
+
+/// Whether `ours` holds anything `theirs` lacks.
+fn ahead(ours: &VersionVector, theirs: &VersionVector) -> bool {
+    !matches!(
+        ours.partial_cmp(theirs),
+        Some(std::cmp::Ordering::Less | std::cmp::Ordering::Equal)
+    )
+}
+
 struct Stored {
     id: String,
     doc: LoroDoc,
@@ -540,25 +566,71 @@ fn place_root(place: Place) -> Option<&'static str> {
 }
 
 impl Vault {
-    /// Reconcile every bud with its document: make documents for new buds, turn outside edits of
+    /// Reconcile the buds with their documents: make documents for new buds, turn outside edits of
     /// files into operations, write back what a document has that its file lacks, and record
     /// renames, moves and trashing in the tree document. Call after [`Vault::rescan`].
+    ///
+    /// Only the buds whose row changed since the last sync are looked at, as the change log has
+    /// them, with the files written within a second of it, whose time cannot tell a second edit.
+    /// The first sync after open, and one whose revision the log no longer reaches, looks at every
+    /// bud, as [`Vault::sync_all_paths`] does.
     pub fn sync(&mut self) -> Result<SyncReport> {
+        self.sync_from(self.synced)
+    }
+
+    /// [`Vault::sync`] over every bud, whatever the change log says.
+    pub fn sync_all_paths(&mut self) -> Result<SyncReport> {
+        self.sync_from(None)
+    }
+
+    fn sync_from(&mut self, from: Option<Synced>) -> Result<SyncReport> {
+        let started = now_secs();
+        // The revision and what changed up to it are read together, so a change the watcher
+        // makes meanwhile is left for the next sync.
+        let (rev, changed) = {
+            let conn = lock(&self.conn);
+            let rev = crate::revision(&conn)?;
+            let changed = match from {
+                None => None,
+                Some(from) => match crate::changes_since(&conn, from.rev)? {
+                    None => None,
+                    Some(paths) => {
+                        let mut changed: HashSet<String> = paths.into_iter().collect();
+                        let mut stmt = conn.prepare("SELECT path FROM buds WHERE mtime >= ?1")?;
+                        let recent = stmt.query_map(params![from.at - 1], |r| r.get(0))?;
+                        for path in recent {
+                            changed.insert(path?);
+                        }
+                        Some(changed)
+                    }
+                },
+            };
+            (rev, changed)
+        };
+        let wanted = |path: &str| changed.as_ref().is_none_or(|set| set.contains(path));
         let mut report = SyncReport::default();
         let mut tree = self.load_tree()?;
         self.forget_gone(&tree, &mut report)?;
-        let buds = self.indexed()?;
-        let live: std::collections::HashSet<&str> = buds.iter().map(|b| b.path.as_str()).collect();
-        let mut stale: Vec<String> = {
+        let (buds, documented): (Vec<(String, Place)>, HashSet<String>) = {
             let conn = lock(&self.conn);
+            let mut stmt =
+                conn.prepare("SELECT path, place FROM buds ORDER BY length(path), path")?;
+            let rows = stmt.query_map([], |r| {
+                let place: String = r.get(1)?;
+                Ok((r.get(0)?, Place::parse(&place).unwrap_or(Place::Everything)))
+            })?;
+            let buds = rows.collect::<std::result::Result<_, _>>()?;
             let mut stmt = conn.prepare("SELECT path FROM docs")?;
-            let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
-            rows.collect::<std::result::Result<Vec<_>, _>>()?
+            let rows = stmt.query_map([], |r| r.get(0))?;
+            (buds, rows.collect::<std::result::Result<_, _>>()?)
         };
+        let live: HashSet<&str> = buds.iter().map(|(path, _)| path.as_str()).collect();
+        // A document whose bud left its path changed that path's row, so the log names it.
+        let mut stale: Vec<String> = documented.iter().filter(|p| wanted(p)).cloned().collect();
+        stale.sort_by(|a, b| a.len().cmp(&b.len()).then_with(|| a.cmp(b)));
         // A folder bud that gained its `Name.md` from outside the app is the same bud at its
         // file: its document follows it there, unless the file has a document of its own. The
         // folder still being there tells a file it gained from a folder a file replaced.
-        let documented: std::collections::HashSet<String> = stale.iter().cloned().collect();
         let mut followed = Vec::new();
         for path in &stale {
             let file = format!("{path}.md");
@@ -611,40 +683,39 @@ impl Vault {
                 }
             }
         }
-        for bud in &buds {
+        for (path, place) in &buds {
             // A folder the trash only holds for the sake of a bud inside it is not a bud.
-            if bud.place == Place::Trash && !bud.path.ends_with(".md") {
+            if *place == Place::Trash && !path.ends_with(".md") {
                 continue;
             }
-            report.add(self.sync_path(&bud.path)?);
+            if wanted(path) {
+                report.add(self.sync_path(path)?);
+            }
         }
-        self.observe_tree(&mut tree)?;
+        self.observe_tree(&mut tree, changed.as_ref())?;
         tree.doc.commit();
-        report.ops += tree.doc.len_ops() - before;
-        self.store_tree(&tree.doc)?;
+        let ops = tree.doc.len_ops() - before;
+        report.ops += ops;
+        if ops > 0 {
+            self.store_tree(&tree.doc)?;
+        }
+        crate::prune_changes(&lock(&self.conn), crate::CHANGES_KEPT)?;
+        self.synced = Some(Synced { rev, at: started });
         Ok(report)
     }
 
-    /// How many files differ from what their document knows, or have no document yet: the edits
-    /// the next sync will take. Looks at the index, so call after [`Vault::rescan`].
+    /// How many files changed since their document last took them in, by their modification
+    /// time, or have no document yet: the edits the next sync will take. Reads the index and no
+    /// file, so call after [`Vault::rescan`].
     pub fn pending_changes(&self) -> Result<usize> {
-        let known: HashMap<String, String> = {
-            let conn = lock(&self.conn);
-            let mut stmt = conn.prepare("SELECT path, known_text FROM docs")?;
-            let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
-            rows.collect::<std::result::Result<_, _>>()?
-        };
-        let mut pending = 0;
-        for bud in self.indexed()? {
-            if !bud.path.ends_with(".md") {
-                continue;
-            }
-            let file = std::fs::read_to_string(self.root.join(&bud.path)).unwrap_or_default();
-            if known.get(&bud.path) != Some(&file) {
-                pending += 1;
-            }
-        }
-        Ok(pending)
+        let count: i64 = lock(&self.conn).query_row(
+            "SELECT COUNT(*) FROM buds LEFT JOIN docs ON docs.path = buds.path
+             WHERE substr(buds.path, -3) = '.md'
+               AND (docs.path IS NULL OR docs.known_mtime IS NOT buds.mtime)",
+            [],
+            |r| r.get(0),
+        )?;
+        Ok(usize::try_from(count).unwrap_or(0))
     }
 
     /// The identity of the bud's document.
@@ -686,10 +757,10 @@ impl Vault {
     pub fn adopt_doc(&mut self, path: &str, id: &str, bytes: &[u8]) -> Result<SyncReport> {
         self.bud(path)?
             .ok_or_else(|| Error::NoSuchBud(path.to_string()))?;
-        open_doc(bytes)?;
+        let heads = open_doc(bytes)?.oplog_vv().encode();
         lock(&self.conn).execute(
-            "INSERT INTO docs (path, id, bytes, known_text) VALUES (?1, ?2, ?3, '')",
-            params![path, id, bytes],
+            "INSERT INTO docs (path, id, bytes, known_text, heads) VALUES (?1, ?2, ?3, '', ?4)",
+            params![path, id, bytes, heads],
         )?;
         self.sync_path(path)
     }
@@ -720,24 +791,31 @@ impl Vault {
             .import(bytes)
             .map_err(|err| Error::Invalid(format!("document: {err}")))?;
         let ops = stored.doc.len_ops() - before;
-        self.store(&path, &stored.id, &stored.doc, Some(&file))?;
+        if ops > 0 {
+            self.store(&path, &stored.id, &stored.doc, Some(&file))?;
+        }
         let mut report = self.sync_path(&path)?;
         report.ops += ops;
         Ok(report)
     }
 
     /// What this replica has: the version of the tree document and of every bud's document. A peer
-    /// answers with [`Vault::updates_for`].
+    /// answers with [`Vault::updates_for`]. The versions are read as stored; a document stored
+    /// before they were is read once and its version kept.
     pub fn heads(&self) -> Result<Heads> {
-        let rows: Vec<(String, Vec<u8>)> = {
+        let rows: Vec<(String, Option<Vec<u8>>)> = {
             let conn = lock(&self.conn);
-            let mut stmt = conn.prepare("SELECT id, bytes FROM docs ORDER BY id")?;
+            let mut stmt = conn.prepare("SELECT id, heads FROM docs ORDER BY id")?;
             let found = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
             found.collect::<std::result::Result<_, _>>()?
         };
         let mut docs = Vec::with_capacity(rows.len());
-        for (id, bytes) in rows {
-            docs.push((id, open_doc(&bytes)?.oplog_vv().encode()));
+        for (id, heads) in rows {
+            let heads = match heads {
+                Some(heads) => heads,
+                None => self.fill_heads(&id)?,
+            };
+            docs.push((id, heads));
         }
         Ok(Heads {
             tree: self.load_tree()?.doc.oplog_vv().encode(),
@@ -745,27 +823,37 @@ impl Vault {
         })
     }
 
+    /// Read the version of the document `id` from its bytes, and keep it.
+    fn fill_heads(&self, id: &str) -> Result<Vec<u8>> {
+        let bytes = self.bytes_of(id)?;
+        let heads = open_doc(&bytes)?.oplog_vv().encode();
+        lock(&self.conn).execute(
+            "UPDATE docs SET heads = ?1 WHERE id = ?2",
+            params![heads, id],
+        )?;
+        Ok(heads)
+    }
+
+    fn bytes_of(&self, id: &str) -> Result<Vec<u8>> {
+        lock(&self.conn)
+            .query_row("SELECT bytes FROM docs WHERE id = ?1", params![id], |r| {
+                r.get(0)
+            })
+            .optional()?
+            .ok_or_else(|| Error::NoSuchBud(id.to_string()))
+    }
+
     /// The changes `theirs` lacks: only the new operations of a document the peer has, the whole
-    /// document of one it has not, and nothing for what it already holds.
+    /// document of one it has not, and nothing for what it already holds. Only a document that
+    /// has something to send is read.
     pub fn updates_for(&self, theirs: &Heads) -> Result<Updates> {
-        let seen = |bytes: &[u8]| {
-            VersionVector::decode(bytes)
-                .map_err(|err| Error::Invalid(format!("document version: {err}")))
-        };
-        let behind = |doc: &LoroDoc, theirs: &VersionVector| {
-            let ours = doc.oplog_vv();
-            !matches!(
-                ours.partial_cmp(theirs),
-                Some(std::cmp::Ordering::Less | std::cmp::Ordering::Equal)
-            )
-        };
         let export = |doc: &LoroDoc, from: &VersionVector| {
             doc.export(ExportMode::updates(from))
                 .map_err(|err| Error::Invalid(format!("document export: {err}")))
         };
         let tree = self.load_tree()?.doc;
-        let their_tree = seen(&theirs.tree)?;
-        let tree = if behind(&tree, &their_tree) {
+        let their_tree = version_of(&theirs.tree)?;
+        let tree = if ahead(&tree.oplog_vv(), &their_tree) {
             Some(export(&tree, &their_tree)?)
         } else {
             None
@@ -775,30 +863,38 @@ impl Vault {
             .iter()
             .map(|(id, vv)| (id.as_str(), vv))
             .collect();
-        let rows: Vec<(String, Vec<u8>)> = {
+        let rows: Vec<(String, Option<Vec<u8>>)> = {
             let conn = lock(&self.conn);
-            let mut stmt = conn.prepare("SELECT id, bytes FROM docs ORDER BY id")?;
+            let mut stmt = conn.prepare("SELECT id, heads FROM docs ORDER BY id")?;
             let found = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
             found.collect::<std::result::Result<_, _>>()?
         };
         let mut docs = Vec::new();
-        for (id, bytes) in rows {
+        for (id, heads) in rows {
             match known.get(id.as_str()) {
-                None => docs.push(DocUpdate {
-                    id,
-                    whole: true,
-                    bytes,
-                }),
+                None => {
+                    let bytes = self.bytes_of(&id)?;
+                    docs.push(DocUpdate {
+                        id,
+                        whole: true,
+                        bytes,
+                    });
+                }
                 Some(vv) => {
-                    let doc = open_doc(&bytes)?;
-                    let vv = seen(vv)?;
-                    if behind(&doc, &vv) {
-                        docs.push(DocUpdate {
-                            id,
-                            whole: false,
-                            bytes: export(&doc, &vv)?,
-                        });
+                    let vv = version_of(vv)?;
+                    let heads = match heads {
+                        Some(heads) => heads,
+                        None => self.fill_heads(&id)?,
+                    };
+                    if !ahead(&version_of(&heads)?, &vv) {
+                        continue;
                     }
+                    let doc = open_doc(&self.bytes_of(&id)?)?;
+                    docs.push(DocUpdate {
+                        id,
+                        whole: false,
+                        bytes: export(&doc, &vv)?,
+                    });
                 }
             }
         }
@@ -908,10 +1004,10 @@ impl Vault {
             "UPDATE buds SET created = NULL, mtime = ?1 WHERE path = ?2",
             params![mtime, path],
         )?;
-        let text = String::new();
+        let heads = open_doc(bytes)?.oplog_vv().encode();
         lock(&self.conn).execute(
-            "INSERT INTO docs (path, id, bytes, known_text) VALUES (?1, ?2, ?3, ?4)",
-            params![path, id, bytes, text],
+            "INSERT INTO docs (path, id, bytes, known_text, heads) VALUES (?1, ?2, ?3, '', ?4)",
+            params![path, id, bytes, heads],
         )?;
         let mut report = self.sync_path(&path)?;
         report.created += 1;
@@ -953,15 +1049,31 @@ impl Vault {
         .transpose()
     }
 
-    /// Save the document; the known text only when one is given.
+    /// Save the document and its version; the known text only when one is given.
     fn store(&self, path: &str, id: &str, doc: &LoroDoc, known: Option<&str>) -> Result<()> {
         let bytes = snapshot(doc)?;
+        let heads = doc.oplog_vv().encode();
         let conn = lock(&self.conn);
         conn.execute(
-            "INSERT INTO docs (path, id, bytes, known_text) VALUES (?1, ?2, ?3, COALESCE(?4, ''))
+            "INSERT INTO docs (path, id, bytes, known_text, heads)
+             VALUES (?1, ?2, ?3, COALESCE(?4, ''), ?5)
              ON CONFLICT(path) DO UPDATE SET
-                bytes = excluded.bytes, known_text = COALESCE(?4, known_text)",
-            params![path, id, bytes, known],
+                bytes = excluded.bytes, heads = excluded.heads,
+                known_text = COALESCE(?4, known_text)",
+            params![path, id, bytes, known, heads],
+        )?;
+        Ok(())
+    }
+
+    /// Record that the document at `path` took in `known`, the file as its row has it now. A row
+    /// that says so already is not written.
+    fn settle_known(&self, path: &str, known: &str) -> Result<()> {
+        lock(&self.conn).execute(
+            "UPDATE docs SET known_text = ?1,
+                known_mtime = (SELECT mtime FROM buds WHERE path = ?2)
+             WHERE path = ?2 AND (known_text IS NOT ?1
+                OR known_mtime IS NOT (SELECT mtime FROM buds WHERE path = ?2))",
+            params![known, path],
         )?;
         Ok(())
     }
@@ -1115,20 +1227,24 @@ impl Vault {
             report.ops = absorb(&doc, &file)?;
             report.created = 1;
             self.store(path, &id, &doc, Some(&file))?;
+            self.settle_known(path, &file)?;
             return Ok(report);
         };
         let Stored { id, doc, known } = stored;
+        let before = doc.len_ops();
         if file != known {
             report.ops = absorb(&doc, &file)?;
             report.updated = 1;
         } else if !tracks_layout(&doc) {
-            let before = doc.len_ops();
             set_layout(&doc, frontmatter::split(&file).0)?;
             doc.commit();
             report.ops = doc.len_ops() - before;
         }
-        // The document first, so a failed write leaves it with what it was given.
-        self.store(path, &id, &doc, None)?;
+        // The document first, so a failed write leaves it with what it was given; a document the
+        // file did not move is not stored again.
+        if doc.len_ops() != before {
+            self.store(path, &id, &doc, None)?;
+        }
 
         let (props, layout) = read_doc(&doc);
         let body = doc.get_text("body").to_string();
@@ -1169,47 +1285,62 @@ impl Vault {
             report.written = 1;
             return Ok(report);
         }
-        lock(&self.conn).execute(
-            "UPDATE docs SET known_text = ?1 WHERE path = ?2",
-            params![known, path],
-        )?;
+        self.settle_known(&path, &known)?;
         report.written = usize::from(wrote);
         Ok(report)
     }
 
-    /// Record in the tree what the folder has: new buds, renames, moves, trashing.
-    fn observe_tree(&self, tree: &mut Tree) -> Result<()> {
-        let rows: Vec<(String, String)> = {
+    /// Record in the tree what the folder has: new buds, renames, moves, trashing. With
+    /// `changed`, only those paths are looked at, and any document the tree has no node for.
+    fn observe_tree(&self, tree: &mut Tree, changed: Option<&HashSet<String>>) -> Result<()> {
+        struct Seen {
+            id: String,
+            path: String,
+            parent: Option<String>,
+            title: String,
+            place: Place,
+        }
+        let rows: Vec<Seen> = {
             let conn = lock(&self.conn);
             let mut stmt = conn.prepare(
-                "SELECT docs.id, docs.path FROM docs JOIN buds ON buds.path = docs.path
+                "SELECT docs.id, docs.path, up.id, buds.title, buds.place
+                 FROM docs JOIN buds ON buds.path = docs.path
+                 LEFT JOIN docs AS up
+                    ON up.path = buds.parent AND up.path IN (SELECT path FROM buds)
                  ORDER BY length(docs.path), docs.path",
             )?;
-            let found = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            let found = stmt.query_map([], |r| {
+                let place: String = r.get(4)?;
+                Ok(Seen {
+                    id: r.get(0)?,
+                    path: r.get(1)?,
+                    parent: r.get(2)?,
+                    title: r.get(3)?,
+                    place: Place::parse(&place).unwrap_or(Place::Everything),
+                })
+            })?;
             found.collect::<std::result::Result<_, _>>()?
         };
-        let id_of: HashMap<&str, &str> = rows
-            .iter()
-            .map(|(id, path)| (path.as_str(), id.as_str()))
-            .collect();
         tree.settle_twins()?;
         let mut nodes = tree.nodes();
         let gone = tree.gone();
-        for (id, path) in &rows {
+        for row in &rows {
+            let Seen {
+                id,
+                path,
+                parent,
+                title,
+                place,
+            } = row;
             // A deleted bud stays deleted; [`Vault::forget_gone`] settles what is left of it here.
             if gone.contains(id) {
                 continue;
             }
-            let Some(bud) = self.bud(path)? else {
+            if changed.is_some_and(|changed| !changed.contains(path) && nodes.contains_key(id)) {
                 continue;
-            };
-            let parent = bud
-                .parent
-                .as_deref()
-                .and_then(|p| id_of.get(p))
-                .and_then(|p| nodes.get(*p))
-                .copied();
-            let trashed = bud.place == Place::Trash;
+            }
+            let parent = parent.as_deref().and_then(|p| nodes.get(p)).copied();
+            let trashed = *place == Place::Trash;
             let Some(node) = nodes.get(id).copied() else {
                 let node = tree
                     .tree
@@ -1217,8 +1348,8 @@ impl Vault {
                     .map_err(tree_fail)?;
                 let meta = tree.meta(node)?;
                 meta.insert("bud", id.as_str()).map_err(tree_fail)?;
-                tree.set_name(node, &bud.title)?;
-                tree.set_place(node, bud.place)?;
+                tree.set_name(node, title)?;
+                tree.set_place(node, *place)?;
                 if trashed {
                     tree.set_trashed(node, true)?;
                 }
@@ -1235,11 +1366,11 @@ impl Vault {
             if tree.own_trashed(node) {
                 tree.set_trashed(node, false)?;
             }
-            if tree.name(node).as_deref() != Some(bud.title.as_str()) {
-                tree.set_name(node, &bud.title)?;
+            if tree.name(node).as_deref() != Some(title.as_str()) {
+                tree.set_name(node, title)?;
             }
-            if parent.is_none() && tree.place(node) != Some(bud.place) {
-                tree.set_place(node, bud.place)?;
+            if parent.is_none() && tree.place(node) != Some(*place) {
+                tree.set_place(node, *place)?;
             }
             if tree.parent(node) != parent {
                 tree.set_parent(node, parent)?;

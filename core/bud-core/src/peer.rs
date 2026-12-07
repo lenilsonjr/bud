@@ -76,7 +76,7 @@ pub const SESSION_TIMEOUT: Duration = Duration::from_secs(60);
 /// How long the person at a device that showed a join request has to keep or refuse the key a
 /// phone brought; the phone waits a session for the answer.
 const CONFIRM_TIMEOUT: Duration = Duration::from_secs(45);
-const DEFAULT_INTERVAL: Duration = Duration::from_secs(5);
+const DEFAULT_INTERVAL: Duration = Duration::from_secs(15);
 
 /// The code a session is closed with when the node that answers removed the one that dialed, or
 /// turned it away for good: not paired any more, as against a key it lacks, which closes with 1
