@@ -619,8 +619,10 @@ public final class BudStore: ObservableObject {
         await starting?.value
     }
 
-    /// How many refreshes after a change are waiting on the one running, for a test.
+    /// How many refreshes after a change are waiting on the one running, and how many reloads
+    /// ran, for a test.
     var refreshesWaiting: Int { refreshes.waiting }
+    var reloadRuns: Int { reloads.runs }
 
     /// After the vault changed under the store: the tree once, then the journal's reads.
     private func refreshAfterChange() async {

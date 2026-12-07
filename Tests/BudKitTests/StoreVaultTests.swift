@@ -63,7 +63,7 @@ final class StoreVaultTests: XCTestCase {
         let records = try await vault.snapshot()
         XCTAssertEqual(records.first { $0.path == other.id.uuidString }?.body, "See [[Ship the newsletter|the launch]].")
         store.toasts.current?.action.undo?()
-        for _ in 0..<100 where store.tree.bud(thread.id)?.text != thread.text { await Task.yield() }
+        for _ in 0..<200 where store.tree.bud(thread.id)?.text != thread.text { try? await Task.sleep(for: .milliseconds(10)) }
         await store.settle()
         XCTAssertEqual(store.tree.bud(thread.id)?.text, thread.text)
         XCTAssertEqual(store.tree.bud(other.id)?.body, "See [[\(thread.text)|the launch]].")
@@ -82,7 +82,7 @@ final class StoreVaultTests: XCTestCase {
         await store.settle()
         XCTAssertEqual(store.toasts.current?.action.message.hasPrefix("Renamed #home to #house in"), true)
         store.toasts.current?.action.undo?()
-        for _ in 0..<100 where store.tree.bud(b.id)?.body != "Milk #home" { await Task.yield() }
+        for _ in 0..<200 where store.tree.bud(b.id)?.body != "Milk #home" { try? await Task.sleep(for: .milliseconds(10)) }
         await store.settle()
         XCTAssertEqual(store.tree.bud(a.id)?.tags, ["home"])
         XCTAssertEqual(store.tree.bud(b.id)?.body, "Milk #home")
@@ -100,7 +100,7 @@ final class StoreVaultTests: XCTestCase {
         await store.settle()
         XCTAssertEqual(store.tree.bud(a.id)?.tags, [])
         store.toasts.current?.action.undo?()
-        for _ in 0..<100 where store.tree.bud(a.id)?.tags != ["home"] { await Task.yield() }
+        for _ in 0..<200 where store.tree.bud(a.id)?.tags != ["home"] { try? await Task.sleep(for: .milliseconds(10)) }
         await store.settle()
         XCTAssertEqual(store.tree.bud(a.id)?.tags, ["home"])
     }
@@ -115,7 +115,7 @@ final class StoreVaultTests: XCTestCase {
         await store.settle()
         XCTAssertEqual(store.tree.bud(a.id)?.tags, ["errands"])
         store.toasts.current?.action.undo?()
-        for _ in 0..<100 where store.tree.bud(a.id)?.tags != ["home", "errands"] { await Task.yield() }
+        for _ in 0..<200 where store.tree.bud(a.id)?.tags != ["home", "errands"] { try? await Task.sleep(for: .milliseconds(10)) }
         await store.settle()
         XCTAssertEqual(store.tree.bud(a.id)?.tags, ["home", "errands"])
         let records = try await vault.snapshot()
@@ -137,7 +137,10 @@ final class StoreVaultTests: XCTestCase {
         await store.settle()
         XCTAssertEqual(store.canvasFacets.map(\.name), ["Open to-dos", "#place"])
         store.toasts.current?.action.undo?()
-        for _ in 0..<100 where store.canvasFacets.map(\.name) != ["Open to-dos", "#house"] { await Task.yield() }
+        // The undo's write and the reload after it, which reads off the main thread.
+        for _ in 0..<200 where store.canvasFacets.map(\.name) != ["Open to-dos", "#house"] {
+            try await Task.sleep(for: .milliseconds(10))
+        }
         XCTAssertEqual(store.canvasFacets.map(\.name), ["Open to-dos", "#house"])
         await store.settle()
     }
@@ -324,7 +327,7 @@ final class StoreVaultTests: XCTestCase {
 
     func testTenChangeNoticesInARowReloadAtMostTwice() async throws {
         let (store, vault) = await loaded()
-        await vault.resetCounts()
+        let before = store.reloadRuns
         // The first notice's reload is held at its first read, so the nine after it land while
         // it runs, whatever order the tasks are run in.
         await vault.holdReads(true)
@@ -336,10 +339,8 @@ final class StoreVaultTests: XCTestCase {
         while store.refreshesWaiting < 9 { await Task.yield() }
         await vault.holdReads(false)
         while store.refreshesWaiting > 0 { await Task.yield() }
-        let asked = await vault.changesAsked
-        let snapshots = await vault.snapshotsTaken
         // The held reload, and the one the nine folded into.
-        XCTAssertEqual(asked + snapshots, 2)
+        XCTAssertEqual(store.reloadRuns - before, 2)
         XCTAssertEqual(store.tree.children(of: rootID).filter { $0.text.hasPrefix("Arrived by sync") }.count, 10)
     }
 
@@ -478,7 +479,7 @@ final class StoreVaultTests: XCTestCase {
         let bud = store.plant(item, from: account, at: .inbox)
         await store.settle()
         store.toasts.current?.action.undo?()
-        for _ in 0..<100 where store.tree.bud(bud.id) != nil { await Task.yield() }
+        for _ in 0..<200 where store.tree.bud(bud.id) != nil { try? await Task.sleep(for: .milliseconds(10)) }
         await store.settle()
         XCTAssertNil(store.tree.bud(bud.id))
         let records = try await vault.snapshot()
@@ -667,7 +668,7 @@ final class StoreVaultTests: XCTestCase {
     /// Waits for an undo's hop to the main actor and the write it queued.
     private func undo(_ store: BudStore, until done: () -> Bool) async {
         store.toasts.current?.action.undo?()
-        for _ in 0..<100 where !done() { await Task.yield() }
+        for _ in 0..<200 where !done() { try? await Task.sleep(for: .milliseconds(10)) }
         await store.settle()
     }
 
@@ -1298,7 +1299,7 @@ final class StoreVaultTests: XCTestCase {
         XCTAssertTrue(text.contains("when: 2026-12-01T"), text)
 
         store.toasts.undo()
-        for _ in 0..<100 where store.tree.bud(proof.id)?.when != at(30, 10, 30) { await Task.yield() }
+        for _ in 0..<200 where store.tree.bud(proof.id)?.when != at(30, 10, 30) { try? await Task.sleep(for: .milliseconds(10)) }
         await store.settle()
         XCTAssertEqual(store.tree.bud(proof.id)?.when, at(30, 10, 30))
         XCTAssertEqual(store.tree.bud(proof.id)?.due, at(30, 11, 30))
