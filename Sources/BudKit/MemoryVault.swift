@@ -69,7 +69,31 @@ public actor MemoryVault: Vault {
         printed = now
     }
 
-    public func revision() async throws -> UInt64 { newest }
+    /// Reads of the revision held until let go, so a test can land a change while a reload is
+    /// reading; how many are waiting now.
+    private var holding = false
+    private var held: [CheckedContinuation<Void, Never>] = []
+    public private(set) var readsWaiting = 0
+
+    /// Holds every read of the revision from now on, or lets the held ones go on.
+    public func holdReads(_ hold: Bool) {
+        holding = hold
+        guard !hold else { return }
+        let waiting = held
+        held = []
+        readsWaiting = 0
+        for read in waiting { read.resume() }
+    }
+
+    /// The revision as it was when asked, even when the read is held.
+    public func revision() async throws -> UInt64 {
+        let now = newest
+        if holding {
+            readsWaiting += 1
+            await withCheckedContinuation { held.append($0) }
+        }
+        return now
+    }
 
     public func changesSince(_ rev: UInt64) async throws -> [String]? {
         changesAsked += 1

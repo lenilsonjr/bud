@@ -37,8 +37,9 @@ enum Launch {
     /// while the app was closed, bringing in the old JSON file and starting the node happen off
     /// the main thread, in that order, and the store reloads and Settings follows the node when
     /// they are done. A vault that will not open leaves the app on the JSON file, as before; a
-    /// node that will not start leaves the vault unsynced, alone in Settings. A tour starts no node; an app launched for pictures
-    /// opens its vault and does none of the rest: no node, no source, no trigger, no old file.
+    /// node that will not start leaves the vault unsynced, alone in Settings. A tour starts no
+    /// node; an app launched for pictures opens its vault and does none of the rest: no node, no
+    /// source, no trigger, no old file.
     ///
     /// On the Apple TV the vault is a cache. When the vault takes the pairing kept in the
     /// Keychain (it has no node key and no peers of its own, as after the system cleared Caches,
@@ -85,8 +86,10 @@ enum Launch {
         let name = deviceName
         guard !forPictures else { return store }
         Task.detached(priority: .userInitiated) {
-            // The store shows the tree the index already holds; the walk of the folder runs here,
-            // and the reload after it shows what changed in the files while the app was closed.
+            // The store shows the tree the index already holds first. The walk of the folder holds
+            // the core while it runs, so it starts once that first read is done, and the reload
+            // after it shows what changed in the files while the app was closed.
+            await store.started()
             do {
                 try vault.rescan()
             } catch {

@@ -352,6 +352,23 @@ final class StoreVaultTests: XCTestCase {
         XCTAssertEqual(store.links.out[name.id], [roadmap.id])
     }
 
+    func testAReloadInFlightWhileABudIsPlantedKeepsThePlantedBud() async throws {
+        let (store, vault) = await loaded()
+        await vault.holdReads(true)
+        let reloading = Task { await store.reload() }
+        while await vault.readsWaiting == 0 { await Task.yield() }
+        let planted = try XCTUnwrap(store.add("Planted while reading", todo: false, under: rootID))
+        store.center = planted.id
+        // The plant reaches the vault while the reload is still reading.
+        while await vault.tree.bud(planted.id) == nil { await Task.yield() }
+        await vault.holdReads(false)
+        await reloading.value
+        await store.settle()
+        await store.reload()
+        XCTAssertEqual(store.tree.bud(planted.id)?.text, "Planted while reading")
+        XCTAssertEqual(store.center, planted.id, "the page stays on the planted bud")
+    }
+
     func testTheCenterStaysPutAcrossReloadsUntilItsBudIsGone() async throws {
         let (store, vault) = await loaded()
         let name = try XCTUnwrap(store.tree.walk(under: rootID).first { $0.text == "Pick a name" })

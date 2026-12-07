@@ -125,6 +125,31 @@ final class StoreReloadTests: XCTestCase {
         assertSame(loaded.tree, try await fresh(vault), "after the whole snapshot")
     }
 
+    func testWhenMostOfTheVaultChangedOneWholeSnapshotIsReadInstead() async throws {
+        let (vault, start) = try await loaded()
+        var loaded = start
+        let issues = try XCTUnwrap(loaded.tree.buds.first { $0.text == "Issue notes" })
+        // A rename of every issue note, as a folder renamed outside the app would read.
+        await vault.externalChange { tree in
+            for bud in tree.children(of: issues.id) { tree.update(bud.id, text: bud.text + ", filed", todo: bud.isTodo) }
+        }
+        try await loaded.read(vault)
+        let read = await vault.budsRead
+        let snapshots = await vault.snapshotsTaken
+        XCTAssertEqual(read, [], "no bud is read one at a time")
+        XCTAssertEqual(snapshots, 1)
+        XCTAssertEqual(loaded.built?.whole, true)
+        assertSame(loaded.tree, try await fresh(vault), "after the whole snapshot")
+    }
+
+    func testAFewChangesAreReadOneByOneAndManyAsAWhole() {
+        XCTAssertFalse(TreeLoad.readsBetterWhole(1, of: 2_000))
+        XCTAssertFalse(TreeLoad.readsBetterWhole(200, of: 2_000))
+        XCTAssertTrue(TreeLoad.readsBetterWhole(201, of: 2_000))
+        XCTAssertTrue(TreeLoad.readsBetterWhole(30, of: 100), "more than a quarter of a small vault")
+        XCTAssertFalse(TreeLoad.readsBetterWhole(0, of: 0))
+    }
+
     func testTheDiskOrderIsByPathLengthThenByBytes() {
         let records = ["Garden/Seeds.md", "Garden.md", "Garden", "Ärchive.md", "Zines.md", "a.md", "B.md", "A.md"].map { BudRecord(path: $0, title: $0) }
         XCTAssertEqual(BudRecord.diskOrder(records).map(\.path), ["A.md", "B.md", "a.md", "Garden", "Zines.md", "Garden.md", "Ärchive.md", "Garden/Seeds.md"])

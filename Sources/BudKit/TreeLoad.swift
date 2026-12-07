@@ -40,7 +40,7 @@ public struct TreeLoad: Sendable {
         let now = try await vault.revision()
         var read: [BudRecord]
         var whole = false
-        if let since = revision, let paths = try await vault.changesSince(since) {
+        if let since = revision, let paths = try await vault.changesSince(since), !Self.readsBetterWhole(paths.count, of: records.count) {
             read = paths.isEmpty ? records : try await Self.patch(records, with: paths, from: vault)
         } else {
             read = try await vault.snapshot()
@@ -57,6 +57,16 @@ public struct TreeLoad: Sendable {
         var parsed = parsed
         let links = LinkGraph(tree, parsed: &parsed)
         return Built(tree: tree, links: links, parsed: parsed, book: book, changed: tree != current, whole: whole)
+    }
+
+    /// The most buds a reload reads one at a time; past it, or past a quarter of the vault, one
+    /// whole snapshot is cheaper than a read per bud, each taking the vault's lock.
+    static let mostReadOneByOne = 200
+
+    /// Whether `changed` paths out of `kept` records are better read as one whole snapshot, as
+    /// after a peer's first sync, a folder copied in or an area of many notes renamed.
+    static func readsBetterWhole(_ changed: Int, of kept: Int) -> Bool {
+        changed > mostReadOneByOne || changed * 4 > kept
     }
 
     /// `records` with the buds at `paths` read again: a changed one in its place, a gone one left

@@ -61,7 +61,6 @@ private struct GoAnywhereKey: EnvironmentKey {
     static let defaultValue: () -> Void = {}
 }
 
-/// A vertical scroll view in the app; a plain column in a still picture.
 /// A column whose rows are built as they scroll into view, for a long listing. A still picture
 /// has no scrolling, so it lays the rows out at once in a plain stack and draws as before.
 struct MaybeLazyVStack<Content: View>: View {
@@ -79,6 +78,7 @@ struct MaybeLazyVStack<Content: View>: View {
     }
 }
 
+/// A vertical scroll view in the app; a plain column in a still picture.
 struct MaybeScroll<Content: View>: View {
     @Environment(\.stillPicture) private var still
     @ViewBuilder let content: () -> Content
