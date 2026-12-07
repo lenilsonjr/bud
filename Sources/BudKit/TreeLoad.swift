@@ -13,7 +13,15 @@ public struct TreeLoad: Sendable {
     /// The revision the records were read at; nil before the first read.
     public private(set) var revision: UInt64?
 
+    /// Whether the caller dropped the tree built from the records instead of showing it, so the
+    /// next read builds one even when nothing changed.
+    private var unshown = false
+
     public init() {}
+
+    /// Says the tree built by the last read was not shown: the next read builds the tree from
+    /// the kept records, and the buds that changed since, even when nothing did.
+    public mutating func keepUnshown() { unshown = true }
 
     /// What one read built.
     public struct Built: Sendable {
@@ -31,16 +39,24 @@ public struct TreeLoad: Sendable {
 
     /// Reads the vault and builds the tree, its lookups and its links. `book` names each path's
     /// bud, `trashedAt` says when each branch in the Trash went there, `parsed` holds the bodies
-    /// read before, and `current` is the tree shown now, to say whether anything changed. The
-    /// kept records move only when the read succeeds.
+    /// read before, and `current` and `links` are the tree shown now and its links, to say
+    /// whether anything changed. The kept records move only when the read succeeds. When nothing
+    /// but journal days changed since the last read, nothing is read or built: the revision
+    /// moves and `current`, `links`, `book` and `parsed` come back as they were, unless the last
+    /// tree built was not shown (see `keepUnshown`).
     public mutating func read(
-        from vault: Vault, book: PathBook, trashedAt: [UUID: Date], parsed: LinkParses, current: Tree
+        from vault: Vault, book: PathBook, trashedAt: [UUID: Date], parsed: LinkParses, current: Tree, links: LinkGraph
     ) async throws -> Built {
         // The revision first: a change that lands while the buds are read is asked about again.
         let now = try await vault.revision()
         var read: [BudRecord]
         var whole = false
-        if let since = revision, let paths = try await vault.changesSince(since), !Self.readsBetterWhole(paths.count, of: records.count) {
+        var changed: [String]?
+        if let since = revision { changed = try await vault.changesSince(since)?.filter { !Self.isJournalDay($0) } }
+        if let paths = changed, paths.isEmpty, !unshown {
+            revision = now
+            return Built(tree: current, links: links, parsed: parsed, book: book, changed: false, whole: false)
+        } else if let paths = changed, !Self.readsBetterWhole(paths.count, of: records.count) {
             read = paths.isEmpty ? records : try await Self.patch(records, with: paths, from: vault)
         } else {
             read = try await vault.snapshot()
@@ -48,6 +64,7 @@ public struct TreeLoad: Sendable {
         }
         records = read
         revision = now
+        unshown = false
         read = BudRecord.withoutTrashFolders(read)
         var book = book
         book.keep(read)
@@ -57,6 +74,19 @@ public struct TreeLoad: Sendable {
         var parsed = parsed
         let links = LinkGraph(tree, parsed: &parsed)
         return Built(tree: tree, links: links, parsed: parsed, book: book, changed: tree != current, whole: whole)
+    }
+
+    /// Whether `path` is a day of the journal, `Journal/2026-11-30.md` at the vault's root: the
+    /// vault keeps it in the journal's place and never as a bud, so a reload has nothing to read
+    /// for it.
+    static func isJournalDay(_ path: String) -> Bool {
+        let parts = path.split(separator: "/", omittingEmptySubsequences: false)
+        guard parts.count == 2, parts[0] == "Journal", parts[1].hasSuffix(".md") else { return false }
+        let date = Array(parts[1].dropLast(3).utf8)
+        guard date.count == 10 else { return false }
+        return date.enumerated().allSatisfy { i, c in
+            i == 4 || i == 7 ? c == UInt8(ascii: "-") : (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(c)
+        }
     }
 
     /// The most buds a reload reads one at a time; past it, or past a quarter of the vault, one
@@ -78,7 +108,8 @@ public struct TreeLoad: Sendable {
         var gone: Set<String> = []
         var added: [BudRecord] = []
         for path in paths {
-            // A journal day is never a bud, as in a snapshot.
+            // A journal day is never a bud, as in a snapshot; a path that names one is dropped
+            // before here, and this catches any other the vault keeps in the journal's place.
             let fresh = try await vault.bud(path).flatMap { $0.place == .journal ? nil : $0 }
             switch (at[path], fresh) {
             case let (i?, record?): out[i] = record
