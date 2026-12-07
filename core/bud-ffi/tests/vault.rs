@@ -26,6 +26,7 @@ fn fixture(files: &[(&str, &str)]) -> Fixture {
         index.path().join("index.db").to_str().unwrap().to_string(),
     )
     .unwrap();
+    vault.rescan().unwrap();
     Fixture {
         vault,
         dir,
@@ -46,7 +47,72 @@ fn newsletter() -> Fixture {
 }
 
 #[test]
-fn open_vault_fills_the_index() {
+fn opening_reads_the_index_as_it_is_and_a_rescan_walks_the_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("Newsletter.md"), "A note.\n").unwrap();
+    let index = tempfile::tempdir().unwrap();
+    let open = || {
+        open_vault(
+            dir.path().to_str().unwrap().to_string(),
+            index.path().join("index.db").to_str().unwrap().to_string(),
+        )
+        .unwrap()
+    };
+    let paths = |vault: &Vault| -> Vec<String> {
+        vault
+            .snapshot()
+            .unwrap()
+            .into_iter()
+            .map(|b| b.path)
+            .collect()
+    };
+    let vault = open();
+    assert!(paths(&vault).is_empty(), "nothing walked on open");
+    let scan = vault.rescan().unwrap();
+    assert_eq!((scan.added, scan.updated, scan.removed), (1, 0, 0));
+    assert_eq!(paths(&vault), vec!["Newsletter.md".to_string()]);
+    drop(vault);
+
+    // A file added while the vault is closed waits for the next rescan; the index opens as it was.
+    std::fs::write(dir.path().join("Sponsors.md"), "Who pays.\n").unwrap();
+    let vault = open();
+    assert_eq!(paths(&vault), vec!["Newsletter.md".to_string()]);
+    vault.rescan().unwrap();
+    assert_eq!(paths(&vault).len(), 2);
+}
+
+#[test]
+fn summaries_list_what_a_snapshot_does_without_the_bodies() {
+    let f = newsletter();
+    let snapshot = f.vault.snapshot().unwrap();
+    let summaries = f.vault.summaries().unwrap();
+    assert_eq!(summaries.len(), snapshot.len());
+    for (summary, bud) in summaries.iter().zip(&snapshot) {
+        assert_eq!(summary.path, bud.path);
+        assert_eq!(summary.title, bud.title);
+        assert_eq!(summary.state, bud.state);
+        assert_eq!(summary.tags, bud.tags);
+        assert!(summary.mtime > 0);
+    }
+}
+
+#[test]
+fn changes_since_names_what_changed_after_a_revision() {
+    let f = newsletter();
+    let rev = f.vault.revision().unwrap();
+    assert!(rev > 0, "the first rescan is logged");
+    assert_eq!(f.vault.changes_since(rev).unwrap(), Some(vec![]));
+    let path = f
+        .vault
+        .create(None, "Sponsors".into(), BudKind::Note, None)
+        .unwrap();
+    assert_eq!(f.vault.changes_since(rev).unwrap(), Some(vec![path]));
+    assert!(f.vault.revision().unwrap() > rev);
+    assert_eq!(f.vault.changes_since(rev + 1_000_000).unwrap(), None);
+}
+
+#[test]
+fn a_rescan_after_open_fills_the_index() {
     let f = newsletter();
     let paths: Vec<String> = f
         .vault
