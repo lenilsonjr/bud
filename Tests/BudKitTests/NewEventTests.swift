@@ -83,11 +83,12 @@ final class NewEventTests: XCTestCase {
         let http = ScriptedHTTP([("", 204), ("", 204)])
         let cal = CalDAV(server: server, user: "sam", password: "p", http: http)
         let url = home.appendingPathComponent("ev-1.ics")
-        try await cal.update(CalDAV.Event(uid: "ev-1", title: "Printer pickup", start: at(10, 9), end: at(10, 10)), at: url)
+        try await cal.update(CalDAV.Event(uid: "ev-1", title: "Printer pickup", start: at(10, 9), end: at(10, 10)), at: url, etag: "\"e-3\"")
         try await cal.delete(at: url)
         XCTAssertEqual(http.asked.map(\.httpMethod), ["PUT", "DELETE"])
         XCTAssertEqual(http.asked.map(\.url), [url, url])
         XCTAssertNil(http.asked[0].value(forHTTPHeaderField: "If-None-Match"))
+        XCTAssertEqual(http.asked[0].value(forHTTPHeaderField: "If-Match"), "\"e-3\"", "only over the object as it was read")
         XCTAssertNil(http.asked[1].httpBody)
     }
 
@@ -101,6 +102,7 @@ final class NewEventTests: XCTestCase {
             XCTAssertEqual(NewEventDraft.failure(error), "Couldn't create the event: the server answered 412")
         }
         XCTAssertEqual(NewEventDraft.failure(SourceError.unauthorized), "Couldn't create the event: the server refused the password")
+        XCTAssertEqual(NewEventDraft.failure(SourceError.notHeld), "This device no longer holds the account")
     }
 
     // MARK: the store
@@ -128,7 +130,6 @@ final class NewEventTests: XCTestCase {
             name: "Fastmail", server: server, user: "sam", password: "p",
             calendars: [CalDAV.Calendar(url: home, name: "Home"), CalDAV.Calendar(url: work, name: "Work")])
         XCTAssertEqual(store.eventCalendars.map(\.name), ["Home", "Work"])
-        XCTAssertTrue(NewEventDraft.offered(by: store.accounts))
 
         let target = store.eventCalendars[1]
         try await store.createEvent(CalDAV.Event(uid: "ev-1", title: "Printer pickup", start: at(10, 7), end: at(10, 8)), in: target)
@@ -141,25 +142,38 @@ final class NewEventTests: XCTestCase {
 
     @MainActor
     func testAFailedCreateReadsNothingAndKeepsTheOrder() async throws {
-        let http = ScriptedHTTP([(token("h1"), 207), (report(["Dentist"]), 207), ("", 500)])
+        let http = ScriptedHTTP([(token("h1"), 207), (report(["Dentist"]), 207), (token("w1"), 207), (report(["Standup"]), 207), ("", 500)])
         let store = SourceStore(defaults: try freshDefaults(), tokens: MemoryTokens(), http: http)
-        await store.connectCalendar(name: "Home", server: server, user: "sam", password: "p", calendar: home)
-        let target = try XCTUnwrap(store.eventCalendars.first)
-        XCTAssertEqual(target.name, "Home", "a calendar saved with no name takes its account's")
+        await store.connectCalendar(
+            name: "Fastmail", server: server, user: "sam", password: "p",
+            calendars: [CalDAV.Calendar(url: home, name: "Home"), CalDAV.Calendar(url: work, name: "Work")])
+        XCTAssertEqual(store.eventCalendars.map(\.name), ["Home", "Work"])
         do {
-            try await store.createEvent(CalDAV.Event(title: "Printer pickup", start: at(10, 7), end: at(10, 8)), in: target)
+            try await store.createEvent(CalDAV.Event(title: "Printer pickup", start: at(10, 7), end: at(10, 8)), in: store.eventCalendars[1])
             XCTFail("Expected the server's status")
         } catch {
             XCTAssertEqual(error as? SourceError, .status(500))
         }
-        XCTAssertEqual(http.asked.count, 3)
+        XCTAssertEqual(http.asked.count, 5, "nothing is read after a refusal")
+        XCTAssertEqual(store.eventCalendars.map(\.name), ["Home", "Work"], "a refused calendar does not move first")
     }
 
-    func testALockedOrMissingCalendarAccountOffersNoEvent() {
-        XCTAssertFalse(NewEventDraft.offered(by: []))
-        XCTAssertFalse(NewEventDraft.offered(by: [SourceAccount(id: "c", kind: .calendar, locked: true, calendars: 1)]))
-        XCTAssertFalse(NewEventDraft.offered(by: [SourceAccount(id: "m", kind: .mail)]))
-        XCTAssertTrue(NewEventDraft.offered(by: [SourceAccount(id: "c", kind: .calendar, calendars: 1)]))
+    @MainActor
+    func testACalendarSavedWithNoNameTakesItsAccountsAndAGoneAccountIsNotHeld() async throws {
+        let http = ScriptedHTTP([(token("h1"), 207), (report(["Dentist"]), 207)])
+        let store = SourceStore(defaults: try freshDefaults(), tokens: MemoryTokens(), http: http)
+        let config = await store.connectCalendar(name: "Home", server: server, user: "sam", password: "p", calendar: home)
+        let target = try XCTUnwrap(store.eventCalendars.first)
+        XCTAssertEqual(target.name, "Home")
+        store.disconnect(config.id)
+        XCTAssertTrue(store.eventCalendars.isEmpty, "no account: nowhere to write")
+        do {
+            try await store.createEvent(CalDAV.Event(title: "Printer pickup", start: at(10, 7), end: at(10, 8)), in: target)
+            XCTFail("Expected the account to be gone")
+        } catch {
+            XCTAssertEqual(error as? SourceError, .notHeld)
+        }
+        XCTAssertEqual(http.asked.count, 2, "no server is asked")
     }
 
     // MARK: the draft
@@ -169,10 +183,16 @@ final class NewEventTests: XCTestCase {
         let draft = NewEventDraft.at(NewTodoHere(day: at(10, 0), start: 14 * 60), calendars: calendars, now: at(3, 10), calendar: utc)
         XCTAssertEqual(draft.calendar, calendars[0].id)
         XCTAssertEqual(draft.slot, HourSlot(day: at(10, 0), start: 14 * 60, length: 60))
-        XCTAssertFalse(draft.canCreate, "a draft needs a title")
+        XCTAssertFalse(draft.canCreate(in: calendars), "a draft needs a title")
         var named = draft
         named.name = "  Printer pickup "
-        XCTAssertTrue(named.canCreate)
+        XCTAssertTrue(named.canCreate(in: calendars))
+        XCTAssertFalse(named.canCreate(in: [calendars[1]]), "a calendar no longer offered takes nothing")
+        var moved = named
+        moved.keep(in: [calendars[1]])
+        XCTAssertEqual(moved.calendar, calendars[1].id, "the first offered is picked instead")
+        moved.keep(in: calendars)
+        XCTAssertEqual(moved.calendar, calendars[1].id, "a calendar still offered stays picked")
         let event = named.event(uid: "ev-9", calendar: utc)
         XCTAssertEqual(event, CalDAV.Event(uid: "ev-9", title: "Printer pickup", start: at(10, 14), end: at(10, 15)))
         XCTAssertNil(NewEventDraft.at(NewTodoHere(day: at(10, 0)), calendars: [], now: at(3, 10), calendar: utc).calendar)

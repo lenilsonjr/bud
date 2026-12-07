@@ -100,9 +100,10 @@ public struct CalDAV: Sendable {
         return url
     }
 
-    /// Writes an event over the object at `url`, which keeps its uid.
-    public func update(_ event: Event, at url: URL, now: Date = Date()) async throws {
-        try await write("PUT", at: url, body: ICS.calendar(event, stamp: now), headers: [:])
+    /// Writes an event over the object at `url`, which keeps its uid, only while the object is
+    /// still the one read with `etag`: the server refuses it when another client changed it since.
+    public func update(_ event: Event, at url: URL, etag: String, now: Date = Date()) async throws {
+        try await write("PUT", at: url, body: ICS.calendar(event, stamp: now), headers: ["If-Match": etag])
     }
 
     /// Takes the object at `url` out of its calendar.
