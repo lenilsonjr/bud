@@ -88,11 +88,11 @@ struct PageTitle<Below: View>: View {
         case .large(let kind):
             Button { pickingEmoji = true } label: {
                 Group {
-                    switch BudMark.of(emoji: emoji, kind: kind) {
-                    case .emoji(let emoji):
+                    let mark = BudMark.of(emoji: emoji, kind: kind)
+                    if let emoji = mark.emoji {
                         Text(emoji).font(Theme.font(TextStyle(typeface: .display, size: 44, weight: 400)))
-                    case .symbol(let symbol):
-                        Image(systemName: symbol).font(Theme.font(TextStyle(typeface: .display, size: 36, weight: 400))).foregroundStyle(Theme.text2)
+                    } else {
+                        Image(systemName: mark.symbol ?? kind.symbol).font(Theme.font(TextStyle(typeface: .display, size: 36, weight: 400))).foregroundStyle(Theme.text2)
                     }
                 }
                 .frame(width: 56)

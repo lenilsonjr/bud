@@ -32,9 +32,19 @@ struct ArchivePage: View {
         let facts = PlaceText.archiveFacts(of: thread, in: store.tree, calendar: store.calendar)
         let caption = PlaceText.archiveCaption(area: facts.area, closed: facts.closed, inside: inside, compact: compact)
         return HStack(alignment: .top, spacing: 12) {
-            RowMark(bud: thread, onTick: { store.tick(thread.id) })
+            let mark = store.mark(thread.id) ?? BudMark.of(thread, kind: nil)
+            Group {
+                if thread.isTodo {
+                    // The box reopens the chapter, as a click on any to-do's box does.
+                    Button { store.tick(thread.id) } label: { BudMarkView(mark: mark).contentShape(Rectangle()) }
+                        .buttonStyle(.plain)
+                } else {
+                    BudMarkView(mark: mark)
+                }
+            }
+            .frame(width: 16, height: 18)
             VStack(alignment: .leading, spacing: 2) {
-                Text(AreaRow(thread).shown)
+                Text(BudMark.title(of: thread, beside: mark))
                     .textRole(.body)
                     .foregroundStyle(Theme.text2)
                 if !compact, !lede.isEmpty {

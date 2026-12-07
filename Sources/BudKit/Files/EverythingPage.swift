@@ -3,7 +3,19 @@ import Foundation
 /// One row of Everything's tree: an area, a folder, a project or a document, how deep it sits,
 /// and the count beside it.
 public struct EverythingRow: Hashable, Sendable, Identifiable {
-    public enum Kind: Hashable, Sendable { case area, folder, project, document }
+    public enum Kind: Hashable, Sendable {
+        case area, folder, project, document
+
+        /// The page a row of this kind opens as.
+        public var pageKind: PageKind {
+            switch self {
+            case .area: return .area
+            case .folder: return .folder
+            case .project: return .project
+            case .document: return .document
+            }
+        }
+    }
 
     public let id: UUID
     public let depth: Int
@@ -18,14 +30,7 @@ public struct EverythingRow: Hashable, Sendable, Identifiable {
     public let isOpen: Bool
 
     /// The emoji, else the kind's symbol.
-    public var mark: BudMark {
-        switch kind {
-        case .area: return BudMark.of(emoji: emoji, kind: .area)
-        case .folder: return BudMark.of(emoji: emoji, kind: .folder)
-        case .project: return BudMark.of(emoji: emoji, kind: .project)
-        case .document: return BudMark.of(emoji: emoji, kind: .document)
-        }
-    }
+    public var mark: BudMark { BudMark.of(emoji: emoji, kind: kind.pageKind) }
 }
 
 /// The whole vault as one tree, told from the tree alone so it tests on any platform: each area
