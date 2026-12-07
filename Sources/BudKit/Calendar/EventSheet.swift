@@ -69,10 +69,11 @@ struct EventSheet: View {
                 Button(action: close) { BudButtonLabel(title: "Cancel") }
                     .buttonStyle(.budSecondary)
                     .keyboardShortcut(.cancelAction)
+                    .disabled(creating)
                 Button(action: create) { BudButtonLabel(title: "Create") }
                     .buttonStyle(.budPrimary)
                     .keyboardShortcut(.defaultAction)
-                    .disabled(!draft.canCreate || creating)
+                    .disabled(!draft.canCreate(in: calendars) || creating)
             }
         }
         .padding(20)
@@ -81,6 +82,8 @@ struct EventSheet: View {
         .textRole(.body)
         .tint(Theme.leaf)
         .accessibilityIdentifier("new-event-sheet")
+        .interactiveDismissDisabled(creating)
+        .onChange(of: calendars) { _, offered in draft.keep(in: offered) }
         .defaultFocus($naming, true)
         .takesKeyboard($naming)
     }
@@ -99,12 +102,12 @@ struct EventSheet: View {
 
     /// Writes the event; the sheet closes once the server has it.
     private func create() {
-        guard draft.canCreate, !creating, let soil = store.soil, let target = calendars.first(where: { $0.id == draft.calendar }) else { return }
+        guard draft.canCreate(in: calendars), !creating, let target = calendars.first(where: { $0.id == draft.calendar }) else { return }
         creating = true
         let event = draft.event(calendar: store.calendar)
         Task { @MainActor in
             do {
-                try await soil.createEvent(event, in: target)
+                try await store.createEvent(event, in: target)
                 close()
             } catch {
                 store.toasts.show(Undoable(message: NewEventDraft.failure(error), systemImage: "exclamationmark.triangle"))
