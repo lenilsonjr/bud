@@ -127,7 +127,8 @@ final class ListingTests: XCTestCase {
     func testTheSystemNamesAFilesKindWhenItCan() {
         let listing = AreaListing(folder: area.id, tree: tree(), listing: record, describe: { $0 == "png" ? "PNG image" : nil })
         XCTAssertEqual(listing.rows.last { $0.name == "Cover.png" }?.kindText, "PNG image")
-        XCTAssertEqual(AreaListing.kind(ofExtension: "pen"), "PEN file")
+        XCTAssertEqual(AreaListing.kind(ofExtension: "pen"), "Design file")
+        XCTAssertEqual(AreaListing.kind(ofExtension: "xyz"), "XYZ file")
         XCTAssertEqual(AreaListing.kind(ofExtension: ""), "File")
     }
 
