@@ -60,6 +60,8 @@ public final class BudStore: ObservableObject {
     private var linkParses = LinkParses()
     /// What the last reload read from the vault, and the revision it read it at.
     private var load = TreeLoad()
+    /// The first reads after the store is made: the tree, then the maps beside it, then the watch.
+    private var starting: Task<Void, Never>?
     /// Reloads run one at a time; one asked for while another runs runs once after it.
     private lazy var reloads = Coalesced { [weak self] in await self?.reloadOnce() }
     /// The same for the refresh after the vault changed under the store: the tree, then the
@@ -534,7 +536,7 @@ public final class BudStore: ObservableObject {
         self.devices.onRotationFinished = { [weak self] result in
             self?.toasts.show(Undoable(message: DevicesText.rotated(result), systemImage: "key"))
         }
-        Task { @MainActor [weak self] in
+        starting = Task { @MainActor [weak self] in
             await self?.reload()
             await self?.reloadTriggers()
             await self?.reloadLayout()
@@ -597,6 +599,12 @@ public final class BudStore: ObservableObject {
         relayout()
         relight()
         keepOpenedRow()
+    }
+
+    /// Waits until the first reads after the store was made are done, so a test that changes the
+    /// maps beside the tree is not overtaken by them.
+    func started() async {
+        await starting?.value
     }
 
     /// After the vault changed under the store: the tree once, then the journal's reads.
