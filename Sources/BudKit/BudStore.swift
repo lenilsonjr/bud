@@ -496,7 +496,11 @@ public final class BudStore: ObservableObject {
     private var watch: VaultWatch?
     /// Where the vault keeps each bud. Writes look a path up when they run, after the writes
     /// before them, so a bud planted a moment ago is found where the vault put it.
-    private var book = PathBook()
+    private var book = PathBook() {
+        didSet { bookEdits += 1 }
+    }
+    /// Counts changes to the book, so a reload built from a copy taken before one is built again.
+    private var bookEdits = 0
 
     /// A store over a vault. It shows `tree` at once and loads the vault's snapshot over it; the
     /// vault's `watch` reloads it again whenever the vault changes under it. `defaults` is where
@@ -575,7 +579,7 @@ public final class BudStore: ObservableObject {
     }
 
     private func reloadOnce() async {
-        let started = generation
+        let started = generation, edits = bookEdits
         let source = self.vault, named = self.book, parsed = linkParses, current = tree, before = load
         let trashedAt = Dictionary(tree.trashed.map { ($0.id, $0.at) }, uniquingKeysWith: { first, _ in first })
         let read = await Task.detached(priority: .userInitiated) { () -> (TreeLoad, TreeLoad.Built)? in
@@ -590,6 +594,13 @@ public final class BudStore: ObservableObject {
         // What the vault holds is kept even when the tree is not set: the next load asks from there.
         load = read.0
         guard started == generation, inFlight == 0 else { return }
+        // A bud planted while the read ran was learned into the live book after the copy: the
+        // tree must name it by the id the book gave it, so it is built again from the live book,
+        // reading nothing more from the vault than what changed meanwhile.
+        guard edits == bookEdits else {
+            await reloadOnce()
+            return
+        }
         self.book = built.book
         linkParses = built.parsed
         guard built.changed else { return }
@@ -601,9 +612,10 @@ public final class BudStore: ObservableObject {
         keepOpenedRow()
     }
 
-    /// Waits until the first reads after the store was made are done, so a test that changes the
-    /// maps beside the tree is not overtaken by them.
-    func started() async {
+    /// Waits until the first reads after the store was made are done: the tree from the vault,
+    /// the maps beside it and the watch. Launch walks the folder only after them, and a test that
+    /// changes the maps beside the tree is not overtaken by them.
+    public func started() async {
         await starting?.value
     }
 
