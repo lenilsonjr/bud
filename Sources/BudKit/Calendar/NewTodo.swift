@@ -169,7 +169,8 @@ public struct NewTodoHere: Equatable, Sendable {
     /// The spot as the menu's preview writes it: "Tue 3 Nov 14:00", or "Tue 3 Nov" with no
     /// hours.
     public func line(calendar: Calendar) -> String {
-        let day = DayText.formatter(template: "EEE d MMM", calendar: calendar).string(from: self.day)
+        let weekday = calendar.shortWeekdaySymbols[calendar.component(.weekday, from: self.day) - 1]
+        let day = "\(weekday) \(DayText.short(self.day, calendar: calendar))"
         return start.map { "\(day) \(CalendarDays.time($0))" } ?? day
     }
 }
