@@ -249,9 +249,12 @@ private struct ViewGroups: View {
         VStack(alignment: .leading, spacing: 24) {
             ForEach(groups, id: \.self) { group in
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(group.title)
-                        .textRole(.cardTitle)
-                        .foregroundStyle(Theme.text2)
+                    HStack(spacing: 6) {
+                        if let area = group.area { BudMarkView(mark: area.mark) }
+                        Text(group.area?.name ?? group.title)
+                    }
+                    .textRole(.cardTitle)
+                    .foregroundStyle(Theme.text2)
                     TodoList(store: store, focus: focus, ids: group.todos)
                 }
             }

@@ -221,7 +221,7 @@ struct ModalHost: View {
                 if let bud = store.tree.bud(id) {
                     let kind = store.pageKind(id)
                     AreaEmojiPicker(
-                        current: AreaRow(bud).emoji, folderIcon: kind == .area || kind == .folder,
+                        current: AreaRow(bud).emoji, fallback: kind == .area || kind == .folder ? kind : nil,
                         choose: { picked in
                             store.pickEmoji(id, picked)
                             store.modal = nil

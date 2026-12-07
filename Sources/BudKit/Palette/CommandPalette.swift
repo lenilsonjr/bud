@@ -152,11 +152,9 @@ struct CommandPalette: View {
         HStack(spacing: 10) {
             switch row {
             case .bud(let hit):
-                if let bud = store.tree.bud(hit.id) {
-                    RowMark(bud: bud)
-                }
+                budMark(hit.id)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(hit.title)
+                    Text(store.tree.bud(hit.id).map { AreaRow($0).name } ?? hit.title)
                         .textRole(.body)
                         .lineLimit(1)
                         .foregroundStyle(Theme.text)
@@ -176,7 +174,7 @@ struct CommandPalette: View {
                     .foregroundStyle(Theme.text)
             case .entry(let entry, _):
                 entryMark(entry.target)
-                Text(entry.title)
+                Text(entryTitle(entry))
                     .textRole(.body)
                     .lineLimit(1)
                     .foregroundStyle(picked ? Theme.leaf : Theme.text)
@@ -208,10 +206,21 @@ struct CommandPalette: View {
                 .frame(width: 14)
                 .foregroundStyle(Theme.text2)
         case .bud(let id):
-            if let bud = store.tree.bud(id) {
-                RowMark(bud: bud)
-            }
+            budMark(id)
         }
+    }
+
+    /// A bud's mark, its emoji or its kind's symbol, as every row draws it.
+    @ViewBuilder private func budMark(_ id: UUID) -> some View {
+        if let mark = store.mark(id) {
+            BudMarkView(mark: mark).frame(width: 14)
+        }
+    }
+
+    /// A page's name without the emoji its mark already draws.
+    private func entryTitle(_ entry: PaletteEntry) -> String {
+        guard case .bud(let id) = entry.target, let bud = store.tree.bud(id) else { return entry.title }
+        return AreaRow(bud).name
     }
 
     private func glyph(_ d: Destination) -> String {

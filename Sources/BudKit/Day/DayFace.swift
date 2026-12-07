@@ -242,15 +242,8 @@ private struct AreaSidebarRow: View {
         Button { store.show(.area(area.id)) } label: {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 10) {
-                    Group {
-                        if let emoji = area.emoji {
-                            Text(emoji)
-                        } else {
-                            Image(systemName: "folder")
-                                .foregroundStyle(targeted ? Theme.onLeaf : Theme.hubMeta)
-                        }
-                    }
-                    .frame(width: 18)
+                    BudMarkView(mark: area.mark, tint: targeted ? Theme.onLeaf : Theme.hubMeta)
+                        .frame(width: 18)
                     Text(area.name)
                         .textRole(.body)
                         .foregroundStyle(targeted ? Theme.onLeaf : Theme.hubInk)

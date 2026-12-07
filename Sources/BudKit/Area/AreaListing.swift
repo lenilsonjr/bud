@@ -209,6 +209,7 @@ public struct AreaListing: Hashable, Sendable {
         case "png", "jpg", "jpeg", "gif", "heic", "webp", "tiff", "svg": return "Image"
         case "mov", "mp4", "m4v": return "Video"
         case "mp3", "m4a", "wav", "aiff": return "Audio"
+        case "pen", "fig", "sketch", "psd", "ai", "xd": return "Design file"
         case "txt": return "Text"
         case "csv", "xlsx", "numbers": return "Spreadsheet"
         case "zip": return "Archive"

@@ -2,13 +2,14 @@
 import SwiftUI
 
 /// The emoji a page wears before its name: a search by name and keyword, the last twelve chosen,
-/// and the grid by group. An area or a folder clears it with "Use the folder icon", a document or
-/// a project with "Remove the emoji". Return in the search picks the first match, and one emoji
+/// and the grid by group. An area clears it with "Use the area icon", a folder with "Use the folder
+/// icon", a document or a project with "Remove the emoji". Return in the search picks the first match, and one emoji
 /// typed or pasted there is picked at once; Escape closes the picker.
 struct AreaEmojiPicker: View {
     let current: String?
-    /// Whether the page falls back to the folder icon with no emoji: an area or a folder.
-    var folderIcon = false
+    /// The kind whose icon the page falls back to with no emoji: an area or a folder; nil for a
+    /// page that then draws none.
+    var fallback: PageKind? = nil
     let choose: (String?) -> Void
     /// Closes the picker with nothing chosen: Escape.
     var cancel: () -> Void = {}
@@ -47,8 +48,10 @@ struct AreaEmojiPicker: View {
             Rectangle().fill(Theme.line).frame(height: 1)
             HStack(spacing: 8) {
                 if current != nil {
-                    if folderIcon {
-                        TodoPickerLine(icon: "folder", title: "Use the folder icon") { pick(nil) }
+                    if let fallback {
+                        TodoPickerLine(icon: fallback.symbol, title: fallback == .area ? "Use the area icon" : "Use the folder icon") {
+                            pick(nil)
+                        }
                             .fixedSize()
                     } else {
                         TodoPickerLine(icon: "xmark", title: "Remove the emoji") { pick(nil) }

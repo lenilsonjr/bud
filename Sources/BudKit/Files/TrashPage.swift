@@ -46,9 +46,8 @@ struct TrashPage: View {
     private func row(_ branch: TrashedBranch) -> some View {
         let shows = hovered == branch.id || !Platform.mac
         return HStack(alignment: .top, spacing: 12) {
-            Image(systemName: Self.symbol(branch))
+            BudMarkView(mark: Self.mark(branch), tint: Theme.text3)
                 .textRole(.body)
-                .foregroundStyle(Theme.text3)
                 .frame(width: 18, height: 20)
             VStack(alignment: .leading, spacing: 2) {
                 if let crumb = PlaceText.trashCrumb(branch, in: store.tree) {
@@ -56,7 +55,7 @@ struct TrashPage: View {
                         .textRole(.caption)
                         .foregroundStyle(Theme.text3)
                 }
-                Text(branch.head.text)
+                Text(AreaRow(branch.head).name)
                     .textRole(.body)
                     .foregroundStyle(Theme.text)
                 Text(Self.caption(branch, now: store.now))
@@ -90,9 +89,11 @@ struct TrashPage: View {
     }
 
     /// The branch's kind: a to-do's box, a folder for one with buds inside, a page otherwise.
-    static func symbol(_ branch: TrashedBranch) -> String {
-        if branch.head.isTodo { return "square" }
-        return branch.inside > 0 ? "folder" : "doc.text"
+    /// The trashed bud's mark: its emoji, else a to-do's square, a folder for a note with buds
+    /// inside, a page for one without.
+    static func mark(_ branch: TrashedBranch) -> BudMark {
+        let kind: PageKind = branch.head.isTodo ? .document : branch.inside > 0 ? .folder : .document
+        return BudMark.of(branch.head, kind: kind)
     }
 
     /// "Trashed Today · 09:14 · 3 inside"; a lone bud has no count.

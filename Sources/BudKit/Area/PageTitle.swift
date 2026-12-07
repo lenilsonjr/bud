@@ -14,8 +14,8 @@ import UIKit
 struct PageTitle<Below: View>: View {
     /// How the emoji is drawn beside the name.
     enum Slot {
-        /// An area's or a folder's: a wide slot, with `placeholder`'s symbol while it has none.
-        case large(placeholder: String)
+        /// An area's or a folder's: a wide slot, with the kind's symbol while it has none.
+        case large(kind: PageKind)
         /// A document's or a project's: the emoji in the title's own size, and none drawn while
         /// it has none; the title's menu chooses one then.
         case inline
@@ -53,7 +53,7 @@ struct PageTitle<Below: View>: View {
             }
         }
         .popover(isPresented: $pickingEmoji) {
-            AreaEmojiPicker(current: emoji, folderIcon: isLarge, choose: { picked in
+            AreaEmojiPicker(current: emoji, fallback: largeKind, choose: { picked in
                 onPickEmoji(picked)
                 closePicker()
             }, cancel: { closePicker() })
@@ -69,10 +69,12 @@ struct PageTitle<Below: View>: View {
 
     private var spacing: CGFloat { isLarge ? 18 : 12 }
 
-    /// An area's or a folder's slot, which falls back to the folder icon.
-    private var isLarge: Bool {
-        if case .large = slot { return true }
-        return false
+    /// An area's or a folder's slot, which falls back to the kind's icon.
+    private var isLarge: Bool { largeKind != nil }
+
+    private var largeKind: PageKind? {
+        if case .large(let kind) = slot { return kind }
+        return nil
     }
 
     /// Closes the picker after a pick or Escape, giving the name field the keyboard back.
@@ -83,13 +85,14 @@ struct PageTitle<Below: View>: View {
 
     @ViewBuilder private var emojiSlot: some View {
         switch slot {
-        case .large(let placeholder):
+        case .large(let kind):
             Button { pickingEmoji = true } label: {
                 Group {
-                    if let emoji {
+                    switch BudMark.of(emoji: emoji, kind: kind) {
+                    case .emoji(let emoji):
                         Text(emoji).font(Theme.font(TextStyle(typeface: .display, size: 44, weight: 400)))
-                    } else {
-                        Image(systemName: placeholder).font(Theme.font(TextStyle(typeface: .display, size: 36, weight: 400))).foregroundStyle(Theme.text2)
+                    case .symbol(let symbol):
+                        Image(systemName: symbol).font(Theme.font(TextStyle(typeface: .display, size: 36, weight: 400))).foregroundStyle(Theme.text2)
                     }
                 }
                 .frame(width: 56)

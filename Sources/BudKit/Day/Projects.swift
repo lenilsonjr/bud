@@ -22,6 +22,12 @@ public struct ProjectSection: Hashable, Sendable, Identifiable {
 
     public var id: Kind { kind }
 
+    /// An area's group wears the area's mark; the others none.
+    public var mark: BudMark? {
+        guard case .area = kind else { return nil }
+        return BudMark.of(emoji: emoji, kind: .area)
+    }
+
     /// `lines` as the tree's `projects(on:)` gives them, in their order within each group. A
     /// project on the day stays with the day even when it repeats.
     public static func sections(

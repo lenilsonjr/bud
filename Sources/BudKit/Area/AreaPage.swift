@@ -148,7 +148,7 @@ struct AreaPage: View {
             }
             HStack(alignment: .center, spacing: 18) {
                 PageTitle(
-                    name: row?.name ?? "", emoji: row?.emoji, slot: .large(placeholder: "folder"),
+                    name: row?.name ?? "", emoji: row?.emoji, slot: .large(kind: store.pageKind(id) == .area ? .area : .folder),
                     asked: store.naming == id, editing: $naming, onTaken: { store.naming = nil },
                     onRename: { store.rename(id, to: $0) }, onPickEmoji: { store.pickEmoji(id, $0) }
                 ) {
@@ -208,11 +208,8 @@ struct AreaPage: View {
     private func rowView(_ row: ListingRow) -> some View {
         let gone = isAway(row)
         let name = HStack(spacing: 10) {
-            Group {
-                if let emoji = row.emoji { Text(emoji) } else { Image(systemName: Self.icon(row.kind)) }
-            }
-            .foregroundStyle(Theme.text2)
-            .frame(width: 20)
+            BudMarkView(mark: BudMark.of(row))
+                .frame(width: 20)
             rowName(row, role: row.kind == .project ? .cardTitle : .body)
         }
         return line(
@@ -320,10 +317,7 @@ struct AreaPage: View {
                 .frame(height: 150)
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             HStack(spacing: 8) {
-                Group {
-                    if let emoji = row.emoji { Text(emoji) } else { Image(systemName: Self.icon(row.kind)) }
-                }
-                .foregroundStyle(Theme.text2)
+                BudMarkView(mark: BudMark.of(row))
                 rowName(row, role: .body)
             }
             Text(card.caption).textRole(.mono).foregroundStyle(Theme.text3).lineLimit(1)
@@ -461,7 +455,7 @@ struct AreaPage: View {
     /// What a card with no preview shows: its icon and its kind.
     func iconPreview(_ row: ListingRow) -> some View {
         VStack(spacing: 10) {
-            Image(systemName: Self.icon(row.kind)).font(Theme.font(TextStyle(typeface: .text, size: 32, weight: 300)))
+            Image(systemName: BudMark.of(row).symbol ?? Self.icon(row.kind)).font(Theme.font(TextStyle(typeface: .text, size: 32, weight: 300)))
                 .foregroundStyle(Theme.text2)
             Text(row.kindText).textRole(.mono).foregroundStyle(Theme.text3).lineLimit(1)
         }
@@ -481,8 +475,8 @@ struct AreaPage: View {
         case .folder: return PageKind.folder.symbol
         case .project: return PageKind.project.symbol
         case .document: return PageKind.document.symbol
-        case .file: return "doc"
-        case .repository: return "arrow.triangle.branch"
+        case .file: return PageKind.symbol(forFile: "")
+        case .repository: return PageKind.repositorySymbol
         }
     }
 
