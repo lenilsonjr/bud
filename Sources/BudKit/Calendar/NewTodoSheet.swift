@@ -3,6 +3,9 @@ import SwiftUI
 #if canImport(UIKit)
 import UIKit
 #endif
+#if os(macOS)
+import AppKit
+#endif
 
 /// The new to-do sheet, opened by New to-do on the calendar and on the day's column: the name
 /// with its slot beside it, the slot's day, start and length, a search over every open to-do
@@ -213,13 +216,15 @@ struct NewTodoButton: View {
     }
 }
 
-/// Opens the new to-do sheet for a spot on the calendar. The nearest `NewTodoHost` keeps one
-/// for its whole life and puts it in the environment, so the spots under it see the same one on
-/// every render and are not drawn again when the host is.
+/// Opens the new to-do sheet, or the new event sheet, for a spot on the calendar. The nearest
+/// `NewTodoHost` keeps one for its whole life and puts it in the environment, so the spots under
+/// it see the same one on every render and are not drawn again when the host is.
 final class NewTodoOpener: ObservableObject {
     struct Pending: Identifiable {
         let id = UUID()
         let here: NewTodoHere
+        /// An event on a calendar's server rather than a to-do.
+        var event = false
     }
 
     @Published var pending: Pending?
@@ -229,10 +234,18 @@ final class NewTodoOpener: ObservableObject {
     func open(_ here: NewTodoHere) {
         pending = Pending(here: here)
     }
+
+    func openEvent(_ here: NewTodoHere) {
+        pending = Pending(here: here, event: true)
+    }
 }
 
 private struct NewTodoOpenerKey: EnvironmentKey {
     static let defaultValue: NewTodoOpener? = nil
+}
+
+private struct NewEventOfferedKey: EnvironmentKey {
+    static let defaultValue = false
 }
 
 extension EnvironmentValues {
@@ -240,22 +253,40 @@ extension EnvironmentValues {
         get { self[NewTodoOpenerKey.self] }
         set { self[NewTodoOpenerKey.self] = newValue }
     }
+
+    /// Whether the spots offer New event here: a calendar account is read on this device.
+    var newEventOffered: Bool {
+        get { self[NewEventOfferedKey.self] }
+        set { self[NewEventOfferedKey.self] = newValue }
+    }
 }
 
-/// Holds the new to-do sheet the spots inside it open: one sheet for a whole calendar, so a
-/// spot holds no presenter of its own. Nothing without a store.
+/// Holds the new to-do and new event sheets the spots inside it open: one sheet for a whole
+/// calendar, so a spot holds no presenter of its own. Nothing without a store.
 struct NewTodoHost: ViewModifier {
     let store: BudStore?
     @StateObject private var opener = NewTodoOpener()
+    /// Whether a calendar account is read here, so the spots offer New event here.
+    @State private var events = false
 
     func body(content: Content) -> some View {
         if let store {
             content
                 .environment(\.newTodoOpener, opener)
+                .environment(\.newEventOffered, events)
                 .onAppear { opener.calendar = store.calendar }
+                .onReceive(store.$sources) { events = NewEventDraft.offered(by: $0) }
                 .sheet(item: $opener.pending) { pending in
-                    NewTodoSheet(store: store, draft: pending.here.draft(now: store.now, calendar: store.calendar)) {
-                        opener.pending = nil
+                    if pending.event {
+                        let calendars = store.soil?.eventCalendars ?? []
+                        EventSheet(
+                            store: store, draft: .at(pending.here, calendars: calendars, now: store.now, calendar: store.calendar),
+                            calendars: calendars
+                        ) { opener.pending = nil }
+                    } else {
+                        NewTodoSheet(store: store, draft: pending.here.draft(now: store.now, calendar: store.calendar)) {
+                            opener.pending = nil
+                        }
                     }
                 }
         } else {
@@ -265,13 +296,15 @@ struct NewTodoHost: ViewModifier {
 }
 
 /// An empty stretch of the calendar: a right-click, a control-click or a long-press offers New
-/// to-do here, and an option-click on a Mac opens the sheet at once. A day cell names its one
+/// to-do here, and New event here when a calendar account is read; an option-click on a Mac
+/// opens the to-do sheet at once, an option-shift-click the event sheet. A day cell names its one
 /// spot; a stretch of hours or days reads the spot under the point with `read`, nil where there
 /// is none. Blocks drawn over the stretch keep their own menu. Nothing outside a host, or in a
 /// still picture.
 struct NewTodoSpot: ViewModifier {
     @Environment(\.newTodoOpener) private var opener
     @Environment(\.stillPicture) private var still
+    @Environment(\.newEventOffered) private var events
     /// The cell's one spot; nil for a stretch read by the point.
     var fixed: NewTodoHere? = nil
     var read: ((CGPoint) -> NewTodoHere?)? = nil
@@ -304,14 +337,10 @@ struct NewTodoSpot: ViewModifier {
         content
             .contentShape(Rectangle())
             #if os(macOS)
-            .contextMenu {
-                Button(NewTodoHere.title, systemImage: "plus") { opener.open(here) }
-            }
-            .gesture(TapGesture().modifiers(.option).onEnded { opener.open(here) })
+            .contextMenu { items({ here }, opener: opener) }
+            .gesture(TapGesture().modifiers(.option).onEnded { optionClick(here, opener: opener) })
             #else
-            .contextMenu {
-                Button(NewTodoHere.title, systemImage: "plus") { opener.open(here) }
-            } preview: {
+            .contextMenu { items({ here }, opener: opener) } preview: {
                 SpotPreview(line: here.line(calendar: opener.calendar))
             }
             #endif
@@ -328,20 +357,30 @@ struct NewTodoSpot: ViewModifier {
                 case .ended: break
                 }
             }
-            .contextMenu {
-                Button(NewTodoHere.title, systemImage: "plus") {
-                    if let point = pointer.point, let here = read(point) { opener.open(here) }
-                }
-            }
+            .contextMenu { items({ pointer.point.flatMap(read) }, opener: opener) }
             .gesture(SpatialTapGesture().modifiers(.option).onEnded { value in
-                if let here = read(value.location) { opener.open(here) }
+                if let here = read(value.location) { optionClick(here, opener: opener) }
             })
+    }
+
+    /// An option-click opens the to-do sheet; with shift too, the event sheet.
+    private func optionClick(_ here: NewTodoHere, opener: NewTodoOpener) {
+        if events, NSEvent.modifierFlags.contains(.shift) { opener.openEvent(here) } else { opener.open(here) }
     }
     #else
     private func stretch(_ content: Content, read: @escaping (CGPoint) -> NewTodoHere?, opener: NewTodoOpener) -> some View {
-        content.overlay { TouchSpotMenu(read: read, opener: opener) }
+        content.overlay { TouchSpotMenu(read: read, opener: opener, events: events) }
     }
     #endif
+
+    /// The menu's items; `here` reads the spot when one is chosen.
+    @ViewBuilder
+    private func items(_ here: @escaping () -> NewTodoHere?, opener: NewTodoOpener) -> some View {
+        Button(NewTodoHere.title, systemImage: "plus") { if let spot = here() { opener.open(spot) } }
+        if events {
+            Button(NewEventDraft.menuTitle, systemImage: "calendar.badge.plus") { if let spot = here() { opener.openEvent(spot) } }
+        }
+    }
 }
 
 /// A menu's preview: the spot's day and time, since the spot itself is blank.
@@ -365,6 +404,7 @@ private struct SpotPreview: View {
 private struct TouchSpotMenu: UIViewRepresentable {
     let read: (CGPoint) -> NewTodoHere?
     let opener: NewTodoOpener
+    let events: Bool
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -378,11 +418,13 @@ private struct TouchSpotMenu: UIViewRepresentable {
     func updateUIView(_ view: UIView, context: Context) {
         context.coordinator.read = read
         context.coordinator.opener = opener
+        context.coordinator.events = events
     }
 
     final class Coordinator: NSObject, UIContextMenuInteractionDelegate {
         var read: ((CGPoint) -> NewTodoHere?)?
         weak var opener: NewTodoOpener?
+        var events = false
         private var location: CGPoint = .zero
 
         func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
@@ -393,10 +435,14 @@ private struct TouchSpotMenu: UIViewRepresentable {
                 let preview = UIHostingController(rootView: SpotPreview(line: line))
                 preview.preferredContentSize = preview.sizeThatFits(in: CGSize(width: 320, height: 80))
                 return preview
-            }, actionProvider: { [weak self] _ in
-                UIMenu(children: [
-                    UIAction(title: NewTodoHere.title, image: UIImage(systemName: "plus")) { _ in self?.opener?.open(here) },
-                ])
+            }, actionProvider: { [weak self, events] _ in
+                var actions = [UIAction(title: NewTodoHere.title, image: UIImage(systemName: "plus")) { _ in self?.opener?.open(here) }]
+                if events {
+                    actions.append(UIAction(title: NewEventDraft.menuTitle, image: UIImage(systemName: "calendar.badge.plus")) { _ in
+                        self?.opener?.openEvent(here)
+                    })
+                }
+                return UIMenu(children: actions)
             })
         }
 

@@ -334,7 +334,7 @@ public final class BudStore: ObservableObject {
     /// The rule of every running repeat, read again whenever the triggers change.
     public private(set) var repeatIndex = RepeatIndex()
     var firing: Task<Void, Never>?
-    private weak var soil: SourceStore?
+    private(set) weak var soil: SourceStore?
     private var keepingLive = false
 
     /// Shows what a source store reads below the soil, starts it reading, and keeps the buds
