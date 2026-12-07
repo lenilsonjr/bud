@@ -283,7 +283,7 @@ extension Tree {
     /// bud the vault keeps at that path, then a file on disk. A path under the vault's folder
     /// is read relative to it.
     public func landing(_ target: String, places: VaultPlaces = VaultPlaces()) -> LinkLanding? {
-        landing(target, index: TitleIndex(self), places: places)
+        landing(target, index: titles, places: places)
     }
 
     func landing(_ target: String, index: TitleIndex, places: VaultPlaces) -> LinkLanding? {

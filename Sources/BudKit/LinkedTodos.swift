@@ -18,7 +18,7 @@ extension Tree {
     /// The to-dos `id` links to from the list lines of its body, in order, each once. A link to
     /// a note, to itself, or to no bud is left out.
     public func linkedTodos(of id: UUID) -> [Bud] {
-        linkedTodos(of: id, index: TitleIndex(self))
+        linkedTodos(of: id, index: titles)
     }
 
     /// The same, with the titles read once by the caller, for a list that asks for many.
@@ -89,7 +89,7 @@ extension Tree {
     public mutating func linkTodo(_ id: UUID, to target: UUID) -> Bool {
         guard id != target, let holder = bud(id), let other = bud(target),
               holder.state != nil, other.state != nil else { return false }
-        let index = TitleIndex(self)
+        let index = titles
         let before = Self.once(linkedLines(in: holder.body, of: id, index: index))
         if before.contains(target) { return true }
         var base = holder.body
@@ -110,7 +110,7 @@ extension Tree {
     /// target is untouched.
     public mutating func unlinkTodo(_ id: UUID, from target: UUID) {
         guard let holder = bud(id) else { return }
-        let found = linkedLines(in: holder.body, of: id, index: TitleIndex(self)).filter { $0.bud.id == target }
+        let found = linkedLines(in: holder.body, of: id, index: titles).filter { $0.bud.id == target }
         guard !found.isEmpty else { return }
         // Split on "\n" alone, so a "\r" before it stays with its line.
         var lines: [String?] = holder.body.unicodeScalars
@@ -128,7 +128,7 @@ extension Tree {
     /// The to-dos inside `id`, one level down: its children that are to-dos, then the to-dos it
     /// links to, each once.
     public func todosInside(_ id: UUID) -> [Bud] {
-        todosInside(id, index: TitleIndex(self))
+        todosInside(id, index: titles)
     }
 
     func todosInside(_ id: UUID, index: TitleIndex) -> [Bud] {
@@ -142,7 +142,7 @@ extension Tree {
     /// The to-dos inside `id`, done out of all, each counted once. Nothing here changes the bud's
     /// own state.
     public func progress(of id: UUID) -> ProgressRecord {
-        progress(of: id, index: TitleIndex(self))
+        progress(of: id, index: titles)
     }
 
     func progress(of id: UUID, index: TitleIndex) -> ProgressRecord {

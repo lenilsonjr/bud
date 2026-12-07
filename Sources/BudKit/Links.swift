@@ -275,7 +275,7 @@ extension Tree {
     /// in any case, then the bud at that path. More than one at the first rank that has any, or
     /// none, is no bud.
     public func resolve(_ target: String) -> UUID? {
-        resolve(target, in: TitleIndex(self))
+        resolve(target, in: titles)
     }
 
     /// `resolve` against titles read once, for a caller that resolves many targets.
@@ -515,12 +515,17 @@ public struct LinkPicker: Equatable, Sendable {
 }
 
 /// Every bud's title, as written and folded, so resolving a link reads no bud twice.
-struct TitleIndex {
+struct TitleIndex: Sendable {
     var exact: [String: [UUID]] = [:]
     var folded: [String: [UUID]] = [:]
 
+    /// The tree's own, read once per tree.
     init(_ tree: Tree) {
-        for bud in tree.buds {
+        self = tree.titles
+    }
+
+    init(buds: [Bud]) {
+        for bud in buds {
             exact[bud.text, default: []].append(bud.id)
             folded[BudLinks.fold(bud.text), default: []].append(bud.id)
         }
@@ -538,21 +543,39 @@ public struct LinkGraph: Equatable, Sendable {
     public init() {}
 
     public init(_ tree: Tree) {
+        var parsed = LinkParses()
+        self.init(tree, parsed: &parsed)
+    }
+
+    /// The same, reading again only the bodies `parsed` has not read as they are now, and
+    /// keeping in it what each body holds for the next read. Titles may have changed, so every
+    /// link is resolved again.
+    public init(_ tree: Tree, parsed: inout LinkParses) {
         var resolved: [String: UUID?] = [:]
-        let index = TitleIndex(tree)
+        let index = tree.titles
+        var kept: [UUID: LinkParses.Entry] = [:]
         for bud in tree.buds where bud.body.contains("[[") {
+            let targets: [String]
+            if let known = parsed.entries[bud.id], known.body == bud.body {
+                targets = known.targets
+            } else {
+                targets = BudLinks.parse(bud.body).map(\.target)
+                parsed.parses += 1
+            }
+            kept[bud.id] = LinkParses.Entry(body: bud.body, targets: targets)
             var seen: Set<UUID> = []
-            for link in BudLinks.parse(bud.body) {
+            for target in targets {
                 let to: UUID?
-                if let known = resolved[link.target] { to = known } else {
-                    to = tree.resolve(link.target, in: index)
-                    resolved[link.target] = to
+                if let known = resolved[target] { to = known } else {
+                    to = tree.resolve(target, in: index)
+                    resolved[target] = to
                 }
                 guard let to, to != bud.id, seen.insert(to).inserted else { continue }
                 out[bud.id, default: []].append(to)
                 into[to, default: []].insert(bud.id)
             }
         }
+        parsed.entries = kept
     }
 
     /// Every bud linked with `id` either way, each with whether the link points away from it.
@@ -561,4 +584,19 @@ public struct LinkGraph: Equatable, Sendable {
         let toward = (into[id] ?? []).subtracting(away).sorted { $0.uuidString < $1.uuidString }
         return away.map { ($0, true) } + toward.map { ($0, false) }
     }
+}
+
+/// The link targets each body was read to hold, by bud, kept between reads of the graph so a
+/// reload reads only the bodies that changed.
+public struct LinkParses: Sendable {
+    struct Entry: Sendable {
+        var body: String
+        var targets: [String]
+    }
+
+    var entries: [UUID: Entry] = [:]
+    /// How many bodies were read so far, for a test that counts them.
+    public fileprivate(set) var parses = 0
+
+    public init() {}
 }

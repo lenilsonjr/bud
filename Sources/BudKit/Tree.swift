@@ -131,9 +131,20 @@ public struct TrashedBranch: Codable, Equatable, Sendable, Identifiable {
 
 /// A plain value: every operation is a small mutation, so the store can persist after each one.
 public struct Tree: Codable, Equatable, Sendable {
-    public var buds: [Bud]
+    public var buds: [Bud] {
+        // Any change to the buds, one field of one bud included, leaves the lookups to be read
+        // again on the next ask.
+        didSet { index = TreeIndex() }
+    }
     /// What was trashed and not yet restored or deleted, oldest first.
     public var trashed: [TrashedBranch]
+    /// Where each bud is and what is under it, read once per value of `buds`: what every lookup
+    /// reads, so none walks the whole tree. Copies of a tree share it until one changes.
+    private var index = TreeIndex()
+
+    private enum CodingKeys: String, CodingKey {
+        case buds, trashed
+    }
 
     public init(buds: [Bud] = [], trashed: [TrashedBranch] = []) {
         self.buds = buds
@@ -147,25 +158,43 @@ public struct Tree: Codable, Equatable, Sendable {
         trashed = try c.decodeIfPresent([TrashedBranch].self, forKey: .trashed) ?? []
     }
 
+    /// Two trees are equal when their buds and their Trash are; the lookups are read from them.
+    public static func == (a: Tree, b: Tree) -> Bool {
+        a.buds == b.buds && a.trashed == b.trashed
+    }
+
+    /// Reads the lookups now, so the first ask after a reload made off the main thread does not
+    /// pay for them on it.
+    public func prepareLookups() {
+        _ = index.lookups(of: buds)
+        _ = index.titles(of: self)
+    }
+
+    /// Where a bud is in `buds`; nil when it is not there.
+    func position(of id: UUID) -> Int? {
+        index.lookups(of: buds).byID[id]
+    }
+
+    /// Every bud's title, as written and folded, read once per tree.
+    var titles: TitleIndex { index.titles(of: self) }
+
     public func bud(_ id: UUID) -> Bud? {
-        buds.first { $0.id == id }
+        position(of: id).map { buds[$0] }
     }
 
     public func children(of id: UUID) -> [Bud] {
-        buds.filter { $0.parent == id }.sorted(by: Self.siblingOrder)
+        index.lookups(of: buds).children[id] ?? []
     }
 
     /// Siblings by their order, then by id so a tie reads the same everywhere.
-    private static func siblingOrder(_ a: Bud, _ b: Bud) -> Bool {
+    static func siblingOrder(_ a: Bud, _ b: Bud) -> Bool {
         (a.order, a.id.uuidString) < (b.order, b.id.uuidString)
     }
 
-    /// Every bud's children in their order, in one pass over the tree: what a walk reads, so it
-    /// does not filter the whole tree at every step.
+    /// Every bud's children in their order: what a walk reads, so it does not filter the whole
+    /// tree at every step.
     func childIndex() -> [UUID: [Bud]] {
-        var index = Dictionary(grouping: buds, by: \.parent)
-        for (parent, kids) in index { index[parent] = kids.sorted(by: Self.siblingOrder) }
-        return index
+        index.lookups(of: buds).children
     }
 
     /// A bud beside `id`, under the same parent, whose title is `title` but for case: the name a
@@ -173,11 +202,11 @@ public struct Tree: Codable, Equatable, Sendable {
     public func sibling(of id: UUID, named title: String) -> Bud? {
         guard let parent = bud(id)?.parent else { return nil }
         let key = title.lowercased()
-        return buds.first { $0.parent == parent && $0.id != id && $0.text.lowercased() == key }
+        return children(of: parent).first { $0.id != id && $0.text.lowercased() == key }
     }
 
     public func hasChildren(_ id: UUID) -> Bool {
-        buds.contains { $0.parent == id }
+        !children(of: id).isEmpty
     }
 
     /// nil for the root; the root for first-layer buds.
@@ -219,8 +248,7 @@ public struct Tree: Codable, Equatable, Sendable {
     }
 
     public func openCount(under id: UUID) -> Int {
-        let open = Set(buds.filter { $0.state == .open }.map(\.id))
-        return descendants(of: id).filter(open.contains).count
+        walk(under: id).filter { $0.state == .open }.count
     }
 
     /// The open to-dos among a bud's own children: the count beside "n inside", so it never
@@ -395,9 +423,11 @@ public struct Tree: Codable, Equatable, Sendable {
     /// Sets the order of a parent's children to the order of `ids`; children not named keep
     /// their places after them.
     public mutating func reorder(_ ids: [UUID], under parent: UUID) {
-        let rest = children(of: parent).map(\.id).filter { !ids.contains($0) }
+        let named = Set(ids)
+        let rest = children(of: parent).map(\.id).filter { !named.contains($0) }
+        let at = index.lookups(of: buds).byID
         for (index, id) in (ids + rest).enumerated() {
-            guard let i = buds.firstIndex(where: { $0.id == id }), buds[i].parent == parent else { continue }
+            guard let i = at[id], buds[i].parent == parent else { continue }
             buds[i].order = Double(index + 1)
         }
     }
@@ -459,7 +489,7 @@ public struct Tree: Codable, Equatable, Sendable {
     /// move under itself or its own descendant, and an unknown bud or parent; true when it moved.
     @discardableResult
     public mutating func move(_ id: UUID, under parent: UUID) -> Bool {
-        guard let i = buds.firstIndex(where: { $0.id == id }) else { return false }
+        guard let i = position(of: id) else { return false }
         guard parent == rootID || parent == inboxID || parent == warehouseID || bud(parent) != nil else { return false }
         guard parent != id, !descendants(of: id).contains(parent) else { return false }
         let last = children(of: parent).last?.order ?? 0
@@ -469,24 +499,24 @@ public struct Tree: Codable, Equatable, Sendable {
     }
 
     public mutating func update(_ id: UUID, text: String, todo: Bool) {
-        guard let i = buds.firstIndex(where: { $0.id == id }) else { return }
+        guard let i = position(of: id) else { return }
         buds[i].text = text
         if todo, buds[i].state == nil { buds[i].state = .open }
         if !todo { buds[i].state = nil }
     }
 
     public mutating func setBody(_ id: UUID, _ body: String) {
-        guard let i = buds.firstIndex(where: { $0.id == id }) else { return }
+        guard let i = position(of: id) else { return }
         buds[i].body = body
     }
 
     public mutating func setWhen(_ id: UUID, _ when: Date?) {
-        guard let i = buds.firstIndex(where: { $0.id == id }) else { return }
+        guard let i = position(of: id) else { return }
         buds[i].when = when
     }
 
     public mutating func setDue(_ id: UUID, _ due: Date?) {
-        guard let i = buds.firstIndex(where: { $0.id == id }) else { return }
+        guard let i = position(of: id) else { return }
         buds[i].due = due
     }
 
@@ -494,31 +524,31 @@ public struct Tree: Codable, Equatable, Sendable {
     /// emoji changes nothing, as every vault refuses it.
     public mutating func setEmoji(_ id: UUID, _ emoji: String?) {
         let emoji = emoji.flatMap { $0.isEmpty ? nil : $0 }
-        guard emoji.map(BudEmoji.isOne) ?? true, let i = buds.firstIndex(where: { $0.id == id }) else { return }
+        guard emoji.map(BudEmoji.isOne) ?? true, let i = position(of: id) else { return }
         buds[i].emoji = emoji
     }
 
     /// How long the bud takes, in minutes; nil clears it. A length outside one minute to a week
     /// changes nothing, as every vault refuses it.
     public mutating func setLength(_ id: UUID, _ minutes: Int?) {
-        guard minutes.map(BudLength.isValid) ?? true, let i = buds.firstIndex(where: { $0.id == id }) else { return }
+        guard minutes.map(BudLength.isValid) ?? true, let i = position(of: id) else { return }
         buds[i].length = minutes
     }
 
     /// The day a finished chapter was closed into the Archive and the area it left; nil clears each.
     public mutating func setClosed(_ id: UUID, _ closed: Date?, from area: UUID?) {
-        guard let i = buds.firstIndex(where: { $0.id == id }) else { return }
+        guard let i = position(of: id) else { return }
         buds[i].closed = closed
         buds[i].closedFrom = area
     }
 
     public mutating func setPinned(_ id: UUID, _ pinned: Bool) {
-        guard let i = buds.firstIndex(where: { $0.id == id }) else { return }
+        guard let i = position(of: id) else { return }
         buds[i].pinned = pinned
     }
 
     public mutating func toggle(_ id: UUID) {
-        guard let i = buds.firstIndex(where: { $0.id == id }), let state = buds[i].state else { return }
+        guard let i = position(of: id), let state = buds[i].state else { return }
         buds[i].state = state == .done ? .open : .done
     }
 
@@ -527,12 +557,14 @@ public struct Tree: Codable, Equatable, Sendable {
     /// Closing never cascades on its own: the caller asks.
     @discardableResult
     public mutating func close(_ id: UUID, cascade: Bool) -> [UUID] {
-        guard let i = buds.firstIndex(where: { $0.id == id }), buds[i].state == .open else { return [] }
+        guard let i = position(of: id), buds[i].state == .open else { return [] }
+        let at = index.lookups(of: buds).byID
+        let below = cascade ? descendants(of: id) : []
         buds[i].state = .done
         var changed = [id]
         guard cascade else { return changed }
-        for inside in descendants(of: id) {
-            guard let j = buds.firstIndex(where: { $0.id == inside }), buds[j].state == .open else { continue }
+        for inside in below {
+            guard let j = at[inside], buds[j].state == .open else { continue }
             buds[j].state = .done
             changed.append(inside)
         }
@@ -541,8 +573,9 @@ public struct Tree: Codable, Equatable, Sendable {
 
     /// Sets closed to-dos back to open; anything else is left alone.
     public mutating func reopen(_ ids: [UUID]) {
+        let at = index.lookups(of: buds).byID
         for id in ids {
-            guard let i = buds.firstIndex(where: { $0.id == id }), buds[i].state == .done else { continue }
+            guard let i = at[id], buds[i].state == .done else { continue }
             buds[i].state = .open
         }
     }
@@ -573,7 +606,7 @@ public struct Tree: Codable, Equatable, Sendable {
         trashed.removeAll { ids.contains($0.id) }
         var next = (children(of: rootID).last?.order ?? 0) + 1
         for var bud in branch where !present.contains(bud.id) {
-            let parentKnown = [rootID, inboxID, warehouseID].contains(bud.parent) || ids.contains(bud.parent) || self.bud(bud.parent) != nil
+            let parentKnown = [rootID, inboxID, warehouseID].contains(bud.parent) || ids.contains(bud.parent) || present.contains(bud.parent)
             if !parentKnown {
                 bud.parent = rootID
                 bud.order = next
@@ -670,5 +703,43 @@ public struct Tree: Codable, Equatable, Sendable {
         add("Three paper weights to compare", todo: false, under: printer.id)
         capture("A recipe to try for the first issue", source: "iphone", created: now)
         return t
+    }
+}
+
+/// A tree's lookups, read from its buds the first time one asks and kept until they change. A
+/// class, so a tree's copies share what one of them read; the lock keeps two threads from
+/// reading it at once.
+final class TreeIndex: @unchecked Sendable {
+    struct Lookups {
+        /// Where each bud is in `buds`, the first one when an id is there twice.
+        var byID: [UUID: Int] = [:]
+        /// Each bud's children in their order.
+        var children: [UUID: [Bud]] = [:]
+    }
+
+    private let lock = NSLock()
+    private var read: Lookups?
+    private var titleIndex: TitleIndex?
+
+    func lookups(of buds: [Bud]) -> Lookups {
+        lock.lock()
+        defer { lock.unlock() }
+        if let read { return read }
+        var made = Lookups()
+        made.byID.reserveCapacity(buds.count)
+        for (i, bud) in buds.enumerated() where made.byID[bud.id] == nil { made.byID[bud.id] = i }
+        made.children = Dictionary(grouping: buds, by: \.parent)
+        for (parent, kids) in made.children { made.children[parent] = kids.sorted(by: Tree.siblingOrder) }
+        read = made
+        return made
+    }
+
+    func titles(of tree: Tree) -> TitleIndex {
+        lock.lock()
+        defer { lock.unlock() }
+        if let titleIndex { return titleIndex }
+        let made = TitleIndex(buds: tree.buds)
+        titleIndex = made
+        return made
     }
 }
