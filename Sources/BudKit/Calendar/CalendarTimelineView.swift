@@ -270,19 +270,17 @@ struct CalendarTimelineView: View {
         .accessibilityHidden(true)
     }
 
-    /// Under the rows, a strip down each day that offers New to-do here; the bars and points
-    /// over it keep theirs.
+    /// Under the rows, the chart offers New to-do here on the day under the pointer; the bars
+    /// and points over it keep their own.
     private var daySpots: some View {
         HStack(spacing: 0) {
             Color.clear.frame(width: labelColumn)
             GeometryReader { geo in
-                ZStack(alignment: .topLeading) {
-                    ForEach(0..<timeline.days, id: \.self) { day in
-                        Color.clear
-                            .frame(width: dayWidth(in: geo.size.width), height: geo.size.height)
-                            .newTodoSpot(NewTodoHere(day: timeline.date(ofDay: day)))
-                            .offset(x: x(day, in: geo.size.width))
-                    }
+                let timeline = timeline, width = geo.size.width
+                Color.clear.newTodoSpot { point in
+                    guard width > 0, point.x >= 0, point.x < width else { return nil }
+                    let day = min(timeline.days - 1, Int(point.x / width * CGFloat(timeline.days)))
+                    return NewTodoHere(day: timeline.date(ofDay: day))
                 }
             }
         }

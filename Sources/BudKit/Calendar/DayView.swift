@@ -144,7 +144,6 @@ struct HoursView: View {
         let span = hourHeight * CGFloat(plan.hourCount)
         let height = span + 2 * Self.topInset
         func y(_ minutes: Int) -> CGFloat { Self.topInset + CGFloat(plan.position(ofMinutes: minutes)) * span }
-        let cells = NewTodoHere.cells(firstHour: plan.firstHour, lastHour: plan.lastHour)
         return ZStack(alignment: .topLeading) {
             ForEach(Array(plan.days.enumerated()), id: \.offset) { index, day in
                 if day.isWeekend {
@@ -165,15 +164,16 @@ struct HoursView: View {
             ForEach(1..<max(1, plan.days.count), id: \.self) { index in
                 Theme.line.frame(width: 1, height: height).offset(x: gutter + CGFloat(index) * columnWidth)
             }
-            // Each quarter hour of each day offers New to-do here; the blocks over it keep theirs.
-            ForEach(Array(plan.days.enumerated()), id: \.offset) { index, day in
-                ForEach(cells, id: \.start) { cell in
-                    Color.clear
-                        .frame(width: max(0, columnWidth), height: CGFloat(cell.bottom - cell.top) * span)
-                        .newTodoSpot(NewTodoHere(day: day.date, start: cell.start))
-                        .offset(x: gutter + CGFloat(index) * columnWidth, y: Self.topInset + CGFloat(cell.top) * span)
+            // The empty hours offer New to-do here at the slot a drop there would take; the
+            // blocks over them keep their own menu.
+            Color.clear
+                .frame(width: max(0, width - gutter), height: height)
+                .newTodoSpot { point in
+                    plan.slot(
+                        atX: point.x, width: width - gutter, fraction: Double((point.y - Self.topInset) / span), length: HourSlot.defaultLength
+                    ).map { NewTodoHere($0) }
                 }
-            }
+                .offset(x: gutter)
             ForEach(plan.blocks) { block in
                 let room = min(columnWidth, blockWidth ?? columnWidth) - 2 * Self.blockInset
                 let laneWidth = room / CGFloat(block.lanes)
@@ -213,6 +213,7 @@ struct HoursView: View {
                 }
                 .frame(width: across + 8, height: 8)
                 .offset(x: gutter + CGFloat(now.column) * columnWidth - 8, y: y(now.minutes) - 4)
+                .allowsHitTesting(false)
                 .accessibilityLabel("Now, \(CalendarDays.time(now.minutes))")
             }
         }
