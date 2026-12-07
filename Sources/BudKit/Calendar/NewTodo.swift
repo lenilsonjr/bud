@@ -137,7 +137,9 @@ extension Tree {
 }
 
 /// A spot on the calendar that offers "New to-do here": a day, and the minute it starts when
-/// the spot sits in the hours. A spot that holds a block shows the block's own menu instead.
+/// the spot sits in the hours. The hours read the spot under the pointer the way a drop there
+/// reads it, so it is the slot a dropped to-do would take. A spot that holds a block shows the
+/// block's own menu instead.
 public struct NewTodoHere: Equatable, Sendable {
     /// The menu item's name.
     public static let title = "New to-do here"
@@ -152,34 +154,22 @@ public struct NewTodoHere: Equatable, Sendable {
         self.start = start
     }
 
-    /// The draft the sheet opens with: an hour from the spot's start, snapped and kept inside
-    /// the day as a drop is; a day cell with no hours reads as New to-do does on that day.
+    /// The spot a drop slot names: its day and its start.
+    public init(_ slot: HourSlot) {
+        self.init(day: slot.day, start: slot.start)
+    }
+
+    /// The draft the sheet opens with: an hour from the spot's start, kept inside the day as a
+    /// drop is; a day cell with no hours reads as New to-do does on that day.
     public func draft(now: Date, calendar: Calendar) -> NewTodoDraft {
         guard let start else { return .on(day, now: now, calendar: calendar) }
         return NewTodoDraft(slot: .drop(on: day, at: start, length: HourSlot.defaultLength, calendar: calendar))
     }
 
-    /// One quarter hour's place down hours that run from `firstHour` to `lastHour`: the start it
-    /// gives, and its top and bottom as shares of the hours drawn. Each reaches half a quarter
-    /// either side of its start, so the one under the pointer is the quarter a drop there would
-    /// snap to.
-    public struct Cell: Hashable, Sendable {
-        public let start: Int
-        public let top: Double
-        public let bottom: Double
-    }
-
-    /// The quarter hours from `firstHour` to `lastHour`, the last line's included where the
-    /// day still has one after it.
-    public static func cells(firstHour: Int, lastHour: Int) -> [Cell] {
-        let low = firstHour * 60, high = lastHour * 60
-        guard high > low else { return [] }
-        let span = Double(high - low)
-        let half = Double(HourSlot.step) / 2
-        return stride(from: low, through: min(high, 24 * 60 - HourSlot.step), by: HourSlot.step).compactMap { start in
-            let top = max(Double(low), Double(start) - half), bottom = min(Double(high), Double(start) + half)
-            guard bottom > top else { return nil }
-            return Cell(start: start, top: (top - Double(low)) / span, bottom: (bottom - Double(low)) / span)
-        }
+    /// The spot as the menu's preview writes it: "Tue 3 Nov 14:00", or "Tue 3 Nov" with no
+    /// hours.
+    public func line(calendar: Calendar) -> String {
+        let day = DayText.formatter(template: "EEE d MMM", calendar: calendar).string(from: self.day)
+        return start.map { "\(day) \(CalendarDays.time($0))" } ?? day
     }
 }

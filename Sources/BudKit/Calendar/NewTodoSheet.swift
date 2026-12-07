@@ -1,5 +1,8 @@
 #if canImport(SwiftUI) && !os(tvOS)
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 
 /// The new to-do sheet, opened by New to-do on the calendar and on the day's column: the name
 /// with its slot beside it, the slot's day, start and length, a search over every open to-do
@@ -210,15 +213,32 @@ struct NewTodoButton: View {
     }
 }
 
-/// Opens the new to-do sheet for a spot on the calendar; the nearest `NewTodoHost` sets it.
-private struct NewTodoHereKey: EnvironmentKey {
-    static let defaultValue: ((NewTodoHere) -> Void)? = nil
+/// Opens the new to-do sheet for a spot on the calendar. The nearest `NewTodoHost` keeps one
+/// for its whole life and puts it in the environment, so the spots under it see the same one on
+/// every render and are not drawn again when the host is.
+final class NewTodoOpener: ObservableObject {
+    struct Pending: Identifiable {
+        let id = UUID()
+        let here: NewTodoHere
+    }
+
+    @Published var pending: Pending?
+    /// The calendar the spots' days are read in, for the menu's preview.
+    var calendar = Calendar.current
+
+    func open(_ here: NewTodoHere) {
+        pending = Pending(here: here)
+    }
+}
+
+private struct NewTodoOpenerKey: EnvironmentKey {
+    static let defaultValue: NewTodoOpener? = nil
 }
 
 extension EnvironmentValues {
-    var newTodoHere: ((NewTodoHere) -> Void)? {
-        get { self[NewTodoHereKey.self] }
-        set { self[NewTodoHereKey.self] = newValue }
+    var newTodoOpener: NewTodoOpener? {
+        get { self[NewTodoOpenerKey.self] }
+        set { self[NewTodoOpenerKey.self] = newValue }
     }
 }
 
@@ -226,21 +246,17 @@ extension EnvironmentValues {
 /// spot holds no presenter of its own. Nothing without a store.
 struct NewTodoHost: ViewModifier {
     let store: BudStore?
-    @State private var pending: Pending?
-
-    struct Pending: Identifiable {
-        let id = UUID()
-        let draft: NewTodoDraft
-    }
+    @StateObject private var opener = NewTodoOpener()
 
     func body(content: Content) -> some View {
         if let store {
             content
-                .environment(\.newTodoHere, { here in
-                    pending = Pending(draft: here.draft(now: store.now, calendar: store.calendar))
-                })
-                .sheet(item: $pending) { pending in
-                    NewTodoSheet(store: store, draft: pending.draft) { self.pending = nil }
+                .environment(\.newTodoOpener, opener)
+                .onAppear { opener.calendar = store.calendar }
+                .sheet(item: $opener.pending) { pending in
+                    NewTodoSheet(store: store, draft: pending.here.draft(now: store.now, calendar: store.calendar)) {
+                        opener.pending = nil
+                    }
                 }
         } else {
             content
@@ -248,36 +264,166 @@ struct NewTodoHost: ViewModifier {
     }
 }
 
-/// An empty spot on the calendar: a right-click, a control-click or a long-press offers New
-/// to-do here, and an option-click on a Mac opens the sheet at once. Blocks drawn over the spot
-/// keep their own menu. Nothing outside a host, or in a still picture.
+/// An empty stretch of the calendar: a right-click, a control-click or a long-press offers New
+/// to-do here, and an option-click on a Mac opens the sheet at once. A day cell names its one
+/// spot; a stretch of hours or days reads the spot under the point with `read`, nil where there
+/// is none. Blocks drawn over the stretch keep their own menu. Nothing outside a host, or in a
+/// still picture.
 struct NewTodoSpot: ViewModifier {
-    @Environment(\.newTodoHere) private var open
+    @Environment(\.newTodoOpener) private var opener
     @Environment(\.stillPicture) private var still
-    let here: NewTodoHere
+    /// The cell's one spot; nil for a stretch read by the point.
+    var fixed: NewTodoHere? = nil
+    var read: ((CGPoint) -> NewTodoHere?)? = nil
+    #if os(macOS)
+    /// Where the pointer last was, for the menu to read when it is chosen. A class, so the
+    /// pointer moving draws nothing again.
+    @State private var pointer = Pointer()
+
+    final class Pointer {
+        var point: CGPoint?
+    }
+    #endif
 
     func body(content: Content) -> some View {
-        if let open, !still {
-            content
-                .contentShape(Rectangle())
-                .contextMenu {
-                    Button(NewTodoHere.title, systemImage: "plus") { open(here) }
-                }
-                #if os(macOS)
-                .gesture(TapGesture().modifiers(.option).onEnded { open(here) })
-                #endif
+        if let opener, !still {
+            if let fixed {
+                cell(content, here: fixed, opener: opener)
+            } else if let read {
+                stretch(content, read: read, opener: opener)
+            } else {
+                content
+            }
         } else {
             content
         }
     }
+
+    /// A day cell: the menu, with the day as its preview on a touch screen.
+    private func cell(_ content: Content, here: NewTodoHere, opener: NewTodoOpener) -> some View {
+        content
+            .contentShape(Rectangle())
+            #if os(macOS)
+            .contextMenu {
+                Button(NewTodoHere.title, systemImage: "plus") { opener.open(here) }
+            }
+            .gesture(TapGesture().modifiers(.option).onEnded { opener.open(here) })
+            #else
+            .contextMenu {
+                Button(NewTodoHere.title, systemImage: "plus") { opener.open(here) }
+            } preview: {
+                SpotPreview(line: here.line(calendar: opener.calendar))
+            }
+            #endif
+    }
+
+    #if os(macOS)
+    private func stretch(_ content: Content, read: @escaping (CGPoint) -> NewTodoHere?, opener: NewTodoOpener) -> some View {
+        let pointer = pointer
+        return content
+            .contentShape(Rectangle())
+            .onContinuousHover(coordinateSpace: .local) { phase in
+                switch phase {
+                case .active(let point): pointer.point = point
+                case .ended: break
+                }
+            }
+            .contextMenu {
+                Button(NewTodoHere.title, systemImage: "plus") {
+                    if let point = pointer.point, let here = read(point) { opener.open(here) }
+                }
+            }
+            .gesture(SpatialTapGesture().modifiers(.option).onEnded { value in
+                if let here = read(value.location) { opener.open(here) }
+            })
+    }
+    #else
+    private func stretch(_ content: Content, read: @escaping (CGPoint) -> NewTodoHere?, opener: NewTodoOpener) -> some View {
+        content.overlay { TouchSpotMenu(read: read, opener: opener) }
+    }
+    #endif
 }
+
+/// A menu's preview: the spot's day and time, since the spot itself is blank.
+private struct SpotPreview: View {
+    let line: String
+
+    var body: some View {
+        Text(line)
+            .textStyle(TextStyle(typeface: .mono, size: 13, weight: 500))
+            .foregroundStyle(Theme.leaf)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(Theme.surface)
+    }
+}
+
+#if !os(macOS)
+/// The long-press menu of an empty stretch on a touch screen. UIKit's menu says where the
+/// finger is, which SwiftUI's does not; its preview is the spot's day and time, since the
+/// stretch itself is blank. Pans still scroll the hours under it.
+private struct TouchSpotMenu: UIViewRepresentable {
+    let read: (CGPoint) -> NewTodoHere?
+    let opener: NewTodoOpener
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.backgroundColor = .clear
+        view.addInteraction(UIContextMenuInteraction(delegate: context.coordinator))
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {
+        context.coordinator.read = read
+        context.coordinator.opener = opener
+    }
+
+    final class Coordinator: NSObject, UIContextMenuInteractionDelegate {
+        var read: ((CGPoint) -> NewTodoHere?)?
+        weak var opener: NewTodoOpener?
+        private var location: CGPoint = .zero
+
+        func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
+            guard let here = read?(location) else { return nil }
+            self.location = location
+            let line = here.line(calendar: opener?.calendar ?? .current)
+            return UIContextMenuConfiguration(identifier: nil, previewProvider: {
+                let preview = UIHostingController(rootView: SpotPreview(line: line))
+                preview.preferredContentSize = preview.sizeThatFits(in: CGSize(width: 320, height: 80))
+                return preview
+            }, actionProvider: { [weak self] _ in
+                UIMenu(children: [
+                    UIAction(title: NewTodoHere.title, image: UIImage(systemName: "plus")) { _ in self?.opener?.open(here) },
+                ])
+            })
+        }
+
+        /// The menu grows from the finger, not from the whole blank stretch.
+        func contextMenuInteraction(
+            _ interaction: UIContextMenuInteraction, configuration: UIContextMenuConfiguration,
+            highlightPreviewForItemWithIdentifier identifier: any NSCopying
+        ) -> UITargetedPreview? {
+            guard let view = interaction.view else { return nil }
+            let parameters = UIPreviewParameters()
+            parameters.backgroundColor = .clear
+            parameters.visiblePath = UIBezierPath(roundedRect: CGRect(x: location.x - 2, y: location.y - 2, width: 4, height: 4), cornerRadius: 2)
+            return UITargetedPreview(view: view, parameters: parameters)
+        }
+    }
+}
+#endif
 
 extension View {
     /// Hosts the new to-do sheet for the spots inside.
     func newTodoHost(_ store: BudStore?) -> some View { modifier(NewTodoHost(store: store)) }
 
-    /// Makes this an empty spot that offers New to-do here.
-    func newTodoSpot(_ here: NewTodoHere) -> some View { modifier(NewTodoSpot(here: here)) }
+    /// Makes this an empty stretch whose spots offer New to-do here, read from the point.
+    func newTodoSpot(_ read: @escaping (CGPoint) -> NewTodoHere?) -> some View { modifier(NewTodoSpot(read: read)) }
+
+    /// Makes this an empty day cell that offers New to-do here on its day.
+    func newTodoSpot(_ here: NewTodoHere) -> some View { modifier(NewTodoSpot(fixed: here)) }
 }
 
 /// Hours that take a dragged to-do: dropped at a point, it gets the slot there. `slot` reads

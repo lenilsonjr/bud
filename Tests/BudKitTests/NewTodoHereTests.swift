@@ -1,8 +1,8 @@
 import XCTest
 @testable import BudKit
 
-/// New to-do here on an empty spot of the calendar: the menu item, the quarter hours down the
-/// hours that each give a start the way a drop does, and the slot the sheet opens with.
+/// New to-do here on an empty spot of the calendar: the menu item, the spot read the way a drop
+/// there reads it, the slot the sheet opens with, and the preview's line.
 final class NewTodoHereTests: XCTestCase {
     private var calendar: Calendar {
         var c = Calendar(identifier: .gregorian)
@@ -52,37 +52,36 @@ final class NewTodoHereTests: XCTestCase {
         XCTAssertEqual(NewTodoHere(day: at(5)).draft(now: now, calendar: calendar).slot.start, 9 * 60)
     }
 
-    func testTheHoursSplitIntoQuarterHoursAroundEachStart() {
-        let cells = NewTodoHere.cells(firstHour: 8, lastHour: 20)
-        XCTAssertEqual(cells.count, 12 * 4 + 1)
-        XCTAssertEqual(cells.first, NewTodoHere.Cell(start: 8 * 60, top: 0, bottom: 7.5 / 720))
-        XCTAssertEqual(cells.last, NewTodoHere.Cell(start: 20 * 60, top: 712.5 / 720, bottom: 1))
-        XCTAssertEqual(cells[4].start, 9 * 60)
-        XCTAssertEqual(cells[4].top, 52.5 / 720, accuracy: 1e-9)
-        XCTAssertEqual(cells[4].bottom, 67.5 / 720, accuracy: 1e-9)
-        for (a, b) in zip(cells, cells.dropFirst()) {
-            XCTAssertEqual(a.bottom, b.top, accuracy: 1e-9, "The cells meet, leaving no gap")
+    func testASpotInTheHoursIsTheSlotADropThereTakes() {
+        let day = at(5)
+        for fraction in [0.0, 0.31, 0.5, 0.77, 1.0] {
+            let drop = HourSlot.drop(on: day, atFraction: fraction, firstHour: 8, lastHour: 20, length: HourSlot.defaultLength, calendar: calendar)!
+            let draft = NewTodoHere(drop).draft(now: now, calendar: calendar)
+            XCTAssertEqual(draft.slot, drop, "At \(fraction)")
+        }
+        XCTAssertNil(HourSlot.drop(on: day, atFraction: 1.01, firstHour: 8, lastHour: 20, length: nil, calendar: calendar), "No spot below the hours")
+    }
+
+    func testTheBottomOfADayToMidnightOffersTheLastQuarter() {
+        for fraction in [0.995, 0.999, 1.0] {
+            let drop = HourSlot.drop(on: at(5), atFraction: fraction, firstHour: 0, lastHour: 24, length: HourSlot.defaultLength, calendar: calendar)
+            XCTAssertEqual(drop.map { NewTodoHere($0).draft(now: now, calendar: calendar).slot.start }, 23 * 60 + 45, "At \(fraction)")
         }
     }
 
-    func testTheCellUnderAPointGivesTheStartADropThereWould() {
-        let cells = NewTodoHere.cells(firstHour: 7, lastHour: 21)
-        for step in 0...997 {
-            let fraction = Double(step) / 997
-            guard let cell = cells.first(where: { $0.top <= fraction && fraction < $0.bottom }) ?? (fraction == 1 ? cells.last : nil) else {
-                return XCTFail("No cell at \(fraction)")
-            }
-            let drop = HourSlot.drop(on: at(5), atFraction: fraction, firstHour: 7, lastHour: 21, length: nil, calendar: calendar)
-            XCTAssertEqual(cell.start, drop?.start, "At \(fraction)")
-        }
+    func testTheRailReadsItsSpotThroughItsDrop() throws {
+        let plan = CalendarDays(from: at(5), days: 1, now: now, entries: [], state: CalendarState(), calendar: calendar)
+        let column = DayColumn(plan)
+        let slot = try XCTUnwrap(column.railSlot(atFraction: 0.5, length: HourSlot.defaultLength))
+        XCTAssertEqual(slot.length, 60)
+        let draft = NewTodoHere(slot).draft(now: now, calendar: calendar)
+        XCTAssertEqual(draft.slot, slot)
+        XCTAssertEqual(draft.slot.day, at(5))
     }
 
-    func testAColumnToMidnightHasNoCellAtMidnight() {
-        let cells = NewTodoHere.cells(firstHour: 0, lastHour: 24)
-        XCTAssertEqual(cells.first?.start, 0)
-        XCTAssertEqual(cells.last?.start, 23 * 60 + 45)
-        XCTAssertEqual(cells.last?.bottom ?? 0, (23 * 60 + 52.5) / (24 * 60), accuracy: 1e-9)
-        XCTAssertEqual(NewTodoHere.cells(firstHour: 9, lastHour: 9), [])
+    func testThePreviewNamesTheDayAndTime() {
+        XCTAssertEqual(NewTodoHere(day: at(3), start: 14 * 60).line(calendar: calendar), "Tue 3 Nov 14:00")
+        XCTAssertEqual(NewTodoHere(day: at(5)).line(calendar: calendar), "Thu 5 Nov")
     }
 
     func testATimelineDayReadsAsItsDate() throws {
