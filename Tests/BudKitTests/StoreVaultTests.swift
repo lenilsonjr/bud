@@ -15,6 +15,13 @@ final class StoreVaultTests: XCTestCase {
 
     private func titles(_ records: [BudRecord]) -> Set<String> { Set(records.map(\.title)) }
 
+    /// Waits until `condition` holds, for up to two seconds, so a slow runner gets the time it
+    /// needs and a fast one none more.
+    private func until(_ condition: () -> Bool) async {
+        let end = Date().addingTimeInterval(2)
+        while !condition(), Date() < end { try? await Task.sleep(nanoseconds: 5_000_000) }
+    }
+
     /// The store reads the time from its device store: the seed, a capture and `now` all agree.
     func testAStoreOnAFixedClockSeedsCapturesAndReadsThatMoment() throws {
         let clock: @Sendable () -> Date = { Tree.stillNow }
@@ -346,12 +353,12 @@ final class StoreVaultTests: XCTestCase {
 
     func testOneChangedFileReloadsThatBudAlone() async throws {
         let (store, vault) = await loaded()
-        try await Task.sleep(for: .milliseconds(100))
+        await until { store.refreshesWaiting == 0 }
         let name = try XCTUnwrap(store.tree.walk(under: rootID).first { $0.text == "Pick a name" })
         let roadmap = try XCTUnwrap(store.tree.children(of: rootID).first { $0.text == "Q4 roadmap" })
         await vault.resetCounts()
         await vault.externalChange { $0.setBody(name.id, "Ask the [[Q4 roadmap]] first.") }
-        try await Task.sleep(for: .milliseconds(300))
+        await until { store.tree.bud(name.id)?.body == "Ask the [[Q4 roadmap]] first." && store.refreshesWaiting == 0 }
         let read = await vault.budsRead
         let snapshots = await vault.snapshotsTaken
         XCTAssertEqual(read, [name.path])
