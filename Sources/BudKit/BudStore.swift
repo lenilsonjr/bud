@@ -344,6 +344,8 @@ public final class BudStore: ObservableObject {
     @Published public var calendarDate: Date? = nil {
         didSet { if calendarDate != oldValue { askForCalendarRange() } }
     }
+    /// True while one change sets the calendar's date and range together, so it asks once, at the end.
+    var holdingCalendarAsk = false
     /// How each planted bud stands with its source, by its `from` key, as the device that keeps
     /// it live last saw it.
     @Published public var marks: [String: SourceMark] = [:]

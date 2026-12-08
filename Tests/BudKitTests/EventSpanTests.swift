@@ -11,6 +11,10 @@ final class SpanServer: HTTP, @unchecked Sendable {
     private var events: [(uid: String, start: Date)]
     private var token = "1"
     private(set) var spans: [DateInterval] = []
+    /// How long a report takes to answer, and the most reports answered at once.
+    var delay: Duration = .zero
+    private var running = 0
+    private(set) var mostAtOnce = 0
 
     init(_ events: [(uid: String, start: Date)]) {
         self.events = events
@@ -27,6 +31,17 @@ final class SpanServer: HTTP, @unchecked Sendable {
     }
 
     func exchange(_ request: URLRequest) async throws -> HTTPReply {
+        guard request.httpMethod == "REPORT", delay > .zero else { return answer(request) }
+        lock.withLock {
+            running += 1
+            mostAtOnce = max(mostAtOnce, running)
+        }
+        try? await Task.sleep(for: delay)
+        defer { lock.withLock { running -= 1 } }
+        return answer(request)
+    }
+
+    private func answer(_ request: URLRequest) -> HTTPReply {
         lock.withLock {
             let body = String(decoding: request.httpBody ?? Data(), as: UTF8.self)
             guard request.httpMethod == "REPORT", let span = Self.span(in: body) else {
@@ -77,27 +92,32 @@ final class EventSpanTests: XCTestCase {
         let span = EventSpan.initial(now: now, calendar: utc)
         let week = DateInterval(start: at(2027, 2, 15), end: at(2027, 2, 22))
         XCTAssertEqual(EventSpan.widened(span, toCover: week, now: now, calendar: utc), DateInterval(start: at(2026, 10, 1), end: at(2027, 3, 1)))
-        let past = DateInterval(start: at(2026, 6, 30), end: at(2026, 7, 1))
+        let past = CalendarRange.day.interval(containing: at(2026, 6, 30), calendar: utc)
         XCTAssertEqual(EventSpan.widened(span, toCover: past, now: now, calendar: utc), DateInterval(start: at(2026, 6, 1), end: at(2027, 1, 1)))
         XCTAssertEqual(EventSpan.widened(span, toCover: span, now: now, calendar: utc), span, "a span that holds it stays")
     }
 
-    func testASpanNeverPassesTwoYearsAndAlwaysHoldsToday() {
+    func testASpanNeverPassesTwoYearsAndKeepsTheAskAndTodaysMonth() {
         let now = at(2026, 11, 5, 15)
+        let wide = DateInterval(start: at(2025, 1, 1), end: at(2027, 1, 1))
+        let ahead = EventSpan.widened(wide, toCover: DateInterval(start: at(2028, 10, 10), end: at(2028, 10, 11)), now: now, calendar: utc)
+        XCTAssertEqual(ahead, DateInterval(start: at(2026, 11, 1), end: at(2028, 11, 1)), "an ask ahead keeps the ask and drops the months behind")
         let span = EventSpan.initial(now: now, calendar: utc)
-        let farBack = DateInterval(start: at(2022, 3, 1), end: at(2022, 4, 1))
-        let back = EventSpan.widened(span, toCover: farBack, now: now, calendar: utc)
-        XCTAssertEqual(back, DateInterval(start: at(2025, 1, 1), end: at(2027, 1, 1)), "the end furthest from today comes in")
-        let farOn = DateInterval(start: at(2030, 3, 1), end: at(2030, 4, 1))
-        let on = EventSpan.widened(span, toCover: farOn, now: now, calendar: utc)
-        XCTAssertEqual(on, DateInterval(start: at(2026, 10, 1), end: at(2028, 10, 1)))
-        let both = EventSpan.widened(span, toCover: DateInterval(start: at(2020, 1, 1), end: at(2033, 1, 1)), now: now, calendar: utc)
-        for wide in [back, on, both] {
-            XCTAssertLessThanOrEqual(wide.end, utc.date(byAdding: .year, value: 2, to: wide.start)!)
-            XCTAssertTrue(wide.start <= now && now < wide.end, "\(wide) holds today")
+        let farOn = EventSpan.widened(span, toCover: DateInterval(start: at(2028, 3, 1), end: at(2028, 4, 1)), now: now, calendar: utc)
+        XCTAssertEqual(farOn, DateInterval(start: at(2026, 10, 1), end: at(2028, 4, 1)), "inside two years: nothing goes")
+        let late = DateInterval(start: at(2026, 10, 1), end: at(2028, 4, 1))
+        let behind = EventSpan.widened(late, toCover: DateInterval(start: at(2025, 2, 3), end: at(2025, 2, 4)), now: now, calendar: utc)
+        XCTAssertEqual(behind, DateInterval(start: at(2025, 2, 1), end: at(2027, 2, 1)), "an ask behind keeps the ask and drops the months ahead")
+        for result in [ahead, farOn, behind] {
+            XCTAssertLessThanOrEqual(result.end, utc.date(byAdding: .year, value: 2, to: result.start)!)
+            XCTAssertTrue(result.start <= now && now < result.end, "\(result) holds today")
         }
-        let elsewhere = EventSpan.bounded(DateInterval(start: at(2029, 1, 1), end: at(2029, 2, 1)), now: now, calendar: utc)
-        XCTAssertTrue(elsewhere.start <= now && now < elsewhere.end, "a span without today takes it in")
+        let tooFar = EventSpan.widened(span, toCover: DateInterval(start: at(2029, 3, 1), end: at(2029, 4, 1)), now: now, calendar: utc)
+        XCTAssertEqual(tooFar, span, "an ask that cannot fit with today's month leaves the span")
+        let tooLong = EventSpan.widened(span, toCover: DateInterval(start: at(2020, 1, 1), end: at(2033, 1, 1)), now: now, calendar: utc)
+        XCTAssertEqual(tooLong, span)
+        let stale = EventSpan.widened(DateInterval(start: at(2026, 1, 1), end: at(2026, 4, 1)), toCover: EventSpan.initial(now: now, calendar: utc), now: now, calendar: utc)
+        XCTAssertEqual(stale, DateInterval(start: at(2026, 1, 1), end: at(2027, 1, 1)), "a span the days left behind takes today's months in")
     }
 }
 
@@ -129,7 +149,7 @@ final class CalendarSpanStoreTests: XCTestCase {
     }
 
     private func titles(_ store: SourceStore) -> [String] {
-        (store.accounts.first?.items.map(\.title) ?? []).sorted()
+        (store.accounts.first?.events?.map(\.title) ?? []).sorted()
     }
 
     func testPastDaysAndEarlierTodayShowWhatTheServerHolds() async {
@@ -201,6 +221,57 @@ final class CalendarSpanStoreTests: XCTestCase {
         XCTAssertEqual(titles(store), ["Morning standup", "Summer fair"])
     }
 
+    func testTheSoilKeepsToTheNextTwoWeeksWhileTheCalendarHoldsTheYear() async {
+        let caldav = SpanServer([
+            ("Sponsor call", at(2026, 10, 29, 14)),
+            ("Morning standup", at(2026, 11, 5, 9)),
+            ("Launch party", at(2026, 11, 18, 18)),
+            ("Print run", at(2026, 11, 20, 8)),
+            ("Spring issue", at(2027, 3, 10, 9)),
+        ])
+        let store = store(caldav)
+        await store.connectCalendar(name: "Home", server: server, user: "sam", password: "p", calendar: home)
+        store.wants(CalendarRange.year.interval(containing: at(2027, 3, 10), calendar: utc))
+        await store.spanRead?.value
+        let account = try? XCTUnwrap(store.accounts.first)
+        XCTAssertEqual(account?.items.map(\.title).sorted(), ["Launch party", "Morning standup"], "the soil: today to two weeks ahead")
+        XCTAssertEqual(account.map(SourcesText.status), "2 items")
+        XCTAssertEqual(account?.events?.count, 5)
+        XCTAssertEqual(CalendarEvent.list(in: store.accounts, calendar: utc).map(\.title), ["Sponsor call", "Morning standup", "Launch party", "Print run", "Spring issue"])
+    }
+
+    func testAnUnmovedCalendarIsReadAgainAfterAnHour() async {
+        let caldav = SpanServer([("Morning standup", at(2026, 11, 5, 9))])
+        let store = store(caldav)
+        var now = self.now
+        store.clock = { now }
+        await store.connectCalendar(name: "Home", server: server, user: "sam", password: "p", calendar: home)
+        now += 1_800
+        await store.refresh()
+        XCTAssertEqual(caldav.reports, 1, "half an hour, same token, same span: nothing read")
+        now += 1_801
+        await store.refresh()
+        XCTAssertEqual(caldav.reports, 2, "an hour on: read again")
+    }
+
+    func testAnAskDuringAReadRunsAfterItAndKeepsTheWiderSpan() async {
+        let caldav = SpanServer([("Morning standup", at(2026, 11, 5, 9))])
+        let store = store(caldav)
+        await store.connectCalendar(name: "Home", server: server, user: "sam", password: "p", calendar: home)
+        caldav.change([("Morning standup", at(2026, 11, 5, 9)), ("Spring issue", at(2027, 3, 10, 9))])
+        caldav.delay = .milliseconds(200)
+        let polling = Task { await store.refresh() }
+        try? await Task.sleep(for: .milliseconds(50))
+        store.wants(DateInterval(start: at(2027, 3, 1), end: at(2027, 4, 1)))
+        await polling.value
+        await store.spanRead?.value
+        XCTAssertEqual(caldav.mostAtOnce, 1, "one read of an account at a time")
+        XCTAssertEqual(caldav.spans.last, DateInterval(start: at(2026, 10, 1), end: at(2027, 4, 1)))
+        XCTAssertEqual(store.accounts.first?.events?.map(\.title).sorted(), ["Morning standup", "Spring issue"])
+        await store.refresh()
+        XCTAssertEqual(caldav.reports, 3, "the wider span stands: nothing read again")
+    }
+
     func testSightingsSayGoneOnlyFromTomorrowToTheEndOfTheSpan() async {
         let threeWeeks = at(2026, 11, 26, 10)
         let caldav = SpanServer([("held", threeWeeks)])
@@ -220,7 +291,7 @@ final class CalendarSpanStoreTests: XCTestCase {
         XCTAssertEqual(found["calendar:tomorrow"], .gone)
         XCTAssertNil(found["calendar:yesterday"], "a past day is never gone")
         XCTAssertNil(found["calendar:today"], "today is never gone")
-        XCTAssertNil(found["calendar:lastday"], "the span's last day is left out")
+        XCTAssertEqual(found["calendar:lastday"], .gone, "the span's last day was read whole")
         XCTAssertNil(found["calendar:beyond"], "outside the span: nothing is said")
     }
 }

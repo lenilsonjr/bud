@@ -175,12 +175,13 @@ extension BudStore {
     /// Asks the calendars for the events of the range the calendar shows, as its date or range
     /// changes; the soil reads what it does not hold yet.
     func askForCalendarRange() {
+        guard !holdingCalendarAsk else { return }
         soil?.wants(calendarState.range.interval(containing: calendarFocus, custom: customRange, calendar: calendar))
     }
 
     /// Asks the calendars for the events of one day, as the day page or the rail moves to it.
     func askForEvents(on day: Date) {
-        soil?.wants(calendar.dateInterval(of: .day, for: day) ?? DateInterval(start: day, duration: 86_400))
+        soil?.wants(CalendarRange.day.interval(containing: day, calendar: calendar))
     }
 }
 #endif
