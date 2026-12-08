@@ -24,16 +24,23 @@ extension EnvironmentValues {
 /// The calendar's swipe and pinch. On a Mac a two-finger swipe steps the range and a pinch
 /// changes it, read from the trackpad's events under the grid so clicks, drags and menus still
 /// reach it. On a touch screen a horizontal drag and a pinch do the same, alongside the grid's
-/// own gestures. A still picture has neither.
+/// own gestures. Neither runs while `isActive` is off, as when Go anywhere or a dialog covers
+/// the calendar; a still picture has neither.
 struct CalendarPaging: ViewModifier {
     let carry: CalendarCarry
+    var isActive = true
     /// One step back, -1, or forward, +1.
     let onStep: (Int) -> Void
-    /// One rung in, +1, or out, -1.
-    let onZoom: (Int) -> Void
+    let onZoom: (CalendarZoom) -> Void
     @Environment(\.stillPicture) private var still
-    #if !os(macOS)
+    #if os(macOS)
+    @State private var trackpad = TrackpadPaging()
+    #else
     @State private var gesture = CalendarGesture()
+    /// On while the drag or the pinch runs; they go off when it ends or is cancelled, which
+    /// tells the reducer its gesture is over.
+    @GestureState private var dragging = false
+    @GestureState private var pinching = false
     #endif
 
     func body(content: Content) -> some View {
@@ -41,117 +48,71 @@ struct CalendarPaging: ViewModifier {
             content
         } else {
             #if os(macOS)
-            content.background(CalendarGestureCatcher(carrying: { carry.active }, onStep: onStep, onZoom: onZoom))
+            content.background(EventCatcher(matching: [.scrollWheel, .magnify], isActive: isActive) { event in
+                trackpad.take(event, carrying: carry.active, onStep: onStep, onZoom: onZoom)
+            })
             #else
             content
                 .simultaneousGesture(
                     DragGesture(minimumDistance: 24)
+                        .updating($dragging) { _, state, _ in state = true }
                         .onChanged { value in
+                            guard isActive else { return }
                             gesture.carrying = carry.active
                             let step = gesture.drag(x: value.translation.width, y: value.translation.height)
                             if step != 0 { onStep(step) }
                         }
-                        .onEnded { _ in
-                            gesture.endDrag()
-                            carry.active = false
-                        }
                 )
                 .simultaneousGesture(
                     MagnifyGesture()
+                        .updating($pinching) { _, state, _ in state = true }
                         .onChanged { value in
+                            guard isActive else { return }
                             gesture.carrying = carry.active
-                            let rung = gesture.pinch(scale: value.magnification)
-                            if rung != 0 { onZoom(rung) }
+                            if let zoom = gesture.pinch(scale: value.magnification) { onZoom(zoom) }
                         }
-                        .onEnded { _ in gesture.endPinch() }
                 )
+                .onChange(of: dragging) { _, now in if !now { gesture.endDrag() } }
+                .onChange(of: pinching) { _, now in if !now { gesture.endPinch() } }
             #endif
         }
     }
 }
 
 #if os(macOS)
-/// Reads the trackpad's scroll and magnify events over the calendar through a local monitor, so
-/// the view never takes a click and the scroll views inside still get what they scroll. Clearly
-/// horizontal swipes, and their momentum, are kept; everything else passes on.
-struct CalendarGestureCatcher: NSViewRepresentable {
-    var carrying: () -> Bool
-    var onStep: (Int) -> Void
-    var onZoom: (Int) -> Void
+/// The trackpad's side of the calendar's gestures: each scroll or magnify event over the grid
+/// told to the reducer. Clearly horizontal swipes are kept; everything else passes on, and so
+/// does the end of any gesture the view under the grid saw begin.
+final class TrackpadPaging {
+    private var gesture = CalendarGesture()
 
-    func makeNSView(context: Context) -> CatcherView {
-        let view = CatcherView()
-        updateNSView(view, context: context)
-        return view
+    func take(_ event: NSEvent, carrying: Bool, onStep: (Int) -> Void, onZoom: (CalendarZoom) -> Void) -> NSEvent? {
+        gesture.carrying = carrying
+        switch event.type {
+        case .scrollWheel:
+            // A wheel without phases is a mouse's: it scrolls as it always has.
+            guard event.hasPreciseScrollingDeltas, let phase = Self.phase(of: event) else { return event }
+            // The fingers' own direction, whichever way the system scrolls content.
+            let dx = event.isDirectionInvertedFromDevice ? event.scrollingDeltaX : -event.scrollingDeltaX
+            let swipe = gesture.swipe(dx: Double(dx), dy: Double(event.scrollingDeltaY), phase: phase)
+            if swipe.step != 0 { onStep(swipe.step) }
+            return swipe.consumes ? nil : event
+        case .magnify:
+            guard let phase = Self.phase(of: event) else { return event }
+            if let zoom = gesture.pinch(by: Double(event.magnification), phase: phase) { onZoom(zoom) }
+            return carrying ? event : nil
+        default:
+            return event
+        }
     }
 
-    func updateNSView(_ view: CatcherView, context: Context) {
-        view.carrying = carrying
-        view.onStep = onStep
-        view.onZoom = onZoom
-    }
-
-    final class CatcherView: NSView {
-        var carrying: () -> Bool = { false }
-        var onStep: (Int) -> Void = { _ in }
-        var onZoom: (Int) -> Void = { _ in }
-        private var gesture = CalendarGesture()
-        private var monitor: Any?
-
-        override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            if window == nil {
-                stop()
-            } else if monitor == nil {
-                monitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .magnify]) { [weak self] event in
-                    guard let self else { return event }
-                    return self.handle(event)
-                }
-            }
-        }
-
-        private func stop() {
-            if let monitor { NSEvent.removeMonitor(monitor) }
-            monitor = nil
-        }
-
-        deinit {
-            if let monitor { NSEvent.removeMonitor(monitor) }
-        }
-
-        private func handle(_ event: NSEvent) -> NSEvent? {
-            guard let window, event.window === window, !isHiddenOrHasHiddenAncestor,
-                  bounds.contains(convert(event.locationInWindow, from: nil)) else { return event }
-            gesture.carrying = carrying()
-            switch event.type {
-            case .scrollWheel:
-                // A wheel without phases is a mouse's: it scrolls as it always has.
-                guard event.hasPreciseScrollingDeltas, let phase = Self.phase(of: event) else { return event }
-                // The fingers' own direction, whichever way the system scrolls content.
-                let dx = event.isDirectionInvertedFromDevice ? event.scrollingDeltaX : -event.scrollingDeltaX
-                let swipe = gesture.swipe(dx: Double(dx), dy: Double(event.scrollingDeltaY), phase: phase)
-                if swipe.step != 0 { onStep(swipe.step) }
-                return swipe.consumes ? nil : event
-            case .magnify:
-                guard let phase = Self.phase(of: event) else { return event }
-                let rung = gesture.pinch(by: Double(event.magnification), phase: phase)
-                if rung != 0 { onZoom(rung) }
-                return gesture.carrying ? event : nil
-            default:
-                return event
-            }
-        }
-
-        private static func phase(of event: NSEvent) -> CalendarGesture.Phase? {
-            if !event.momentumPhase.isEmpty { return .momentum }
-            let phase = event.phase
-            if phase.contains(.began) { return .began }
-            if phase.contains(.changed) || phase.contains(.stationary) { return .changed }
-            if phase.contains(.ended) || phase.contains(.cancelled) { return .ended }
-            return nil
-        }
+    private static func phase(of event: NSEvent) -> CalendarGesture.Phase? {
+        if !event.momentumPhase.isEmpty { return .momentum }
+        let phase = event.phase
+        if phase.contains(.began) { return .began }
+        if phase.contains(.changed) || phase.contains(.stationary) { return .changed }
+        if phase.contains(.ended) || phase.contains(.cancelled) { return .ended }
+        return nil
     }
 }
 #endif

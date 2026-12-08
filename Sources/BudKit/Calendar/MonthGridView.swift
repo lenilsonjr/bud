@@ -240,13 +240,11 @@ struct MonthGridView: View {
         DragGesture(minimumDistance: 4, coordinateSpace: .named(Self.space))
             .updating($holding) { _, state, _ in state = true }
             .onChanged { value in
-                carryMark?.active = true
                 inHand = CalendarDrag(entry: entry, key: key, point: value.location, over: grid.month.day(under: value.location, in: size))
             }
             .onEnded { value in
                 if let day = grid.month.day(under: value.location, in: size) { onMove(key, entry, day) }
                 inHand = nil
-                carryMark?.active = false
             }
     }
 
@@ -261,14 +259,10 @@ struct MonthGridView: View {
         }
         return DragGesture(minimumDistance: 4, coordinateSpace: .named(Self.space))
             .updating($holding) { _, state, _ in state = true }
-            .onChanged { value in
-                carryMark?.active = true
-                inHand = drag(value)
-            }
+            .onChanged { inHand = drag($0) }
             .onEnded { value in
                 if let days = drag(value).days(calendar: grid.month.calendar), days != 0 { onShift(entry, days) }
                 inHand = nil
-                carryMark?.active = false
             }
     }
 

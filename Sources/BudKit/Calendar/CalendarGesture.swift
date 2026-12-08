@@ -37,6 +37,8 @@ public struct CalendarGesture: Equatable, Sendable {
     public static let slant: Double = 1.5
     /// The magnification, summed over a pinch, that moves the range one rung.
     public static let squeeze: Double = 0.25
+    /// How far a touch drag reads when it has just begun: its minimum distance and a little.
+    public static let fresh: Double = 32
 
     /// Whether a bud is being carried. A gesture that sees a carry gives nothing until it ends.
     public var carrying = false
@@ -45,13 +47,20 @@ public struct CalendarGesture: Equatable, Sendable {
     public private(set) var axis: Axis? = nil
     private var x = 0.0
     private var y = 0.0
+    private var swiping = false
     private var stepped = false
     private var spoiled = false
+    /// Whether an event of this swipe went on to the view under it. A gesture the view saw
+    /// begin, it sees end, momentum included, so it is never left half scrolled.
+    private var leaked = false
+    /// Whether the momentum after the last swipe is the calendar's.
+    private var keepsMomentum = false
     /// The touch screen's last translation, for the drag that reports where it is, not how far
     /// it moved; nil between drags.
     private var dragAt: Point? = nil
 
     private var zoom = 0.0
+    private var pinching = false
     private var zoomed = false
     private var pinchSpoiled = false
     /// The touch screen's last scale, which starts at 1; nil between pinches.
@@ -62,13 +71,16 @@ public struct CalendarGesture: Equatable, Sendable {
     private struct Point: Equatable, Sendable {
         var x: Double
         var y: Double
+        var length: Double { (x * x + y * y).squareRoot() }
     }
 
     // MARK: Swipe
 
     /// One scroll event of `dx`, `dy` points of finger travel; positive `dx` is the fingers
     /// moving right. Fingers moving left step forward, as a page turns in a book. One step per
-    /// gesture; the momentum after it never steps, and is kept only when the gesture was.
+    /// gesture; the momentum after it never steps. The calendar keeps a clearly horizontal
+    /// gesture's events once its axis is known; the end and the momentum of one whose first
+    /// events went on to the view under it go on there too. A pinch under way spoils the swipe.
     public mutating func swipe(dx: Double, dy: Double, phase: Phase) -> Swipe {
         switch phase {
         case .began:
@@ -77,40 +89,50 @@ public struct CalendarGesture: Equatable, Sendable {
         case .changed:
             return travel(dx: dx, dy: dy)
         case .ended:
-            let keeps = axis == .horizontal && !spoiled
+            let keeps = axis == .horizontal && !spoiled && !leaked
             let kept = axis
             reset()
+            keepsMomentum = keeps
             axis = keeps ? kept : nil
             return keeps ? .keep : .pass
         case .momentum:
-            return axis == .horizontal ? .keep : .pass
+            return keepsMomentum ? .keep : .pass
         }
     }
 
     /// The touch screen's drag at `x`, `y` points from where it began: the same swipe, told
-    /// as a translation.
+    /// as a translation. A short translation after a long one is a new drag whose end was
+    /// never told, as when the last one was cancelled.
     public mutating func drag(x: Double, y: Double) -> Int {
+        let now = Point(x: x, y: y)
         let last = dragAt
-        dragAt = Point(x: x, y: y)
-        guard let last else { return swipe(dx: x, dy: y, phase: .began).step }
+        dragAt = now
+        guard let last, !(now.length <= Self.fresh && last.length >= Self.fresh + Self.travel) else {
+            return swipe(dx: x, dy: y, phase: .began).step
+        }
         return swipe(dx: x - last.x, dy: y - last.y, phase: .changed).step
     }
 
-    /// The touch screen's drag lifts.
+    /// The touch screen's drag lifts or is cancelled.
     public mutating func endDrag() {
         _ = swipe(dx: 0, dy: 0, phase: .ended)
         axis = nil
+        keepsMomentum = false
         dragAt = nil
     }
 
     private mutating func travel(dx: Double, dy: Double) -> Swipe {
-        if carrying { spoiled = true }
+        swiping = true
+        if carrying || pinching { spoiled = true }
         x += dx
         y += dy
         if axis == nil, abs(x) + abs(y) >= Self.lock {
             axis = abs(x) >= Self.slant * abs(y) ? .horizontal : .vertical
         }
-        guard axis == .horizontal, !spoiled else { return .pass }
+        guard axis == .horizontal, !spoiled else {
+            leaked = true
+            return .pass
+        }
         guard !stepped, abs(x) >= Self.travel else { return .keep }
         stepped = true
         return Swipe(step: x < 0 ? 1 : -1, consumes: true)
@@ -120,15 +142,19 @@ public struct CalendarGesture: Equatable, Sendable {
         axis = nil
         x = 0
         y = 0
+        swiping = false
         stepped = false
         spoiled = false
+        leaked = false
+        keepsMomentum = false
     }
 
     // MARK: Pinch
 
-    /// One magnification event of `delta`; positive is the fingers moving apart. Gives +1 to
-    /// zoom in a rung, -1 to zoom out, once per pinch, when the pinch has gone far enough.
-    public mutating func pinch(by delta: Double, phase: Phase) -> Int {
+    /// One magnification event of `delta`; positive is the fingers moving apart. Gives a zoom
+    /// in or out once per pinch, when the pinch has gone far enough; nothing while a carry is
+    /// in hand or after a swipe under way has stepped.
+    public mutating func pinch(by delta: Double, phase: Phase) -> CalendarZoom? {
         switch phase {
         case .began:
             resetPinch()
@@ -136,24 +162,28 @@ public struct CalendarGesture: Equatable, Sendable {
             break
         case .ended, .momentum:
             resetPinch()
-            return 0
+            return nil
         }
-        if carrying { pinchSpoiled = true }
+        pinching = true
+        if carrying || (swiping && stepped) { pinchSpoiled = true }
         zoom += delta
-        guard !pinchSpoiled, !zoomed, abs(zoom) >= Self.squeeze else { return 0 }
+        guard !pinchSpoiled, !zoomed, abs(zoom) >= Self.squeeze else { return nil }
         zoomed = true
-        return zoom > 0 ? 1 : -1
+        return zoom > 0 ? .inward : .outward
     }
 
     /// The touch screen's pinch at `scale`, 1 where it began: the same pinch, told as a scale.
-    public mutating func pinch(scale: Double) -> Int {
+    /// A scale back near 1 after a far one is a new pinch whose end was never told.
+    public mutating func pinch(scale: Double) -> CalendarZoom? {
         let last = scaleAt
         scaleAt = scale
-        guard let last else { return pinch(by: scale - 1, phase: .began) }
+        guard let last, !(abs(scale - 1) <= Self.squeeze / 5 && abs(last - 1) >= Self.squeeze) else {
+            return pinch(by: scale - 1, phase: .began)
+        }
         return pinch(by: scale - last, phase: .changed)
     }
 
-    /// The touch screen's pinch lifts.
+    /// The touch screen's pinch lifts or is cancelled.
     public mutating func endPinch() {
         resetPinch()
         scaleAt = nil
@@ -161,9 +191,15 @@ public struct CalendarGesture: Equatable, Sendable {
 
     private mutating func resetPinch() {
         zoom = 0
+        pinching = false
         zoomed = false
         pinchSpoiled = false
     }
+}
+
+/// Which way a pinch moves the range along its ladder: in towards the day, out towards the year.
+public enum CalendarZoom: Equatable, Sendable {
+    case inward, outward
 }
 
 extension CalendarRange {
@@ -193,10 +229,11 @@ extension CalendarRange {
         }
     }
 
-    /// The range `rungs` along the ladder, positive in, negative out; nil at either end.
-    public func zoomed(by rungs: Int) -> CalendarRange? {
-        if rungs > 0 { return zoomedIn }
-        if rungs < 0 { return zoomedOut }
-        return nil
+    /// The next range the way `zoom` goes; nil at that end of the ladder.
+    public func zoomed(_ zoom: CalendarZoom) -> CalendarRange? {
+        switch zoom {
+        case .inward: return zoomedIn
+        case .outward: return zoomedOut
+        }
     }
 }

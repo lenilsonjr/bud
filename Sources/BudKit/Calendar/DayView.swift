@@ -124,6 +124,8 @@ struct HoursView: View {
     @State private var carrying: (id: String, slot: HourSlot?)? = nil
     /// Told while a block is in hand, so the calendar does not page under it.
     @Environment(\.calendarCarry) private var carryMark
+    /// Whether a block is in hand; it resets when the carry ends or is cancelled.
+    @GestureState private var holding = false
 
     static let topInset: CGFloat = 10
     static let minHourHeight: CGFloat = 44
@@ -139,6 +141,7 @@ struct HoursView: View {
             }
         }
         .clipped()
+        .onChange(of: holding) { _, now in carryMark?.active = now }
     }
 
     private func grid(width: CGFloat, hourHeight: CGFloat) -> some View {
@@ -232,11 +235,9 @@ struct HoursView: View {
         func slot(_ value: DragGesture.Value) -> HourSlot? {
             plan.slot(moving: block, by: value.translation, columnWidth: columnWidth, perMinute: perMinute)
         }
-        return BlockCarry.gesture(in: .local) { value in
-            carryMark?.active = true
+        return BlockCarry.gesture(in: .local, holding: $holding) { value in
             carrying = (block.id, slot(value))
         } ended: { value in
-            carryMark?.active = false
             carrying = nil
             guard let store, let slot = slot(value) else { return }
             store.move(block.entry, to: slot)
