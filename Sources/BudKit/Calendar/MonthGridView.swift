@@ -18,6 +18,7 @@ struct MonthGridView: View {
     /// The store each item's bud menu writes to; nil for none.
     var store: BudStore? = nil
     @Environment(\.stillCalendarDrag) private var stillDrag
+    @Environment(\.calendarCarry) private var carryMark
     /// The end or item in hand and where the pointer is, in the rows' space.
     @State private var inHand: CalendarDrag? = nil
     @GestureState private var holding = false
@@ -87,7 +88,10 @@ struct MonthGridView: View {
                         dayChip(landing.key, landing.day).offset(x: moving.point.x + 14, y: moving.point.y + 14)
                     }
                 }
-                .onChange(of: holding) { _, now in if !now { inHand = nil } }
+                .onChange(of: holding) { _, now in
+                    if !now { inHand = nil }
+                    carryMark?.active = now
+                }
             }
         }
         .background(Theme.surface)
@@ -236,11 +240,13 @@ struct MonthGridView: View {
         DragGesture(minimumDistance: 4, coordinateSpace: .named(Self.space))
             .updating($holding) { _, state, _ in state = true }
             .onChanged { value in
+                carryMark?.active = true
                 inHand = CalendarDrag(entry: entry, key: key, point: value.location, over: grid.month.day(under: value.location, in: size))
             }
             .onEnded { value in
                 if let day = grid.month.day(under: value.location, in: size) { onMove(key, entry, day) }
                 inHand = nil
+                carryMark?.active = false
             }
     }
 
@@ -255,10 +261,14 @@ struct MonthGridView: View {
         }
         return DragGesture(minimumDistance: 4, coordinateSpace: .named(Self.space))
             .updating($holding) { _, state, _ in state = true }
-            .onChanged { inHand = drag($0) }
+            .onChanged { value in
+                carryMark?.active = true
+                inHand = drag(value)
+            }
             .onEnded { value in
                 if let days = drag(value).days(calendar: grid.month.calendar), days != 0 { onShift(entry, days) }
                 inHand = nil
+                carryMark?.active = false
             }
     }
 

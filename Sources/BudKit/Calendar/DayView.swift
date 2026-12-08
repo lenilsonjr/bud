@@ -122,6 +122,8 @@ struct HoursView: View {
     var store: BudStore? = nil
     /// The block whose body is in hand and the slot it would land in.
     @State private var carrying: (id: String, slot: HourSlot?)? = nil
+    /// Told while a block is in hand, so the calendar does not page under it.
+    @Environment(\.calendarCarry) private var carryMark
 
     static let topInset: CGFloat = 10
     static let minHourHeight: CGFloat = 44
@@ -231,8 +233,10 @@ struct HoursView: View {
             plan.slot(moving: block, by: value.translation, columnWidth: columnWidth, perMinute: perMinute)
         }
         return BlockCarry.gesture(in: .local) { value in
+            carryMark?.active = true
             carrying = (block.id, slot(value))
         } ended: { value in
+            carryMark?.active = false
             carrying = nil
             guard let store, let slot = slot(value) else { return }
             store.move(block.entry, to: slot)

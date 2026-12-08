@@ -218,6 +218,8 @@ struct DayColumnView: View {
     @State private var carrying: (id: String, slot: HourSlot?)? = nil
     /// The slot a to-do over the hours would land in.
     @State private var hovering: HourSlot? = nil
+    /// Told while a block is in hand, so the calendar does not page under it; nil on the rail.
+    @Environment(\.calendarCarry) private var carryMark
 
     /// The hour labels' column on the rail.
     static let railGutter: CGFloat = 32
@@ -352,6 +354,7 @@ struct DayColumnView: View {
             column.landing(carrying: entry, by: Int((value.translation.height / perMinute).rounded()), onRail: value.location.x >= 0)
         }
         return BlockCarry.gesture(in: .named(Self.space)) { value in
+            carryMark?.active = true
             let landed = landing(value)
             if case .move(let slot) = landed {
                 carrying = (entry.id, slot)
@@ -362,6 +365,7 @@ struct DayColumnView: View {
                 onCarry?(RailCarry(entry: entry, point: point, hint: landed?.hint(calendar: column.calendar)))
             }
         } ended: { value in
+            carryMark?.active = false
             carrying = nil
             onCarry?(nil)
             guard let store else { return }

@@ -7,7 +7,8 @@ import SwiftUI
 /// and a custom range are built, and the timeline of the month, the quarter and the year; the
 /// quarter's grid and the other timelines say they are coming in the grid's place. Choosing
 /// Custom opens the range picker over the segments; its length beside the title opens it again.
-/// On the sidebar's face ← and → step the range and T comes back to today.
+/// On the sidebar's face ← and → step the range and T comes back to today. A swipe across the
+/// grid steps it too, and a pinch moves the range in or out a rung.
 struct CalendarView: View {
     @ObservedObject var store: BudStore
     @Environment(\.compact) private var compact
@@ -15,6 +16,7 @@ struct CalendarView: View {
     @FocusState private var hasKeys: Bool
     @Environment(\.stillPicture) private var still
     @State private var picking = false
+    @State private var carry = CalendarCarry()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -155,7 +157,16 @@ struct CalendarView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipped()
+        .modifier(CalendarPaging(carry: carry, onStep: { step in quietly { store.shiftCalendar(by: step) } }, onZoom: { rung in quietly { store.zoomCalendar(by: rung) } }))
+        .environment(\.calendarCarry, carry)
         .newTodoHost(store)
+    }
+
+    /// A step or a rung from a gesture, with no animation: the grid is simply the next one.
+    private func quietly(_ change: () -> Void) {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction, change)
     }
 
     private func quiet(_ line: String) -> some View {
