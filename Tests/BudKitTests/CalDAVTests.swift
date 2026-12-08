@@ -125,14 +125,16 @@ final class CalDAVTests: XCTestCase {
         """
         let http = ScriptedHTTP([(report, 207)])
         let cal = CalDAV(server: server, user: "sam", password: "p", http: http)
-        let items = try await cal.window(of: URL(string: "https://cal.example.org/calendars/sam/home/")!, now: Date(timeIntervalSince1970: 1_793_900_000))
+        let span = DateInterval(start: Date(timeIntervalSince1970: 1_793_900_000), duration: 40 * 86_400)
+        let items = try await cal.window(of: URL(string: "https://cal.example.org/calendars/sam/home/")!, span: span)
         XCTAssertEqual(items.map(\.title), ["Flight to Lisbon", "Flat viewing"])
         XCTAssertEqual(items.map(\.cancelled), [false, true])
         XCTAssertEqual(http.asked.first?.httpMethod, "REPORT")
         let body = String(data: http.asked.first?.httpBody ?? Data(), encoding: .utf8) ?? ""
-        let start = CalDAV.stamp(Date(timeIntervalSince1970: 1_793_900_000))
-        let end = CalDAV.stamp(Date(timeIntervalSince1970: 1_793_900_000 + 14 * 86_400))
+        let start = CalDAV.stamp(span.start), end = CalDAV.stamp(span.end)
         XCTAssertTrue(body.contains("<c:expand start=\"\(start)\" end=\"\(end)\"/>"), body)
+        XCTAssertTrue(body.contains("<c:time-range start=\"\(start)\" end=\"\(end)\"/>"), body)
+        XCTAssertTrue(start.hasSuffix("Z"), "stamps stay in UTC")
         XCTAssertEqual(start.count, 16)
     }
 

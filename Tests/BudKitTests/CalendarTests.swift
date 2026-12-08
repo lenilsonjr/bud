@@ -76,7 +76,7 @@ final class CalendarTests: XCTestCase {
     /// out as the soil leaves them.
     private func account(_ replies: [(String, Int)]) async -> SourceAccount {
         let cal = CalDAV(server: server, user: "sam", password: "app-pass", http: ScriptedHTTP(replies))
-        let items = (try? await cal.window(of: home, now: now)) ?? []
+        let items = (try? await cal.window(of: home, span: DateInterval(start: now, duration: 14 * 86_400))) ?? []
         return SourceAccount(id: "cal-1", kind: .calendar, name: "Home calendar", items: items.filter { !$0.cancelled }, calendars: 1)
     }
 

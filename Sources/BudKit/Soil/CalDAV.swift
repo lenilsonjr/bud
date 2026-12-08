@@ -7,8 +7,8 @@ import FoundationXML
 #endif
 
 /// Calendars over CalDAV: a server, a user name and an app password find the calendars; Bud
-/// reads the next 14 days of one, and asks the calendar's sync token first, reading again only
-/// when it moved.
+/// reads the events of one over a span of days, and asks the calendar's sync token first,
+/// reading again only when it moved.
 public struct CalDAV: Sendable {
     public struct Calendar: Hashable, Sendable, Identifiable {
         public let url: URL
@@ -25,8 +25,6 @@ public struct CalDAV: Sendable {
     public let user: String
     public let password: String
     public let http: HTTP
-    /// How far ahead the window reaches.
-    public var days = 14
 
     public init(server: URL, user: String, password: String, http: HTTP = NetworkHTTP()) {
         self.server = server
@@ -60,9 +58,9 @@ public struct CalDAV: Sendable {
         return tree.first("sync-token")?.text ?? tree.first("getctag")?.text
     }
 
-    /// The events from `now` to `days` ahead, repeats expanded by the server, cancelled ones marked.
-    public func window(of calendar: URL, now: Date) async throws -> [SourceItem] {
-        let start = Self.stamp(now), end = Self.stamp(now.addingTimeInterval(Double(days) * 86_400))
+    /// The events that fall in `span`, repeats expanded by the server over it, cancelled ones marked.
+    public func window(of calendar: URL, span: DateInterval) async throws -> [SourceItem] {
+        let start = Self.stamp(span.start), end = Self.stamp(span.end)
         let body = """
         <?xml version="1.0" encoding="utf-8"?>
         <c:calendar-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">
