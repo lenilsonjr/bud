@@ -169,6 +169,13 @@ extension BudStore {
         calendarDate = calendarState.range.shift(calendarFocus, by: steps, custom: customRange, calendar: calendar)
     }
 
+    /// Moves the range a rung in, positive, or out, negative, around the same day: year,
+    /// quarter, month, week, day. Nothing past either end.
+    public func zoomCalendar(by rungs: Int) {
+        guard let range = calendarState.range.zoomed(by: rungs) else { return }
+        calendarState.range = range
+    }
+
     /// Back to today.
     public func calendarToday() { calendarDate = nil }
 
