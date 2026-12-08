@@ -220,6 +220,8 @@ struct DayColumnView: View {
     @State private var hovering: HourSlot? = nil
     /// Told while a block is in hand, so the calendar does not page under it; nil on the rail.
     @Environment(\.calendarCarry) private var carryMark
+    /// Whether a block is in hand; it resets when the carry ends or is cancelled.
+    @GestureState private var holding = false
 
     /// The hour labels' column on the rail.
     static let railGutter: CGFloat = 32
@@ -239,6 +241,7 @@ struct DayColumnView: View {
             }
             hours
         }
+        .onChange(of: holding) { _, now in carryMark?.active = now }
     }
 
     @ViewBuilder private var hours: some View {
@@ -353,8 +356,7 @@ struct DayColumnView: View {
         func landing(_ value: DragGesture.Value) -> RailLanding? {
             column.landing(carrying: entry, by: Int((value.translation.height / perMinute).rounded()), onRail: value.location.x >= 0)
         }
-        return BlockCarry.gesture(in: .named(Self.space)) { value in
-            carryMark?.active = true
+        return BlockCarry.gesture(in: .named(Self.space), holding: $holding) { value in
             let landed = landing(value)
             if case .move(let slot) = landed {
                 carrying = (entry.id, slot)
@@ -365,7 +367,6 @@ struct DayColumnView: View {
                 onCarry?(RailCarry(entry: entry, point: point, hint: landed?.hint(calendar: column.calendar)))
             }
         } ended: { value in
-            carryMark?.active = false
             carrying = nil
             onCarry?(nil)
             guard let store else { return }
@@ -502,17 +503,24 @@ private struct GhostSlot: View {
 }
 
 /// The drag on a block's body in the hours. On a Mac it starts as the pointer moves; on a touch
-/// screen it starts after a long press, so a pan still scrolls the hours.
+/// screen it starts after a long press, so a pan still scrolls the hours. `holding` is on while
+/// the block is in hand and goes off when the carry ends or is cancelled.
 enum BlockCarry {
     static func gesture<Space: CoordinateSpaceProtocol>(
-        in space: Space, changed: @escaping (DragGesture.Value) -> Void, ended: @escaping (DragGesture.Value) -> Void
+        in space: Space, holding: GestureState<Bool>, changed: @escaping (DragGesture.Value) -> Void,
+        ended: @escaping (DragGesture.Value) -> Void
     ) -> AnyGesture<Void> {
         #if os(macOS)
-        AnyGesture(DragGesture(minimumDistance: 4, coordinateSpace: space).onChanged(changed).onEnded(ended).map { _ in () })
+        AnyGesture(
+            DragGesture(minimumDistance: 4, coordinateSpace: space)
+                .updating(holding) { _, state, _ in state = true }
+                .onChanged(changed).onEnded(ended).map { _ in () }
+        )
         #else
         AnyGesture(
             LongPressGesture(minimumDuration: 0.35)
                 .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: space))
+                .updating(holding) { value, state, _ in if case .second(true, _?) = value { state = true } }
                 .onChanged { value in if case .second(true, let drag?) = value { changed(drag) } }
                 .onEnded { value in if case .second(true, let drag?) = value { ended(drag) } }
                 .map { _ in () }

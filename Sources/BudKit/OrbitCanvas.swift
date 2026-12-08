@@ -109,9 +109,12 @@ public struct OrbitCanvas: View {
             }
             .simultaneousGesture(magnifyGesture)
             #if os(macOS)
-            .background(ScrollWheelCatcher { dx, dy in
-                camera.x -= dx / scale
-                camera.y -= dy / scale
+            // Trackpad and mouse-wheel panning: SwiftUI has no scroll-wheel event.
+            .background(EventCatcher(matching: .scrollWheel) { event in
+                let factor: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 10
+                camera.x -= event.scrollingDeltaX * factor / scale
+                camera.y -= event.scrollingDeltaY * factor / scale
+                return nil
             })
             #endif
         }
@@ -712,44 +715,4 @@ final class MotionState {
     }
 }
 
-#if os(macOS)
-import AppKit
-
-/// Trackpad and mouse-wheel panning: SwiftUI has no scroll-wheel event, so a local monitor hands the deltas up.
-struct ScrollWheelCatcher: NSViewRepresentable {
-    var onScroll: (CGFloat, CGFloat) -> Void
-
-    func makeNSView(context: Context) -> CatcherView {
-        let view = CatcherView()
-        view.onScroll = onScroll
-        return view
-    }
-
-    func updateNSView(_ view: CatcherView, context: Context) {
-        view.onScroll = onScroll
-    }
-
-    final class CatcherView: NSView {
-        var onScroll: ((CGFloat, CGFloat) -> Void)?
-        private var monitor: Any?
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            guard monitor == nil else { return }
-            monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
-                guard let self, let window = self.window, event.window === window else { return event }
-                let point = self.convert(event.locationInWindow, from: nil)
-                guard self.bounds.contains(point) else { return event }
-                let factor: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 10
-                self.onScroll?(event.scrollingDeltaX * factor, event.scrollingDeltaY * factor)
-                return nil
-            }
-        }
-
-        deinit {
-            if let monitor { NSEvent.removeMonitor(monitor) }
-        }
-    }
-}
-#endif
 #endif

@@ -157,7 +157,10 @@ struct CalendarView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipped()
-        .modifier(CalendarPaging(carry: carry, onStep: { step in quietly { store.shiftCalendar(by: step) } }, onZoom: { rung in quietly { store.zoomCalendar(by: rung) } }))
+        .modifier(CalendarPaging(
+            carry: carry, isActive: !store.searching && store.modal == nil,
+            onStep: { step in quietly { store.shiftCalendar(by: step) } }, onZoom: { zoom in quietly { store.zoomCalendar(zoom) } }
+        ))
         .environment(\.calendarCarry, carry)
         .newTodoHost(store)
     }
