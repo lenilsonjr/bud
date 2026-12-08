@@ -100,12 +100,13 @@ final class CalendarSourceTests: XCTestCase {
         "<d:multistatus xmlns:d=\"DAV:\" xmlns:c=\"urn:ietf:params:xml:ns:caldav\"><d:response><d:propstat><d:prop><c:calendar-data>BEGIN:VEVENT\nUID:\(title)\nSUMMARY:\(title)\nDTSTART:20261110T070000Z\nEND:VEVENT</c:calendar-data></d:prop></d:propstat></d:response></d:multistatus>"
     }
 
-    func testACalendarIsReadAgainOnlyWhenItsTokenMovesOrItsSpanMoves() async {
+    func testACalendarIsReadAgainOnlyWhenItsTokenMovesItsSpanMovesOrAnHourPasses() async {
         let http = ScriptedHTTP([
             (token("1"), 207), (report("Dentist"), 207),
             (token("1"), 207),
             (token("2"), 207), (report("Flight"), 207),
             (token("2"), 207),
+            (token("2"), 207), (report("Flight"), 207),
             (token("2"), 207), (report("Flight"), 207),
         ])
         let defaults = UserDefaults(suiteName: "cal-\(UUID().uuidString)")!
@@ -113,17 +114,20 @@ final class CalendarSourceTests: XCTestCase {
         var now = Date(timeIntervalSince1970: 1_793_900_000)
         store.clock = { now }
         await store.connectCalendar(name: "Home", server: server, user: "sam", password: "p", calendar: calendar)
-        XCTAssertEqual(store.accounts.first?.items.map(\.title), ["Dentist"])
+        XCTAssertEqual(store.accounts.first?.events?.map(\.title), ["Dentist"])
         await store.refresh()
         XCTAssertEqual(http.asked.count, 3, "same token: no report")
         await store.refresh()
-        XCTAssertEqual(store.accounts.first?.items.map(\.title), ["Flight"])
-        now += 3601
+        XCTAssertEqual(store.accounts.first?.events?.map(\.title), ["Flight"])
+        now += 1_800
         await store.refresh()
-        XCTAssertEqual(http.asked.count, 6, "an hour on, the span is the same: no report")
+        XCTAssertEqual(http.asked.count, 6, "half an hour on, same token and span: no report")
+        now += 1_801
+        await store.refresh()
+        XCTAssertEqual(http.asked.count, 8, "an hour on: read again")
         now += 30 * 86_400
         await store.refresh()
-        XCTAssertEqual(http.asked.count, 8, "a month on, the span takes in the month after: read again")
+        XCTAssertEqual(http.asked.count, 10, "a month on, the span takes in the month after: read again")
         XCTAssertEqual(store.accounts.first?.kind, .calendar)
     }
 

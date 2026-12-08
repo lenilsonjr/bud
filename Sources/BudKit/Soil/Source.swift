@@ -110,16 +110,24 @@ public struct SourceAccount: Hashable, Codable, Sendable, Identifiable {
     public var name: String
     /// True when this device holds no token for it.
     public var locked: Bool
+    /// What the soil shows: for a calendar, the events from the start of today to two weeks ahead.
     public var items: [SourceItem]
+    /// Calendar: every event of the span it was read over, which the calendar views draw; nil
+    /// when they are the items.
+    public var events: [SourceItem]?
     /// Calendar: how many calendars it reads.
     public var calendars: Int
 
-    public init(id: String, kind: SourceKind, name: String? = nil, locked: Bool = false, items: [SourceItem] = [], calendars: Int = 0) {
+    public init(
+        id: String, kind: SourceKind, name: String? = nil, locked: Bool = false, items: [SourceItem] = [], events: [SourceItem]? = nil,
+        calendars: Int = 0
+    ) {
         self.id = id
         self.kind = kind
         self.calendars = calendars
         self.name = name ?? kind.name
         self.locked = locked
         self.items = items
+        self.events = events
     }
 }

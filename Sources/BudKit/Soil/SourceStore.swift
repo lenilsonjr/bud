@@ -78,10 +78,10 @@ public final class SourceStore: ObservableObject {
     var calendar: Calendar = .current
     /// What each mail account last read, so the next read can ask what changed first.
     private var seen: [String: (endpoint: JMAPMail.Endpoint, state: String?)] = [:]
-    /// Each calendar's sync token and the span its events were last read over, by account and
-    /// calendar. The items of each calendar are kept apart, so one whose token stands still is not
-    /// read again over the same span.
-    private var calendarSeen: [String: (token: String?, span: DateInterval)] = [:]
+    /// Each calendar's sync token, the span its events were last read over and when, by account
+    /// and calendar. The items of each calendar are kept apart, so one whose token stands still is
+    /// not read again over the same span; after an hour it is read anyway.
+    private var calendarSeen: [String: (token: String?, span: DateInterval, at: Date)] = [:]
     private var calendarItems: [String: [SourceItem]] = [:]
     /// The span each calendar is to be read over, by account and calendar: the month before
     /// today's through the month after it until the calendar views ask for more.
@@ -92,6 +92,12 @@ public final class SourceStore: ObservableObject {
     var spanRead: Task<Void, Never>?
     /// How long a widened span waits before it is read; a test makes it nothing.
     var spanDelay: Duration = .milliseconds(300)
+    /// The read running for each account, with its turn, so one account is read once at a time.
+    private var reading: [String: (turn: Int, task: Task<Void, Never>)] = [:]
+    private var turns = 0
+    /// How far ahead the soil's calendar items reach from the start of today; the calendar views
+    /// read the whole span.
+    static let upcomingDays = 14
     /// Each Linear account's newest update and when it was last read in full; read again after an
     /// hour anyway, since an issue taken off you no longer counts as an update to your issues.
     private var linearSeen: [String: (updated: Date?, at: Date)] = [:]
@@ -211,8 +217,14 @@ public final class SourceStore: ObservableObject {
     }
 
     private func forgetCalendars(of id: String) {
-        for key in calendarSeen.keys where key.hasPrefix("\(id)#") { calendarSeen[key] = nil }
-        for key in calendarItems.keys where key.hasPrefix("\(id)#") { calendarItems[key] = nil }
+        Self.forget(id, in: &calendarSeen)
+        Self.forget(id, in: &calendarItems)
+        Self.forget(id, in: &calendarSpans)
+    }
+
+    /// Takes out an account's entries from a dictionary keyed by account and calendar or search.
+    private static func forget<Value>(_ id: String, in entries: inout [String: Value]) {
+        entries = entries.filter { !$0.key.hasPrefix("\(id)#") }
     }
 
     // MARK: writing events
@@ -255,7 +267,7 @@ public final class SourceStore: ObservableObject {
         try await CalDAV(server: server, user: user, password: password, http: http).create(event, in: target.url, now: clock())
         defaults.set(target.id, forKey: Self.lastEventCalendarKey)
         let key = "\(config.id)#\(target.url.absoluteString)"
-        let day = calendar.dateInterval(of: .day, for: event.start) ?? DateInterval(start: event.start, duration: 86_400)
+        let day = CalendarRange.day.interval(containing: event.start, calendar: calendar)
         calendarSpans[key] = EventSpan.widened(span(of: key), toCover: day, now: clock(), calendar: calendar)
         calendarSeen[key] = nil
         await read(config)
@@ -288,8 +300,8 @@ public final class SourceStore: ObservableObject {
     }
 
     private func forgetGitHub(of id: String) {
-        for key in githubTags.keys where key.hasPrefix("\(id)#") { githubTags[key] = nil }
-        for key in githubItems.keys where key.hasPrefix("\(id)#") { githubItems[key] = nil }
+        Self.forget(id, in: &githubTags)
+        Self.forget(id, in: &githubItems)
     }
 
     /// Signs this device in to an account another device connected.
@@ -307,7 +319,6 @@ public final class SourceStore: ObservableObject {
         items[id] = nil
         seen[id] = nil
         forgetCalendars(of: id)
-        for key in calendarSpans.keys where key.hasPrefix("\(id)#") { calendarSpans[key] = nil }
         spanWaiting.remove(id)
         linearSeen[id] = nil
         forgetGitHub(of: id)
@@ -347,7 +358,24 @@ public final class SourceStore: ObservableObject {
         polling = nil
     }
 
+    /// Reads an account once whatever is reading it now has finished, so two reads never overlap
+    /// and the later one is not overwritten by an earlier, narrower one. The account is read as it
+    /// stands when its turn comes; one disconnected meanwhile is not read.
     private func read(_ config: SourceConfig) async {
+        let id = config.id
+        while let running = reading[id] { await running.task.value }
+        turns += 1
+        let turn = turns
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            if let current = self.configs.first(where: { $0.id == id }) { await self.readNow(current) }
+            if self.reading[id]?.turn == turn { self.reading[id] = nil }
+        }
+        reading[id] = (turn, task)
+        await task.value
+    }
+
+    private func readNow(_ config: SourceConfig) async {
         guard let token = tokens.token(for: config.id) else { return publish() }
         do {
             switch config.kind {
@@ -374,7 +402,7 @@ public final class SourceStore: ObservableObject {
                     let span = EventSpan.widened(span(of: key), toCover: EventSpan.initial(now: now, calendar: calendar), now: now, calendar: calendar)
                     calendarSpans[key] = span
                     let syncToken = try await cal.syncToken(of: pick.url)
-                    if let last = calendarSeen[key], let syncToken, last.token == syncToken, last.span == span {
+                    if let last = calendarSeen[key], let syncToken, last.token == syncToken, last.span == span, now.timeIntervalSince(last.at) < 3600 {
                         all += calendarItems[key] ?? []
                         continue
                     }
@@ -388,7 +416,7 @@ public final class SourceStore: ObservableObject {
                         }
                     }
                     calendarItems[key] = read
-                    calendarSeen[key] = (syncToken, span)
+                    calendarSeen[key] = (syncToken, span, now)
                     all += read
                 }
                 // An event in two of them, as an invitation a shared calendar also holds, shows once.
@@ -448,7 +476,7 @@ public final class SourceStore: ObservableObject {
     /// quick run of asks reads once.
     public func wants(_ interval: DateInterval) {
         let now = clock()
-        for config in configs where config.kind == .calendar && tokens.token(for: config.id) != nil {
+        for config in configs where config.kind == .calendar {
             for pick in config.calendarPicks {
                 let key = "\(config.id)#\(pick.url.absoluteString)"
                 let span = span(of: key)
@@ -456,7 +484,7 @@ public final class SourceStore: ObservableObject {
                 let wider = EventSpan.widened(span, toCover: interval, now: now, calendar: calendar)
                 guard wider != span else { continue }
                 calendarSpans[key] = wider
-                spanWaiting.insert(config.id)
+                if !spanWaiting.contains(config.id), tokens.token(for: config.id) != nil { spanWaiting.insert(config.id) }
             }
         }
         guard !spanWaiting.isEmpty else { return }
@@ -469,24 +497,33 @@ public final class SourceStore: ObservableObject {
         }
     }
 
-    /// The last day a calendar account's events can be counted on: the narrowest span its
-    /// calendars were last read over, less a day. Nil before each of them was read.
+    /// Where a calendar account's events stop being known: the end of the narrowest span its
+    /// calendars were last read over, the midnight after its last day. Nil before each was read.
     private func loadedEnd(of config: SourceConfig) -> Date? {
         var ends: [Date] = []
         for pick in config.calendarPicks {
             guard let seen = calendarSeen["\(config.id)#\(pick.url.absoluteString)"] else { return nil }
             ends.append(seen.span.end)
         }
-        return ends.min().flatMap { calendar.date(byAdding: .day, value: -1, to: $0) }
+        return ends.min()
     }
 
     private func publish() {
+        let today = calendar.startOfDay(for: clock())
+        let ahead = calendar.date(byAdding: .day, value: Self.upcomingDays, to: today) ?? today
         accounts = configs.map { config in
-            SourceAccount(
-                id: config.id, kind: config.kind, name: config.name,
-                locked: tokens.token(for: config.id) == nil, items: (items[config.id] ?? []).filter { !$0.cancelled },
-                calendars: config.calendarPicks.count
-            )
+            let read = (items[config.id] ?? []).filter { !$0.cancelled }
+            guard config.kind == .calendar else {
+                return SourceAccount(id: config.id, kind: config.kind, name: config.name, locked: tokens.token(for: config.id) == nil, items: read)
+            }
+            // The soil shows what comes next; the calendar views read every event of the span.
+            let upcoming = read.filter { item in
+                guard let start = item.date else { return false }
+                return start < ahead && max(item.end ?? start, start) >= today
+            }
+            return SourceAccount(
+                id: config.id, kind: config.kind, name: config.name, locked: tokens.token(for: config.id) == nil,
+                items: upcoming, events: read, calendars: config.calendarPicks.count)
         }
         refreshed += 1
     }

@@ -34,9 +34,12 @@ extension BudStore {
     /// Shows a custom range: the calendar looks at its first month, the state keeps its length,
     /// and the Custom segment lights.
     public func pickRange(_ range: CustomRange) {
-        calendarDate = range.start(calendar: calendar)
+        holdingCalendarAsk = true
         calendarState.customMonths = range.months
         calendarState.range = .custom
+        calendarDate = range.start(calendar: calendar)
+        holdingCalendarAsk = false
+        askForCalendarRange()
     }
 }
 #endif

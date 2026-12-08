@@ -58,12 +58,12 @@ public struct CalendarEvent: Hashable, Identifiable, Sendable {
         return isAllDay || covered.lowerBound != covered.upperBound
     }
 
-    /// The events the calendar accounts hold, earliest first. Cancelled ones and items with no
-    /// start are left out; other kinds of account are not read. Each view keeps the ones on its
-    /// own days.
+    /// The events the calendar accounts hold over the span they were read, earliest first.
+    /// Cancelled ones and items with no start are left out; other kinds of account are not read.
+    /// Each view keeps the ones on its own days.
     public static func list(in accounts: [SourceAccount], calendar: Calendar = .current) -> [CalendarEvent] {
         accounts.filter { $0.kind == .calendar }.flatMap { account in
-            account.items.compactMap { item -> CalendarEvent? in
+            (account.events ?? account.items).compactMap { item -> CalendarEvent? in
                 guard !item.cancelled, let start = item.date else { return nil }
                 return CalendarEvent(
                     id: "\(account.id)/\(item.id)", title: item.title, start: start, end: item.end, calendar: calendar,
