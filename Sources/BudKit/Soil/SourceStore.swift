@@ -74,13 +74,24 @@ public final class SourceStore: ObservableObject {
     private let http: HTTP
     /// Now; a test moves it.
     var clock: () -> Date = Date.init
+    /// The calendar a calendar's span is counted in, in whole days and months; a test fixes it.
+    var calendar: Calendar = .current
     /// What each mail account last read, so the next read can ask what changed first.
     private var seen: [String: (endpoint: JMAPMail.Endpoint, state: String?)] = [:]
-    /// Each calendar's sync token and when its window was last read, by account and calendar; the
-    /// window moves with the clock, so it is read again after an hour even when the token stands
-    /// still. The items of each calendar are kept apart, so one that has not moved is not read again.
-    private var calendarSeen: [String: (token: String?, at: Date)] = [:]
+    /// Each calendar's sync token and the span its events were last read over, by account and
+    /// calendar. The items of each calendar are kept apart, so one whose token stands still is not
+    /// read again over the same span.
+    private var calendarSeen: [String: (token: String?, span: DateInterval)] = [:]
     private var calendarItems: [String: [SourceItem]] = [:]
+    /// The span each calendar is to be read over, by account and calendar: the month before
+    /// today's through the month after it until the calendar views ask for more.
+    private var calendarSpans: [String: DateInterval] = [:]
+    /// The calendar accounts whose span widened since their last read, and the read that waits a
+    /// moment for more asks before it runs, so paging through months reads once.
+    private var spanWaiting: Set<String> = []
+    var spanRead: Task<Void, Never>?
+    /// How long a widened span waits before it is read; a test makes it nothing.
+    var spanDelay: Duration = .milliseconds(300)
     /// Each Linear account's newest update and when it was last read in full; read again after an
     /// hour anyway, since an issue taken off you no longer counts as an update to your issues.
     private var linearSeen: [String: (updated: Date?, at: Date)] = [:]
@@ -236,14 +247,17 @@ public final class SourceStore: ObservableObject {
     }
 
     /// Writes a new event to a calendar on its server, remembers that calendar for the next
-    /// one, and reads that calendar's window again so the event shows at once.
+    /// one, and reads that calendar again, over a span that holds the event's day, so it shows.
     public func createEvent(_ event: CalDAV.Event, in target: EventCalendar) async throws {
         guard let config = configs.first(where: { $0.id == target.account }), let server = config.session, let user = config.user,
               let password = tokens.token(for: config.id)
         else { throw SourceError.notHeld }
         try await CalDAV(server: server, user: user, password: password, http: http).create(event, in: target.url, now: clock())
         defaults.set(target.id, forKey: Self.lastEventCalendarKey)
-        calendarSeen["\(config.id)#\(target.url.absoluteString)"] = nil
+        let key = "\(config.id)#\(target.url.absoluteString)"
+        let day = calendar.dateInterval(of: .day, for: event.start) ?? DateInterval(start: event.start, duration: 86_400)
+        calendarSpans[key] = EventSpan.widened(span(of: key), toCover: day, now: clock(), calendar: calendar)
+        calendarSeen[key] = nil
         await read(config)
     }
 
@@ -293,6 +307,8 @@ public final class SourceStore: ObservableObject {
         items[id] = nil
         seen[id] = nil
         forgetCalendars(of: id)
+        for key in calendarSpans.keys where key.hasPrefix("\(id)#") { calendarSpans[key] = nil }
+        spanWaiting.remove(id)
         linearSeen[id] = nil
         forgetGitHub(of: id)
         problems[id] = nil
@@ -350,15 +366,19 @@ public final class SourceStore: ObservableObject {
                 guard !picks.isEmpty else { return }
                 let cal = CalDAV(server: server, user: user, password: token, http: http)
                 let now = clock()
+                spanWaiting.remove(config.id)
                 var all: [SourceItem] = []
                 for pick in picks {
                     let key = "\(config.id)#\(pick.url.absoluteString)"
+                    // The months around today stay in as the days go by.
+                    let span = EventSpan.widened(span(of: key), toCover: EventSpan.initial(now: now, calendar: calendar), now: now, calendar: calendar)
+                    calendarSpans[key] = span
                     let syncToken = try await cal.syncToken(of: pick.url)
-                    if let last = calendarSeen[key], let syncToken, last.token == syncToken, now.timeIntervalSince(last.at) < 3600 {
+                    if let last = calendarSeen[key], let syncToken, last.token == syncToken, last.span == span {
                         all += calendarItems[key] ?? []
                         continue
                     }
-                    var read = try await cal.window(of: pick.url, now: now)
+                    var read = try await cal.window(of: pick.url, span: span)
                     // With several calendars, an item says which one it came from.
                     if picks.count > 1, !pick.name.isEmpty {
                         read = read.map { item in
@@ -368,7 +388,7 @@ public final class SourceStore: ObservableObject {
                         }
                     }
                     calendarItems[key] = read
-                    calendarSeen[key] = (syncToken, now)
+                    calendarSeen[key] = (syncToken, span)
                     all += read
                 }
                 // An event in two of them, as an invitation a shared calendar also holds, shows once.
@@ -416,6 +436,50 @@ public final class SourceStore: ObservableObject {
         publish()
     }
 
+    // MARK: the span the calendars are read over
+
+    /// The span a calendar is to be read over: the one it has, or the months around today.
+    private func span(of key: String) -> DateInterval {
+        calendarSpans[key] ?? EventSpan.initial(now: clock(), calendar: calendar)
+    }
+
+    /// Asks for the events of `interval`, as a calendar view does for what it shows. Each calendar
+    /// whose span does not hold it widens to month edges and is read again a moment later, so a
+    /// quick run of asks reads once.
+    public func wants(_ interval: DateInterval) {
+        let now = clock()
+        for config in configs where config.kind == .calendar && tokens.token(for: config.id) != nil {
+            for pick in config.calendarPicks {
+                let key = "\(config.id)#\(pick.url.absoluteString)"
+                let span = span(of: key)
+                guard !(span.start <= interval.start && interval.end <= span.end) else { continue }
+                let wider = EventSpan.widened(span, toCover: interval, now: now, calendar: calendar)
+                guard wider != span else { continue }
+                calendarSpans[key] = wider
+                spanWaiting.insert(config.id)
+            }
+        }
+        guard !spanWaiting.isEmpty else { return }
+        spanRead?.cancel()
+        let delay = spanDelay
+        spanRead = Task { [weak self] in
+            if delay > .zero { try? await Task.sleep(for: delay) }
+            guard !Task.isCancelled, let self else { return }
+            for config in self.configs where self.spanWaiting.contains(config.id) { await self.read(config) }
+        }
+    }
+
+    /// The last day a calendar account's events can be counted on: the narrowest span its
+    /// calendars were last read over, less a day. Nil before each of them was read.
+    private func loadedEnd(of config: SourceConfig) -> Date? {
+        var ends: [Date] = []
+        for pick in config.calendarPicks {
+            guard let seen = calendarSeen["\(config.id)#\(pick.url.absoluteString)"] else { return nil }
+            ends.append(seen.span.end)
+        }
+        return ends.min().flatMap { calendar.date(byAdding: .day, value: -1, to: $0) }
+    }
+
     private func publish() {
         accounts = configs.map { config in
             SourceAccount(
@@ -435,8 +499,8 @@ public final class SourceStore: ObservableObject {
     public private(set) var readAt: [String: Date] = [:]
 
     /// What this device can say now about planted items, by `from` key: seen, gone, or left out
-    /// when it cannot tell: no token here, a problem reading, or an event beyond the window.
-    /// `when` is the bud's day, which says whether a calendar event should be in the window.
+    /// when it cannot tell: no token here, a problem reading, or an event outside the span read.
+    /// `when` is the bud's day, which says whether a calendar event should have been read.
     public func sightings(for planted: [(from: String, when: Date?)]) async -> [String: Sighting] {
         var found: [String: Sighting] = [:]
         let now = clock()
@@ -455,10 +519,14 @@ public final class SourceStore: ObservableObject {
             var left = mine.filter { found[$0.from] == nil }
             switch kind {
             case .calendar:
-                // A bud keeps the day only, so today's events may already have left the window.
-                guard everyone, let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: now)) else { break }
+                // A bud keeps the day only, so today and the days before are never said to be gone.
+                // From tomorrow, an event inside the span every calendar was read over that none
+                // of them showed is gone.
+                let ends = readable.map(loadedEnd(of:))
+                guard everyone, !ends.contains(where: { $0 == nil }), let end = ends.compactMap({ $0 }).min(),
+                      let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) else { break }
                 for item in left {
-                    if let when = item.when, when >= tomorrow, when < now.addingTimeInterval(13 * 86_400) { found[item.from] = .gone }
+                    if let when = item.when, when >= tomorrow, when < end { found[item.from] = .gone }
                 }
             case .mail:
                 var missingEverywhere = Set(left.map { SourceRowText.origin($0.from).id })

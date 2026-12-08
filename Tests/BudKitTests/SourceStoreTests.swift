@@ -100,11 +100,12 @@ final class CalendarSourceTests: XCTestCase {
         "<d:multistatus xmlns:d=\"DAV:\" xmlns:c=\"urn:ietf:params:xml:ns:caldav\"><d:response><d:propstat><d:prop><c:calendar-data>BEGIN:VEVENT\nUID:\(title)\nSUMMARY:\(title)\nDTSTART:20261110T070000Z\nEND:VEVENT</c:calendar-data></d:prop></d:propstat></d:response></d:multistatus>"
     }
 
-    func testACalendarIsReadAgainOnlyWhenItsTokenMovesOrAnHourPasses() async {
+    func testACalendarIsReadAgainOnlyWhenItsTokenMovesOrItsSpanMoves() async {
         let http = ScriptedHTTP([
             (token("1"), 207), (report("Dentist"), 207),
             (token("1"), 207),
             (token("2"), 207), (report("Flight"), 207),
+            (token("2"), 207),
             (token("2"), 207), (report("Flight"), 207),
         ])
         let defaults = UserDefaults(suiteName: "cal-\(UUID().uuidString)")!
@@ -119,7 +120,10 @@ final class CalendarSourceTests: XCTestCase {
         XCTAssertEqual(store.accounts.first?.items.map(\.title), ["Flight"])
         now += 3601
         await store.refresh()
-        XCTAssertEqual(http.asked.count, 7, "an hour on: the window is read again")
+        XCTAssertEqual(http.asked.count, 6, "an hour on, the span is the same: no report")
+        now += 30 * 86_400
+        await store.refresh()
+        XCTAssertEqual(http.asked.count, 8, "a month on, the span takes in the month after: read again")
         XCTAssertEqual(store.accounts.first?.kind, .calendar)
     }
 

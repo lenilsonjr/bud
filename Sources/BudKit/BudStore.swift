@@ -306,7 +306,9 @@ public final class BudStore: ObservableObject {
     var dayCache: (minute: Int, day: Date, page: DayPlan, column: DayColumn)?
     /// The day the day page shows when it is not today; nil while it shows today, so the page
     /// moves on with midnight.
-    @Published var shownStart: Date?
+    @Published var shownStart: Date? {
+        didSet { if let shownStart, shownStart != oldValue { askForEvents(on: shownStart) } }
+    }
     /// The journal of the shown day when it is not today, earliest first, as the vault last gave it.
     @Published public internal(set) var shownJournal: [JournalLine] = []
     /// Pull from, its rows' lookup and Find's answers, kept until the tree or the day changes.
@@ -316,7 +318,9 @@ public final class BudStore: ObservableObject {
     var railCache: (minute: Int, day: Date, column: DayColumn)?
     /// The day the rail shows on a page other than the day page, when it is not today; nil while
     /// it shows today.
-    @Published var railStart: Date?
+    @Published var railStart: Date? {
+        didSet { if let railStart, railStart != oldValue { askForEvents(on: railStart) } }
+    }
     /// Whether the calendar rail shows at the right of the page. Kept on this device only.
     @Published public var railOpen = false {
         didSet { if railOpen != oldValue { defaults.set(railOpen, forKey: Self.railOpenKey) } }
@@ -330,10 +334,16 @@ public final class BudStore: ObservableObject {
     public var calendar: Calendar { devices.calendar }
     /// The Calendar view's range, layout, hidden threads and Show switches. Kept on this device only.
     @Published public var calendarState = CalendarState.load(from: .standard) {
-        didSet { if calendarState != oldValue { calendarState.save(to: .standard) } }
+        didSet {
+            guard calendarState != oldValue else { return }
+            calendarState.save(to: .standard)
+            if calendarState.range != oldValue.range || calendarState.customMonths != oldValue.customMonths { askForCalendarRange() }
+        }
     }
     /// The day the calendar is looking at; nil for today.
-    @Published public var calendarDate: Date? = nil
+    @Published public var calendarDate: Date? = nil {
+        didSet { if calendarDate != oldValue { askForCalendarRange() } }
+    }
     /// How each planted bud stands with its source, by its `from` key, as the device that keeps
     /// it live last saw it.
     @Published public var marks: [String: SourceMark] = [:]
@@ -354,7 +364,7 @@ public final class BudStore: ObservableObject {
     /// The rule of every running repeat, read again whenever the triggers change.
     public private(set) var repeatIndex = RepeatIndex()
     var firing: Task<Void, Never>?
-    private weak var soil: SourceStore?
+    private(set) weak var soil: SourceStore?
     private var keepingLive = false
 
     /// Shows what a source store reads below the soil, starts it reading, and keeps the buds
@@ -369,6 +379,7 @@ public final class BudStore: ObservableObject {
             Task { @MainActor in await self?.keepLive(soil) }
         }
         soil.start()
+        askForCalendarRange()
     }
 
     /// The calendars a new event can go to, the one last written to first; none without a

@@ -394,7 +394,7 @@ public enum SourcesText {
     public static let connectBody = "Bud reads your newest mail over JMAP. Make an API token with read access to mail in your provider's settings."
     public static let defaultSession = "https://api.fastmail.com/jmap/session"
     public static let badAddress = "The address starts with https://."
-    public static let calendarBody = "Bud reads the next 14 days of the calendars you pick over CalDAV. Use an app password, not your account password."
+    public static let calendarBody = "Bud reads the calendars you pick over CalDAV. Use an app password, not your account password."
     public static let linearBody = "Bud shows the open issues assigned to you. Make a personal API key in Linear under Settings › Security & access."
     public static let githubBody = "Bud shows pull requests waiting for your review, issues assigned to you and your open pull requests. Make a fine-grained personal access token on GitHub under Settings › Developer settings, with read access to issues and pull requests."
     public static let noCalendars = "No calendar with events was found there."
