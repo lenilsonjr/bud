@@ -4,14 +4,8 @@ import FoundationNetworking
 #endif
 @testable import BudKit
 
-/// An event's block, row or bar dragged: the ends the move gives, what the source store writes
-/// for it, and what it refuses to move.
-@MainActor
+/// An event's block, row or bar dragged: the ends the move gives.
 final class EventDragTests: XCTestCase {
-    private let server = URL(string: "https://cal.example.org/")!
-    private let home = URL(string: "https://cal.example.org/calendars/sam/home/")!
-    private let path = "/calendars/sam/home/standup.ics"
-
     private var utc: Calendar {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!
@@ -101,6 +95,30 @@ final class EventDragTests: XCTestCase {
 
     func testTheToastSaysWhatMoved() {
         XCTAssertEqual(EventEditText.moved("Issue 12 review"), "Moved \u{201C}Issue 12 review\u{201D}")
+    }
+
+}
+
+/// An event moved through the source store: what it writes for the move, and what it refuses
+/// to move.
+@MainActor
+final class EventDragStoreTests: XCTestCase {
+    private let server = URL(string: "https://cal.example.org/")!
+    private let home = URL(string: "https://cal.example.org/calendars/sam/home/")!
+    private let path = "/calendars/sam/home/standup.ics"
+
+    private var utc: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        return calendar
+    }
+
+    private func at(_ day: Int, _ hour: Int, _ minute: Int = 0) -> Date {
+        utc.date(from: DateComponents(year: 2026, month: 11, day: day, hour: hour, minute: minute))!
+    }
+
+    private func week(_ events: [CalendarEvent]) -> CalendarDays {
+        CalendarDays.week(containing: at(10, 0), now: at(9, 8), entries: [], state: CalendarState(), events: events, calendar: utc)
     }
 
     // MARK: The store
