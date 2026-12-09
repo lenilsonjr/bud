@@ -102,6 +102,22 @@ extension BudStore {
         return tree.bud(block.entry)?.movesByHour(calendar: calendar) == true
     }
 
+    /// Whether an event's block, row or bar drags: one the store has read that this device can
+    /// change. A repeat, or an event on a calendar this device cannot write, stays.
+    func carriesEvent(_ id: String?) -> Bool {
+        guard let id, let event = calendarEventsByID[id] else { return false }
+        return canEditEvent(event)
+    }
+
+    /// Moves an event to new ends, its other fields as they are, with the toast "Moved “Title”"
+    /// whose Undo writes the old ends back. A drop where it was picked up, or an event this
+    /// device cannot change, writes nothing; a refusal shows the failure toast and the event
+    /// stays where the calendar has it.
+    public func moveEvent(_ id: String, to ends: EventEnds) async {
+        guard let soil, let item = calendarEventsByID[id], let event = soil.moving(item, to: ends) else { return }
+        await updateEvent(event, of: item, message: EventEditText.moved(item.title))
+    }
+
     /// Takes a to-do off the hours: its `when` keeps its day and loses its time, its length
     /// goes, and Undo puts both back. A block dropped on today's list or on Pull from. A bud
     /// with no time and no length changes nothing; false then.

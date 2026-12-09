@@ -7,7 +7,8 @@ import SwiftUI
 /// "+2 more" line in each cell they cross. The end of a bar that holds a day drags that day, the
 /// scheduled one or the due one; an item drags its one day. While one is in hand the bud fades
 /// where it is and is drawn again where it would land, the day under the pointer lights and is
-/// said beside it; letting go on a day moves the bud there, by whole days. The grid in hand
+/// said beside it; letting go on a day moves the bud there, by whole days. An event's row that
+/// this device can change drags the same way, both its ends by whole days. The grid in hand
 /// keeps drawing as it is, so the piece or item the drag began on stays to finish it.
 struct MonthGridView: View {
     let grid: MonthGrid
@@ -21,6 +22,10 @@ struct MonthGridView: View {
     @Environment(\.calendarCarry) private var carryMark
     /// The end or item in hand and where the pointer is, in the rows' space.
     @State private var inHand: CalendarDrag? = nil
+    /// The event row in hand and where the pointer is, in the rows' space.
+    @State private var eventInHand: EventDrag? = nil
+    /// An event let go on another day, drawn there until the calendar has the move.
+    @State private var settling: (event: String, ends: EventEnds)? = nil
     @GestureState private var holding = false
 
     /// The board's measures: the number's circle, the lane a bar takes, the bar itself.
@@ -49,7 +54,10 @@ struct MonthGridView: View {
         let moving = inHand ?? stillDrag
         // The month as the drag would leave it, built from the placed entries; nil with nothing
         // in hand. Only the bud in hand is drawn from it, over the grid as it is.
-        let preview = moving.map(grid.moving)
+        let preview = moving.map { grid.moving($0) }
+        // The event in hand, or one being written, where it would land.
+        let movingEvent = eventInHand?.event ?? settling?.event
+        let eventPreview = eventInHand.map { grid.moving($0) } ?? settling.map { grid.placing($0.event, at: $0.ends) }
         VStack(spacing: 0) {
             weekdays
             GeometryReader { geo in
@@ -61,7 +69,7 @@ struct MonthGridView: View {
                         ZStack(alignment: .topLeading) {
                             HStack(spacing: 0) {
                                 ForEach(0..<CalendarMonth.columns, id: \.self) { column in
-                                    cell(row: row, column: column, fits: fits, moving: moving, preview: preview, size: geo.size)
+                                    cell(row: row, column: column, fits: fits, moving: moving, preview: preview, movingEvent: movingEvent, eventPreview: eventPreview, size: geo.size)
                                         .frame(width: width, height: height)
                                 }
                             }
@@ -85,11 +93,16 @@ struct MonthGridView: View {
                 .coordinateSpace(name: Self.space)
                 .overlay(alignment: .topLeading) {
                     if let moving, let landing = grid.landing(moving) {
-                        dayChip(landing.key, landing.day).offset(x: moving.point.x + 14, y: moving.point.y + 14)
+                        dayChip(landing.key.symbol, landing.day).offset(x: moving.point.x + 14, y: moving.point.y + 14)
+                    } else if let eventInHand, let day = grid.landing(eventInHand) {
+                        dayChip("calendar", day).offset(x: eventInHand.point.x + 14, y: eventInHand.point.y + 14)
                     }
                 }
                 .onChange(of: holding) { _, now in
-                    if !now { inHand = nil }
+                    if !now {
+                        inHand = nil
+                        eventInHand = nil
+                    }
                     carryMark?.active = now
                 }
             }
@@ -112,15 +125,21 @@ struct MonthGridView: View {
         .overlay(alignment: .bottom) { Theme.line.frame(height: 1) }
     }
 
-    private func cell(row: Int, column: Int, fits: Int, moving: CalendarDrag?, preview: MonthGrid?, size: CGSize) -> some View {
+    private func cell(
+        row: Int, column: Int, fits: Int, moving: CalendarDrag?, preview: MonthGrid?, movingEvent: String?, eventPreview: MonthGrid?, size: CGSize
+    ) -> some View {
         let day = grid.month.weeks[row][column]
         let quiet = !day.inMonth || day.isWeekend
-        let target = moving.flatMap { grid.landing($0) }.map { grid.month.calendar.startOfDay(for: $0.day) } == day.date
+        let target = (moving.flatMap { grid.landing($0) }.map { grid.month.calendar.startOfDay(for: $0.day) }
+            ?? eventInHand.flatMap { grid.landing($0) }) == day.date
         let room = min(grid.lanes[row], fits)
         let (items, events, more) = grid.contents(row: row, column: column, fitting: fits)
         // The bud in hand as an item here, when this cell is a new place for it.
         let landing = (preview?.items(row: row, column: column) ?? []).filter { item in
             item.entry == moving?.entry && !items.contains { $0.entry == item.entry }
+        }
+        let eventLanding = (eventPreview?.events(row: row, column: column) ?? []).filter { event in
+            event.event == movingEvent && !events.contains { $0.event == event.event }
         }
         return VStack(alignment: .leading, spacing: 2) {
             Text("\(day.number)")
@@ -140,8 +159,15 @@ struct MonthGridView: View {
                     .padding(.horizontal, 2)
             }
             ForEach(events) { event in
-                eventRow(event)
+                eventRow(event, lifted: false)
                     .eventMenu(event.event, store: store)
+                    .opacity(movingEvent == event.event ? Self.liftedOpacity : 1)
+                    .gesture(liftEvent(event.event, from: day.date, size: size), including: carries(event.event) ? .all : .subviews)
+            }
+            // The event in hand as a row here, when this cell is a new place for it.
+            ForEach(eventLanding) { event in
+                eventRow(event, lifted: true)
+                    .allowsHitTesting(false)
             }
             ForEach(items) { item in
                 itemRow(item, lifted: false)
@@ -185,9 +211,9 @@ struct MonthGridView: View {
         .accessibilityLabel("\(item.title), \(item.isLate ? "late" : item.isDue ? "due" : "scheduled")")
     }
 
-    /// A calendar event in a cell, read only: its time where it starts, its title, on the
-    /// neutral fill.
-    private func eventRow(_ event: MonthGrid.EventItem) -> some View {
+    /// A calendar event in a cell: its time where it starts, its title, on the neutral fill.
+    /// Lifted, it is the event in hand where it would land, with the leaf line.
+    private func eventRow(_ event: MonthGrid.EventItem, lifted: Bool) -> some View {
         HStack(spacing: 4) {
             if let time = event.time {
                 Text(time)
@@ -203,6 +229,8 @@ struct MonthGridView: View {
         .padding(.horizontal, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.line, in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
+        .overlay { if lifted { RoundedRectangle(cornerRadius: Radius.sm, style: .continuous).stroke(Theme.leaf, lineWidth: 1.5) } }
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(event.title), event\(event.time.map { ", \($0)" } ?? "")")
     }
@@ -267,11 +295,40 @@ struct MonthGridView: View {
             }
     }
 
-    /// The day under the pointer, said beside it: the arrow or the flag and "14 Nov".
-    private func dayChip(_ key: DateKey, _ day: Date) -> some View {
+    /// Whether an event's row drags: one this device can change.
+    private func carries(_ event: String) -> Bool {
+        store?.carriesEvent(event) ?? false
+    }
+
+    /// The drag on an event's row: the day under the pointer while it moves; both ends moved by
+    /// the whole days from the day it was picked up on when it lets go on a day, a timed event
+    /// keeping its time; nothing off the grid or on the day it was picked up on.
+    private func liftEvent(_ id: String, from day: Date, size: CGSize) -> some Gesture {
+        func drag(_ value: DragGesture.Value) -> EventDrag {
+            EventDrag(event: id, point: value.location, from: day, over: grid.month.day(under: value.location, in: size))
+        }
+        return BlockCarry.gesture(in: .named(Self.space), holding: $holding) { value in
+            eventInHand = drag(value)
+        } ended: { value in
+            eventInHand = nil
+            let calendar = grid.month.calendar
+            guard let store, let days = drag(value).days(calendar: calendar), days != 0,
+                  let event = grid.events.first(where: { $0.id == id })
+            else { return }
+            let ends = event.ends(shiftedByDays: days, calendar: calendar)
+            settling = (id, ends)
+            Task {
+                await store.moveEvent(id, to: ends)
+                if settling?.event == id { settling = nil }
+            }
+        }
+    }
+
+    /// The day under the pointer, said beside it: the arrow, the flag or the calendar, and "14 Nov".
+    private func dayChip(_ symbol: String, _ day: Date) -> some View {
         let shape = RoundedRectangle(cornerRadius: Radius.chip, style: .continuous)
         return HStack(spacing: 5) {
-            Image(systemName: key.symbol)
+            Image(systemName: symbol)
                 .textRole(.caption)
                 .foregroundStyle(Theme.leaf)
             Text(DayText.short(day, calendar: grid.month.calendar))
