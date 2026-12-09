@@ -60,6 +60,7 @@ struct WeekView: View {
                     .offset(x: 12, y: 8)
                 ForEach(plan.bars) { bar in
                     AllDayBar(bar: bar)
+                        .eventMenu(bar.event, store: store)
                         .frame(width: CGFloat(bar.columns) * columnWidth - 2 * AllDayRow.inset, height: AllDayRow.barHeight)
                         .offset(x: Self.gutter + CGFloat(bar.from) * columnWidth + AllDayRow.inset, y: 6 + CGFloat(bar.lane) * AllDayRow.laneHeight)
                 }

@@ -141,6 +141,7 @@ struct MonthGridView: View {
             }
             ForEach(events) { event in
                 eventRow(event)
+                    .eventMenu(event.event, store: store)
             }
             ForEach(items) { item in
                 itemRow(item, lifted: false)

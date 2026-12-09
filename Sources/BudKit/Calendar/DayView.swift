@@ -39,6 +39,7 @@ struct DayView: View {
             ChipFlow(spacing: 4) {
                 ForEach(plan.bars) { bar in
                     AllDayBar(bar: bar)
+                        .eventMenu(bar.event, store: store)
                         .frame(height: AllDayRow.barHeight)
                         .fixedSize(horizontal: true, vertical: false)
                 }
@@ -189,6 +190,7 @@ struct HoursView: View {
                     .budMenu(ifAny: block.event == nil ? block.entry : nil, store: store, block: !block.isDue)
                     // An event's block opens its details instead.
                     .eventDetails(block.event, store: store)
+                    .eventMenu(block.event, store: store)
                     .frame(width: max(10, laneWidth - 2), height: tall)
                     .opacity(carrying?.id == block.id ? DayColumnView.liftedOpacity : 1)
                     .gesture(carry(block, columnWidth: columnWidth, span: span), including: store?.carries(block) == true ? .all : .subviews)

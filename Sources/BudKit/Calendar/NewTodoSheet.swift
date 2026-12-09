@@ -223,10 +223,12 @@ final class NewTodoOpener: ObservableObject {
     }
 
     struct Pending: Identifiable {
-        /// What the open sheet makes: a to-do, or an event in one of these calendars.
+        /// What the open sheet makes: a to-do, or an event in one of these calendars; or the
+        /// event it changes.
         enum Content {
             case todo
             case event([SourceStore.EventCalendar])
+            case edit(CalendarEvent)
         }
 
         let id = UUID()
@@ -250,6 +252,11 @@ final class NewTodoOpener: ObservableObject {
         case .todo: pending = Pending(here: here, content: .todo)
         case .event: pending = Pending(here: here, content: .event(calendars))
         }
+    }
+
+    /// Opens the event sheet on an event, to change it.
+    func edit(_ event: CalendarEvent) {
+        pending = Pending(here: NewTodoHere(day: calendar.startOfDay(for: event.start)), content: .edit(event))
     }
 
     /// Closes the sheet `id` names, and none opened after it.
@@ -308,6 +315,11 @@ struct NewTodoHost: ViewModifier {
                         EventSheet(
                             store: store, draft: .at(pending.here, calendars: calendars, now: store.now, calendar: store.calendar),
                             calendars: calendars
+                        ) { opener.close(pending.id) }
+                    case .edit(let event):
+                        EventSheet(
+                            store: store, draft: NewEventDraft(editing: event, calendar: store.calendar), calendars: opener.calendars,
+                            editing: event
                         ) { opener.close(pending.id) }
                     }
                 }
