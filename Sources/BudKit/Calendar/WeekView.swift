@@ -11,6 +11,8 @@ struct WeekView: View {
     /// The event bar in hand, the whole days it is carried and the column it was picked up
     /// from; kept while its move is written.
     @State private var shifting: (event: String, days: Int, from: Int)? = nil
+    /// True while a bar's move is being written, so the bar stays where it lands meanwhile.
+    @State private var writing = false
     /// Told while a bar is in hand, so the calendar does not page under it.
     @Environment(\.calendarCarry) private var carryMark
     @GestureState private var holding = false
@@ -91,7 +93,11 @@ struct WeekView: View {
         .overlay(alignment: .bottom) { Theme.line.frame(height: 1) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("All day")
-        .onChange(of: holding) { _, now in carryMark?.active = now }
+        .onChange(of: holding) { _, now in
+            // A drag cancelled before it lets go leaves nothing in hand.
+            if !now && !writing { shifting = nil }
+            carryMark?.active = now
+        }
     }
 
     /// Whether a bar drags: an event this device can change.
@@ -100,11 +106,12 @@ struct WeekView: View {
         return store.carriesEvent(event)
     }
 
-    /// The drag on an event's bar: whole days across the columns while it moves; both ends
-    /// moved by them when it lets go, and nothing when it lets go where it was.
+    /// The drag on an event's bar: whole days across the columns while it moves, its first
+    /// day kept inside the week; both ends moved by them when it lets go, and nothing when it
+    /// lets go where it was.
     private func shift(_ bar: CalendarDays.Bar, columnWidth: CGFloat) -> some Gesture {
         func days(_ value: DragGesture.Value) -> Int {
-            columnWidth > 0 ? Int((value.translation.width / columnWidth).rounded()) : 0
+            plan.days(shifting: bar, by: value.translation.width, columnWidth: columnWidth)
         }
         return BlockCarry.gesture(in: .local, holding: $holding) { value in
             guard let event = bar.event else { return }
@@ -115,8 +122,10 @@ struct WeekView: View {
             let moved = days(value)
             guard moved != 0 else { return }
             shifting = (id, moved, bar.from)
+            writing = true
             Task {
                 await store.moveEvent(id, to: event.ends(shiftedByDays: moved, calendar: plan.calendar))
+                writing = false
                 if shifting?.event == id { shifting = nil }
             }
         }

@@ -58,6 +58,8 @@ struct MonthGridView: View {
         // The event in hand, or one being written, where it would land.
         let movingEvent = eventInHand?.event ?? settling?.event
         let eventPreview = eventInHand.map { grid.moving($0) } ?? settling.map { grid.placing($0.event, at: $0.ends) }
+        // The day the event in hand would start on, lit under the pointer.
+        let eventTarget = eventInHand.flatMap { grid.landing($0) }
         VStack(spacing: 0) {
             weekdays
             GeometryReader { geo in
@@ -69,8 +71,11 @@ struct MonthGridView: View {
                         ZStack(alignment: .topLeading) {
                             HStack(spacing: 0) {
                                 ForEach(0..<CalendarMonth.columns, id: \.self) { column in
-                                    cell(row: row, column: column, fits: fits, moving: moving, preview: preview, movingEvent: movingEvent, eventPreview: eventPreview, size: geo.size)
-                                        .frame(width: width, height: height)
+                                    cell(
+                                        row: row, column: column, fits: fits, moving: moving, preview: preview, movingEvent: movingEvent,
+                                        eventPreview: eventPreview, eventTarget: eventTarget, size: geo.size
+                                    )
+                                    .frame(width: width, height: height)
                                 }
                             }
                             ForEach(grid.bars(inRow: row, fitting: fits)) { bar in
@@ -94,7 +99,7 @@ struct MonthGridView: View {
                 .overlay(alignment: .topLeading) {
                     if let moving, let landing = grid.landing(moving) {
                         dayChip(landing.key.symbol, landing.day).offset(x: moving.point.x + 14, y: moving.point.y + 14)
-                    } else if let eventInHand, let day = grid.landing(eventInHand) {
+                    } else if let eventInHand, let day = eventTarget {
                         dayChip("calendar", day).offset(x: eventInHand.point.x + 14, y: eventInHand.point.y + 14)
                     }
                 }
@@ -126,21 +131,22 @@ struct MonthGridView: View {
     }
 
     private func cell(
-        row: Int, column: Int, fits: Int, moving: CalendarDrag?, preview: MonthGrid?, movingEvent: String?, eventPreview: MonthGrid?, size: CGSize
+        row: Int, column: Int, fits: Int, moving: CalendarDrag?, preview: MonthGrid?, movingEvent: String?, eventPreview: MonthGrid?,
+        eventTarget: Date?, size: CGSize
     ) -> some View {
         let day = grid.month.weeks[row][column]
         let quiet = !day.inMonth || day.isWeekend
         let target = (moving.flatMap { grid.landing($0) }.map { grid.month.calendar.startOfDay(for: $0.day) }
-            ?? eventInHand.flatMap { grid.landing($0) }) == day.date
+            ?? eventTarget) == day.date
         let room = min(grid.lanes[row], fits)
         let (items, events, more) = grid.contents(row: row, column: column, fitting: fits)
         // The bud in hand as an item here, when this cell is a new place for it.
         let landing = (preview?.items(row: row, column: column) ?? []).filter { item in
             item.entry == moving?.entry && !items.contains { $0.entry == item.entry }
         }
-        let eventLanding = (eventPreview?.events(row: row, column: column) ?? []).filter { event in
-            event.event == movingEvent && !events.contains { $0.event == event.event }
-        }
+        let eventLanding = eventPreview.flatMap { preview in
+            movingEvent.map { grid.eventLanding($0, in: preview, row: row, column: column) }
+        } ?? []
         return VStack(alignment: .leading, spacing: 2) {
             Text("\(day.number)")
                 .textStyle(TextStyle(typeface: .text, size: 12, weight: 600))

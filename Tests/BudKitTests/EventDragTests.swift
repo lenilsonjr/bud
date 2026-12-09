@@ -25,11 +25,15 @@ final class EventDragTests: XCTestCase {
         CalendarDays.week(containing: at(10, 0), now: at(9, 8), entries: [], state: CalendarState(), events: events, calendar: utc)
     }
 
+    private func block(of event: String, in plan: CalendarDays) -> CalendarDays.Block? {
+        plan.blocks.first { $0.event == event }
+    }
+
     // MARK: The hours
 
     func testDraggingTheBodyDownHalfAnHourMovesBothEndsAndKeepsTheLength() throws {
         let plan = week([review])
-        let block = try XCTUnwrap(plan.block(ofEvent: review.id))
+        let block = try XCTUnwrap(block(of: review.id, in: plan))
         func moved(_ x: CGFloat, _ y: CGFloat) -> EventEnds? {
             plan.ends(moving: review, from: block, by: CGSize(width: x, height: y), columnWidth: 100, perMinute: 1)
         }
@@ -49,7 +53,7 @@ final class EventDragTests: XCTestCase {
     func testAnEventOffTheQuarterKeepsItsMinutesAndStaysPutWhenLetGoWhereItWas() throws {
         let late = CalendarEvent(id: "home/late", title: "Sponsor call", start: at(10, 10, 7), end: at(10, 10, 52), calendar: utc)
         let plan = week([late])
-        let block = try XCTUnwrap(plan.block(ofEvent: late.id))
+        let block = try XCTUnwrap(block(of: late.id, in: plan))
         func moved(_ x: CGFloat, _ y: CGFloat) -> EventEnds? {
             plan.ends(moving: late, from: block, by: CGSize(width: x, height: y), columnWidth: 100, perMinute: 1)
         }
@@ -62,7 +66,30 @@ final class EventDragTests: XCTestCase {
         XCTAssertEqual(review.ends(stretching: 26, calendar: utc), EventEnds(start: at(10, 10), end: at(10, 11, 30)), "snapped to the quarter")
         XCTAssertEqual(review.ends(stretching: -300, calendar: utc), EventEnds(start: at(10, 10), end: at(10, 10, 15)), "never under a quarter")
         XCTAssertEqual(review.ends(stretching: 5, calendar: utc), review.ends, "a pull under half a quarter is no change")
-        XCTAssertEqual(review.ends(stretching: 24 * 60, calendar: utc), EventEnds(start: at(10, 10), end: at(11, 0)), "kept within its day")
+        XCTAssertEqual(review.ends(stretching: 24 * 60, calendar: utc), EventEnds(start: at(10, 10), end: at(10, 23, 45)), "kept within its day")
+    }
+
+    func testAnEventFromMidnightPulledToTheBottomStaysTimed() {
+        let early = CalendarEvent(id: "home/early", title: "Print run", start: at(10, 0), end: at(10, 1), calendar: utc)
+        XCTAssertFalse(early.isAllDay)
+        let ends = early.ends(stretching: 24 * 60, calendar: utc)
+        XCTAssertEqual(ends, EventEnds(start: at(10, 0), end: at(10, 23, 45)), "a quarter before the next midnight")
+        let read = CalendarEvent(id: early.id, title: early.title, start: ends.start, end: ends.end, calendar: utc)
+        XCTAssertFalse(read.isAllDay, "read back as timed, not all day")
+        let late = CalendarEvent(id: "home/late", title: "Night edit", start: at(10, 23, 50), end: at(11, 0, 5), calendar: utc)
+        XCTAssertEqual(late.ends(stretching: -30, calendar: utc).end, at(11, 0, 5), "never under a quarter after a late start")
+    }
+
+    func testAnAllDayBarStopsAtTheWeeksEdge() throws {
+        let print = CalendarEvent(id: "home/print", title: "Print days", start: at(10, 0), end: at(12, 0), calendar: utc)
+        let plan = week([print])
+        let bar = try XCTUnwrap(plan.bars.first { $0.event == print.id })
+        XCTAssertEqual(bar.from, 2, "Tuesday, from Sunday")
+        XCTAssertEqual(plan.days(shifting: bar, by: 210, columnWidth: 100), 2)
+        XCTAssertEqual(plan.days(shifting: bar, by: 40, columnWidth: 100), 0, "under half a column is no move")
+        XCTAssertEqual(plan.days(shifting: bar, by: 2_000, columnWidth: 100), 4, "its first day lands on Saturday at the most")
+        XCTAssertEqual(plan.days(shifting: bar, by: -2_000, columnWidth: 100), -2, "and on Sunday at the least")
+        XCTAssertEqual(plan.days(shifting: bar, by: 300, columnWidth: 0), 0)
     }
 
     // MARK: The month and the all-day bars
@@ -83,6 +110,29 @@ final class EventDragTests: XCTestCase {
         let second = EventDrag(event: allDay.id, from: at(11, 0), over: at(12, 0))
         XCTAssertEqual(grid.moving(second).events.first { $0.id == allDay.id }?.ends, EventEnds(start: at(11, 0), end: at(13, 0)))
         XCTAssertEqual(grid.moving(EventDrag(event: review.id, from: at(10, 0))), grid, "off the grid nothing moves")
+    }
+
+    func testAMovedEventLandsInEveryCellItWouldCoverEvenOnesItCoversAlready() throws {
+        let month = CalendarMonth(containing: at(10, 0), now: at(9, 8), calendar: utc)
+        // Two days and a bit: from late on the 10th into the small hours of the 12th.
+        let press = CalendarEvent(id: "home/press", title: "Press week", start: at(10, 22), end: at(12, 2), calendar: utc)
+        let others = (1...4).map { CalendarEvent(id: "home/o\($0)", title: "Other \($0)", start: at(11, 8 + $0), end: at(11, 9 + $0), calendar: utc) }
+        let grid = MonthGrid(month: month, entries: [], state: CalendarState(), events: [press] + others)
+        func cell(_ day: Int) throws -> (row: Int, column: Int) {
+            let cell = try XCTUnwrap(month.cell(of: at(day, 0)))
+            return (cell.row, cell.column)
+        }
+        let moved = grid.moving(EventDrag(event: press.id, from: at(11, 0), over: at(12, 0)))
+        for day in [11, 12, 13] {
+            let (row, column) = try cell(day)
+            XCTAssertEqual(grid.eventLanding(press.id, in: moved, row: row, column: column).count, 1, "lands on the \(day)th")
+        }
+        let (row, column) = try cell(10)
+        XCTAssertTrue(grid.eventLanding(press.id, in: moved, row: row, column: column).isEmpty, "left the 10th")
+        let (busyRow, busyColumn) = try cell(11)
+        XCTAssertFalse(grid.contents(row: busyRow, column: busyColumn, fitting: 0).events.contains { $0.event == press.id }, "the 11th is too full to list it")
+        let still = grid.moving(EventDrag(event: press.id, from: at(11, 0), over: at(11, 0)))
+        XCTAssertTrue(grid.eventLanding(press.id, in: still, row: busyRow, column: busyColumn).isEmpty, "no landing while it stands where it is")
     }
 
     func testDroppingWhereItWasPickedUpChangesNoEnds() {
@@ -121,6 +171,10 @@ final class EventDragStoreTests: XCTestCase {
         CalendarDays.week(containing: at(10, 0), now: at(9, 8), entries: [], state: CalendarState(), events: events, calendar: utc)
     }
 
+    private func block(of event: String, in plan: CalendarDays) -> CalendarDays.Block? {
+        plan.blocks.first { $0.event == event }
+    }
+
     // MARK: The store
 
     private func object(uid: String = "standup", extra: String = "") -> String {
@@ -151,7 +205,7 @@ final class EventDragStoreTests: XCTestCase {
         let (store, _) = try await connected(caldav)
         let event = try event(store)
         let plan = week([event])
-        let block = try XCTUnwrap(plan.block(ofEvent: event.id))
+        let block = try XCTUnwrap(block(of: event.id, in: plan))
         let ends = try XCTUnwrap(plan.ends(moving: event, from: block, by: CGSize(width: 0, height: 30), columnWidth: 100, perMinute: 1))
         let change = try XCTUnwrap(store.moving(event, to: ends))
         XCTAssertEqual(change.start, at(10, 10, 30))
@@ -208,7 +262,7 @@ final class EventDragStoreTests: XCTestCase {
         let event = try event(store)
         let asked = caldav.methods().count
         let plan = week([event])
-        let block = try XCTUnwrap(plan.block(ofEvent: event.id))
+        let block = try XCTUnwrap(block(of: event.id, in: plan))
         let back = try XCTUnwrap(plan.ends(moving: event, from: block, by: CGSize(width: 20, height: -4), columnWidth: 100, perMinute: 1))
         XCTAssertNil(store.moving(event, to: back))
         XCTAssertNil(store.moving(event, to: event.ends(stretching: 3, calendar: utc)))

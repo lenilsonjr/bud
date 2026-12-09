@@ -95,17 +95,18 @@ extension BudStore {
         return moveDates(of: id, byDays: 1, due: bud.blockEnd(calendar: calendar) != nil)
     }
 
-    /// Whether a block's body drags in the hours: a to-do placed by its own timed `when`;
-    /// never an event or a due moment.
+    /// Whether a block's body drags in the hours: a to-do placed by its own timed `when`, or
+    /// an event this device can change; never a due moment.
     func carries(_ block: CalendarDays.Block) -> Bool {
-        guard block.event == nil, !block.isDue else { return false }
+        if let event = block.event { return carriesEvent(event) }
+        guard !block.isDue else { return false }
         return tree.bud(block.entry)?.movesByHour(calendar: calendar) == true
     }
 
     /// Whether an event's block, row or bar drags: one the store has read that this device can
     /// change. A repeat, or an event on a calendar this device cannot write, stays.
-    func carriesEvent(_ id: String?) -> Bool {
-        guard let id, let event = calendarEventsByID[id] else { return false }
+    func carriesEvent(_ id: String) -> Bool {
+        guard let event = calendarEventsByID[id] else { return false }
         return canEditEvent(event)
     }
 
@@ -114,8 +115,17 @@ extension BudStore {
     /// device cannot change, writes nothing; a refusal shows the failure toast and the event
     /// stays where the calendar has it.
     public func moveEvent(_ id: String, to ends: EventEnds) async {
-        guard let soil, let item = calendarEventsByID[id], let event = soil.moving(item, to: ends) else { return }
+        guard let item = calendarEventsByID[id], item.ends != ends else { return }
+        guard let soil, let event = soil.moving(item, to: ends) else {
+            return failed(item.repeats ? SourceError.unreadable("repeat") : SourceError.notHeld, verb: "change")
+        }
         await updateEvent(event, of: item, message: EventEditText.moved(item.title))
+    }
+
+    /// Moves an event's end by its block's bottom edge pulled `minutes` down, the start kept.
+    public func pullEvent(_ id: String, by minutes: Int) async {
+        guard let item = calendarEventsByID[id] else { return }
+        await moveEvent(id, to: item.ends(stretching: minutes, calendar: calendar))
     }
 
     /// Takes a to-do off the hours: its `when` keeps its day and loses its time, its length

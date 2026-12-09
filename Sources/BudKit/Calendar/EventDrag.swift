@@ -58,14 +58,17 @@ extension CalendarEvent {
     }
 
     /// The ends its block's bottom edge gives once pulled `minutes` down: the start kept, the
-    /// length snapped to the quarter hour as a to-do's is, never under one, and the end kept
-    /// within the day it starts on. A pull shorter than half a quarter changes nothing.
+    /// length snapped to the quarter hour as a to-do's is, never under one, and the end kept a
+    /// quarter before the next midnight, as a drop on the hours keeps its start: an event from
+    /// midnight to midnight would read back as all day. A pull shorter than half a quarter
+    /// changes nothing.
     public func ends(stretching minutes: Int, calendar: Calendar) -> EventEnds {
         guard HourSlot.snapped(minutes) != 0 else { return ends }
         let length = Int((end.timeIntervalSince(start) / 60).rounded())
         let pulled = start.addingTimeInterval(TimeInterval(HourSlot.stretched(length, by: minutes) * 60))
-        let midnight = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: start)) ?? pulled
-        return EventEnds(start: start, end: min(pulled, midnight))
+        let day = calendar.startOfDay(for: start)
+        let last = calendar.date(byAdding: .minute, value: 24 * 60 - HourSlot.step, to: day) ?? pulled
+        return EventEnds(start: start, end: max(min(pulled, last), start.addingTimeInterval(TimeInterval(HourSlot.step * 60))))
     }
 
     /// The ends whole `days` on, each keeping its time of day: a timed event keeps its hours,
@@ -98,9 +101,13 @@ extension EventEditText {
 }
 
 extension CalendarDays {
-    /// The block of an event as it stands, by the event's id, nil when it has none here.
-    public func block(ofEvent id: String) -> Block? {
-        blocks.first { $0.event == id }
+    /// The whole days an all-day bar dragged `width` points across columns `columnWidth` wide
+    /// moves by: its first column lands inside the days shown, so a drag past the row's edge
+    /// stops at the first or last day.
+    public func days(shifting bar: Bar, by width: CGFloat, columnWidth: CGFloat) -> Int {
+        guard columnWidth > 0, !days.isEmpty else { return 0 }
+        let across = Int((width / columnWidth).rounded())
+        return min(days.count - 1, max(0, bar.from + across)) - bar.from
     }
 
     /// The ends an event's block gives once its body is dragged by `translation` over columns
@@ -137,6 +144,15 @@ extension MonthGrid {
         MonthGrid(month: month, entries: entries, state: state, events: events.map { $0.id == id ? $0.with(ends) : $0 })
     }
 
+    /// The rows the event `id` would take in one cell of `preview`, the month with it moved:
+    /// every cell it covers there, including the ones it covers already, once it has moved at
+    /// all; none while it stands where it is. The grid's own list is not cut to the room a
+    /// cell has, so a cell whose rows are full still shows where it lands.
+    public func eventLanding(_ id: String, in preview: MonthGrid, row: Int, column: Int) -> [EventItem] {
+        guard preview.events.first(where: { $0.id == id }) != events.first(where: { $0.id == id }) else { return [] }
+        return preview.events(row: row, column: column).filter { $0.event == id }
+    }
+
     /// The day the event in hand would start on; nil off the grid or for an event the grid
     /// does not hold.
     public func landing(_ drag: EventDrag) -> Date? {
@@ -154,32 +170,3 @@ extension SourceStore {
         return item.change(to: ends)
     }
 }
-
-#if canImport(SwiftUI) && !os(tvOS)
-import SwiftUI
-
-/// The bottom edge of an event's block: dragging it moves the event's end, the start kept,
-/// as a to-do's edge changes its length. `perMinute` is how many points a minute takes down
-/// the hours.
-struct EventLengthHandle: View {
-    let store: BudStore
-    let event: String
-    let perMinute: CGFloat
-
-    var body: some View {
-        Color.clear
-            .frame(height: 6)
-            .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 2).onEnded { value in
-                    guard perMinute > 0, let item = store.calendarEventsByID[event] else { return }
-                    let minutes = Int((value.translation.height / perMinute).rounded())
-                    let ends = item.ends(stretching: minutes, calendar: store.calendar)
-                    Task { await store.moveEvent(event, to: ends) }
-                }
-            )
-            .accessibilityHidden(true)
-    }
-}
-#endif

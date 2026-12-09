@@ -486,7 +486,7 @@ public final class BudStore: ObservableObject {
         calendarEventsByID[id]
     }
 
-    private func failed(_ error: Error, verb: String) {
+    func failed(_ error: Error, verb: String) {
         toasts.show(Undoable(message: NewEventDraft.failure(error, verb: verb), systemImage: "exclamationmark.triangle"))
     }
 

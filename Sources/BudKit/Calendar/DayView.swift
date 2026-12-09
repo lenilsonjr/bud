@@ -193,12 +193,16 @@ struct HoursView: View {
                     .eventMenu(block.event, store: store)
                     .frame(width: max(10, laneWidth - 2), height: tall)
                     .opacity(carrying?.id == block.id ? DayColumnView.liftedOpacity : 1)
-                    .gesture(carry(block, columnWidth: columnWidth, span: span), including: carries(block) ? .all : .subviews)
+                    .gesture(carry(block, columnWidth: columnWidth, span: span), including: store?.carries(block) == true ? .all : .subviews)
                     .overlay(alignment: .bottom) {
                         if let store, block.event == nil, store.tree.bud(block.entry)?.stretches(calendar: store.calendar) == true {
-                            LengthHandle(store: store, block: block, perMinute: HourSlot.perMinute(span: span, hours: plan.hourCount))
+                            LengthHandle(perMinute: HourSlot.perMinute(span: span, hours: plan.hourCount)) { minutes in
+                                store.resize(block.entry, to: HourSlot.stretched(block.end - block.start, by: minutes))
+                            }
                         } else if let store, let event = block.event, store.carriesEvent(event) {
-                            EventLengthHandle(store: store, event: event, perMinute: HourSlot.perMinute(span: span, hours: plan.hourCount))
+                            LengthHandle(perMinute: HourSlot.perMinute(span: span, hours: plan.hourCount)) { minutes in
+                                Task { await store.pullEvent(event, by: minutes) }
+                            }
                         }
                     }
                     .offset(x: gutter + CGFloat(block.column) * columnWidth + Self.blockInset + CGFloat(block.lane) * laneWidth, y: top + 1)
@@ -230,13 +234,6 @@ struct HoursView: View {
         .modifier(HourDrop(store: store) { point, length in
             plan.slot(atX: point.x - gutter, width: width - gutter, fraction: Double((point.y - Self.topInset) / span), length: length)
         })
-    }
-
-    /// Whether a block's body drags: a to-do placed by its own time, or an event this device
-    /// can change.
-    private func carries(_ block: CalendarDays.Block) -> Bool {
-        guard let store else { return false }
-        return block.event.map { store.carriesEvent($0) } ?? store.carries(block)
     }
 
     /// The drag on a block's body: the ghost at the slot it would land in, another hour or

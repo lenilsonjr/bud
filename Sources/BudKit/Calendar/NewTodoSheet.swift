@@ -527,12 +527,12 @@ struct HourDrop: ViewModifier {
     }
 }
 
-/// The bottom edge of a to-do's block: dragging it changes the to-do's length by the quarter
-/// hour. `perMinute` is how many points a minute takes down the hours.
+/// The bottom edge of a block: dragging it changes a to-do's length, or moves an event's end,
+/// by the quarter hour. `perMinute` is how many points a minute takes down the hours;
+/// `onPull` writes the whole minutes the edge was pulled down.
 struct LengthHandle: View {
-    let store: BudStore
-    let block: CalendarDays.Block
     let perMinute: CGFloat
+    let onPull: (Int) -> Void
 
     var body: some View {
         Color.clear
@@ -542,8 +542,7 @@ struct LengthHandle: View {
             .gesture(
                 DragGesture(minimumDistance: 2).onEnded { value in
                     guard perMinute > 0 else { return }
-                    let minutes = Int((value.translation.height / perMinute).rounded())
-                    store.resize(block.entry, to: HourSlot.stretched(block.end - block.start, by: minutes))
+                    onPull(Int((value.translation.height / perMinute).rounded()))
                 }
             )
             .accessibilityHidden(true)
