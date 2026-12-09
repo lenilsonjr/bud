@@ -4,12 +4,14 @@ import SwiftUI
 import AppKit
 #endif
 
-/// An event's details, from a click on its block: where it comes from with a lock, its title,
-/// when it is, its link, who is invited and its description, then a quiet line that it changes
-/// in Calendar and a button that opens Calendar. Nothing here edits the event.
+/// An event's details, from a click on its block: where it comes from, its title, when it is,
+/// its place, its link, who is invited and its description, then Edit when it can be changed
+/// from here and a button that opens Calendar. One that cannot be changed here shows a lock.
 struct EventPopover: View {
     let details: EventDetails
     let event: CalendarEvent
+    /// Opens the event sheet on it; nil when it cannot be changed from here.
+    var edit: (() -> Void)? = nil
     @Environment(\.openURL) private var openURL
 
     var body: some View {
@@ -20,9 +22,11 @@ struct EventPopover: View {
                     .textRole(.label)
                     .foregroundStyle(Theme.text3)
                 Spacer(minLength: 8)
-                Image(systemName: "lock")
-                    .foregroundStyle(Theme.text3)
-                    .accessibilityLabel("Read only")
+                if edit == nil {
+                    Image(systemName: "lock")
+                        .foregroundStyle(Theme.text3)
+                        .accessibilityLabel("Read only")
+                }
             }
             Text(details.title)
                 .textRole(.heading)
@@ -30,6 +34,7 @@ struct EventPopover: View {
                 .fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 8) {
                 line("calendar.badge.clock", details.when)
+                if let location = details.location { line("mappin.and.ellipse", location) }
                 if let link = details.link, let url = details.url {
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
                         icon("video")
@@ -44,12 +49,19 @@ struct EventPopover: View {
                 if let notes = details.notes { line("doc.plaintext", notes) }
             }
             Theme.line.frame(height: 1)
-            Button(action: openCalendar) {
-                Label("Open in Calendar", systemImage: "arrow.up.right")
-                    .labelStyle(TrailingIcon())
+            HStack(spacing: 10) {
+                Spacer(minLength: 0)
+                if let edit {
+                    Button(action: edit) { BudButtonLabel(title: "Edit") }
+                        .buttonStyle(.budSecondary)
+                        .accessibilityIdentifier("event-edit")
+                }
+                Button(action: openCalendar) {
+                    Label("Open in Calendar", systemImage: "arrow.up.right")
+                        .labelStyle(TrailingIcon())
+                }
+                .buttonStyle(.budSecondary)
             }
-            .buttonStyle(.budSecondary)
-            .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .padding(16)
         .frame(width: 320, alignment: .leading)
@@ -103,6 +115,7 @@ private struct EventDetailsPopover: ViewModifier {
     let eventID: String?
     let store: BudStore?
     @State private var open = false
+    @Environment(\.newTodoOpener) private var opener
 
     func body(content: Content) -> some View {
         if let eventID, let store, let event = store.calendarEventsByID[eventID] {
@@ -112,12 +125,50 @@ private struct EventDetailsPopover: ViewModifier {
                 .accessibilityAddTraits(.isButton)
                 .accessibilityAction { open = true }
                 .popover(isPresented: $open, arrowEdge: .leading) {
-                    EventPopover(details: EventDetails(event, calendar: store.calendar), event: event)
+                    EventPopover(details: EventDetails(event, calendar: store.calendar), event: event, edit: edit(event, store: store))
                         .background(Theme.raised)
                         #if os(iOS)
                         .presentationCompactAdaptation(.popover)
                         #endif
                 }
+        } else {
+            content
+        }
+    }
+
+    /// Edit, when the event can be changed from here and a sheet can open: the popover closes
+    /// first, and the sheet opens once it has gone.
+    private func edit(_ event: CalendarEvent, store: BudStore) -> (() -> Void)? {
+        guard let opener, store.canEditEvent(event) else { return nil }
+        return {
+            open = false
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { opener.edit(event) }
+        }
+    }
+}
+
+/// The menu of an event that can be changed from here: Edit…, Duplicate and Delete, from a
+/// right-click or a long press. Deleting asks nothing; the toast's Undo puts it back. An event
+/// that repeats, or whose account this device cannot write to, has none; nor does a picture.
+private struct EventMenu: ViewModifier {
+    let eventID: String?
+    let store: BudStore?
+    @Environment(\.newTodoOpener) private var opener
+    @Environment(\.stillPicture) private var still
+
+    func body(content: Content) -> some View {
+        if !still, let eventID, let store, let event = store.calendarEventsByID[eventID], store.canEditEvent(event) {
+            content.contextMenu {
+                if let opener {
+                    Button("Edit\u{2026}", systemImage: "pencil") { opener.edit(event) }
+                }
+                Button("Duplicate", systemImage: "plus.square.on.square") {
+                    Task { @MainActor in await store.duplicateEvent(event) }
+                }
+                Button("Delete", systemImage: "trash", role: .destructive) {
+                    Task { @MainActor in await store.deleteEvent(event) }
+                }
+            }
         } else {
             content
         }
@@ -128,6 +179,12 @@ extension View {
     /// Opens the event's details on a click, when `eventID` names one the store has read.
     func eventDetails(_ eventID: String?, store: BudStore?) -> some View {
         modifier(EventDetailsPopover(eventID: eventID, store: store))
+    }
+
+    /// Gives an event's block, row or bar its menu, when `eventID` names one the store has read
+    /// that can be changed from here.
+    func eventMenu(_ eventID: String?, store: BudStore?) -> some View {
+        modifier(EventMenu(eventID: eventID, store: store))
     }
 }
 #endif

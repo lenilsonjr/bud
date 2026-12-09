@@ -269,6 +269,7 @@ struct DayColumnView: View {
                         .budMenu(ifAny: entry.isEvent ? nil : entry.block.entry, store: store, block: !entry.block.isDue)
                         // An event's block opens its details instead.
                         .eventDetails(entry.block.event, store: store)
+                        .eventMenu(entry.block.event, store: store)
                         .frame(width: max(10, width / CGFloat(entry.block.lanes) - 2), height: max(16, y(entry.end, span: span) - top - 2))
                         .opacity(carrying?.id == entry.id ? Self.liftedOpacity : 1)
                         .gesture(carry(entry, span: span, origin: origin), including: store?.carries(entry.block) == true ? .all : .subviews)
@@ -322,13 +323,15 @@ struct DayColumnView: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Calendar")
         .accessibilityIdentifier("calendar-day-column")
+        // The rail has no calendar around it, so the column holds the sheets its empty hours and
+        // its events open.
+        .newTodoHost(store)
     }
 
     static let space = "calendar-day-column-hours"
 
     /// The empty hours offer New to-do here at the slot a drop there would take; the blocks
-    /// over them keep their own menu. The rail has no calendar around it, so the column holds
-    /// the sheet itself.
+    /// over them keep their own menu.
     private func hourSpots(width: CGFloat, height: CGFloat, span: CGFloat) -> some View {
         let column = column
         return Color.clear
@@ -337,7 +340,6 @@ struct DayColumnView: View {
                 column.railSlot(atFraction: Double((point.y - Self.inset) / span), length: HourSlot.defaultLength).map { NewTodoHere($0) }
             }
             .offset(x: gutter)
-            .newTodoHost(store)
     }
 
     /// How faded a block in hand is where it was.

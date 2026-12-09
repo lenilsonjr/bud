@@ -394,6 +394,102 @@ public final class BudStore: ObservableObject {
         try await soil.createEvent(event, in: target)
     }
 
+    /// Whether an event can be changed, duplicated or deleted from here: its account's password
+    /// is on this device, Bud knows its object and etag, and it does not repeat.
+    public func canEditEvent(_ event: CalendarEvent) -> Bool {
+        soil?.canEdit(event) ?? false
+    }
+
+    /// Writes an event's new fields over it, with a toast whose Undo writes the old ones back
+    /// over the event as it stands after the calendar is read again. A refusal says why in a
+    /// toast. True when the sheet is done with the event: written, or read again because it
+    /// changed elsewhere.
+    @discardableResult
+    public func updateEvent(_ event: CalDAV.Event, of item: CalendarEvent) async -> Bool {
+        guard let soil else {
+            failed(SourceError.notHeld, verb: "change")
+            return false
+        }
+        let before = CalDAV.Event(item)
+        do {
+            try await soil.updateEvent(event, of: item)
+        } catch {
+            failed(error, verb: "change")
+            return (error as? SourceError) == .status(412)
+        }
+        let id = item.id
+        toasts.show(Undoable(message: EventEditText.changed(event.title)) { [weak self] in
+            Task { @MainActor in
+                guard let self else { return }
+                guard let now = self.currentEvent(id) else { return self.failed(SourceError.unreadable("event"), verb: "change") }
+                do {
+                    try await soil.updateEvent(before, of: now)
+                } catch {
+                    self.failed(error, verb: "change")
+                }
+            }
+        })
+        return true
+    }
+
+    /// Takes an event out of its calendar, with a toast whose Undo puts the same object back.
+    public func deleteEvent(_ item: CalendarEvent) async {
+        guard let soil, let resource = item.resource else { return failed(SourceError.notHeld, verb: "delete") }
+        let text: String
+        do {
+            text = try await soil.deleteEvent(item)
+        } catch {
+            return failed(error, verb: "delete")
+        }
+        let account = item.account
+        toasts.show(Undoable(message: EventEditText.deleted(item.title)) { [weak self] in
+            Task { @MainActor in
+                do {
+                    try await soil.restoreEvent(text: text, at: resource, in: account)
+                } catch {
+                    self?.failed(error, verb: "restore")
+                }
+            }
+        })
+    }
+
+    /// Writes a copy of an event, with a new uid, to the calendar it came from, with a toast
+    /// whose Undo deletes the copy.
+    public func duplicateEvent(_ item: CalendarEvent) async {
+        guard let soil, let url = item.calendar,
+              let target = soil.eventCalendars.first(where: { $0.account == item.account && $0.url == url })
+        else { return failed(SourceError.notHeld, verb: "duplicate") }
+        let copy = CalDAV.Event(item, uid: UUID().uuidString)
+        do {
+            try await soil.createEvent(copy, in: target)
+        } catch {
+            return failed(error, verb: "duplicate")
+        }
+        let id = "\(item.account)/\(copy.uid)"
+        toasts.show(Undoable(message: EventEditText.duplicated(item.title)) { [weak self] in
+            Task { @MainActor in
+                guard let self else { return }
+                guard let made = self.currentEvent(id) else { return self.failed(SourceError.unreadable("event"), verb: "delete") }
+                do {
+                    _ = try await soil.deleteEvent(made)
+                } catch {
+                    self.failed(error, verb: "delete")
+                }
+            }
+        })
+    }
+
+    /// An event as the soil last read it, by id: from the source store itself, since the
+    /// store's own copy follows it a moment later.
+    private func currentEvent(_ id: String) -> CalendarEvent? {
+        guard let soil else { return calendarEventsByID[id] }
+        return CalendarEvent.list(in: soil.accounts, calendar: calendar).first { $0.id == id }
+    }
+
+    private func failed(_ error: Error, verb: String) {
+        toasts.show(Undoable(message: NewEventDraft.failure(error, verb: verb), systemImage: "exclamationmark.triangle"))
+    }
+
     /// How a planted bud stands with its source: its `from-state`, with the last sync this device
     /// made. Nil for a bud that was not planted.
     public func mark(of bud: Bud) -> SourceMark? {
