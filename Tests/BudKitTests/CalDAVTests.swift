@@ -157,4 +157,150 @@ final class CalDAVTests: XCTestCase {
             XCTAssertEqual(error as? SourceError, .unauthorized)
         }
     }
+
+    // MARK: what reading keeps for writing
+
+    func testTheWindowKeepsEachObjectsAddressAndEtagAndWhatRepeats() async throws {
+        let report = """
+        <d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">
+          <d:response><d:href>/calendars/sam/home/proof.ics</d:href><d:propstat><d:prop><d:getetag>"e-7"</d:getetag><c:calendar-data>BEGIN:VCALENDAR
+        BEGIN:VEVENT
+        UID:proof
+        SUMMARY:Proof read issue 12
+        DTSTART:20261110T070000Z
+        LOCATION:Studio\\, Elm Street 4
+        END:VEVENT
+        END:VCALENDAR</c:calendar-data></d:prop></d:propstat></d:response>
+          <d:response><d:href>/calendars/sam/home/standup.ics</d:href><d:propstat><d:prop><d:getetag>"e-9"</d:getetag><c:calendar-data>BEGIN:VCALENDAR
+        BEGIN:VEVENT
+        UID:standup
+        RECURRENCE-ID:20261111T090000Z
+        SUMMARY:Standup
+        DTSTART:20261111T090000Z
+        END:VEVENT
+        END:VCALENDAR</c:calendar-data></d:prop></d:propstat></d:response>
+        </d:multistatus>
+        """
+        let http = ScriptedHTTP([(report, 207)])
+        let cal = CalDAV(server: server, user: "sam", password: "p", http: http)
+        let home = URL(string: "https://cal.example.org/calendars/sam/home/")!
+        let items = try await cal.window(of: home, span: DateInterval(start: Date(timeIntervalSince1970: 1_793_900_000), duration: 40 * 86_400))
+        XCTAssertEqual(items.map(\.resource?.absoluteString), [
+            "https://cal.example.org/calendars/sam/home/proof.ics", "https://cal.example.org/calendars/sam/home/standup.ics",
+        ])
+        XCTAssertEqual(items.map(\.etag), ["\"e-7\"", "\"e-9\""])
+        XCTAssertEqual(items.map(\.repeats), [false, true])
+        XCTAssertEqual(items.first?.location, "Studio, Elm Street 4")
+        XCTAssertEqual(items.first?.detail, "Studio, Elm Street 4", "the detail keeps its meaning")
+        let body = String(decoding: http.asked.first?.httpBody ?? Data(), as: UTF8.self)
+        XCTAssertTrue(body.contains("<d:getetag/>"), body)
+    }
+
+    func testARepeatIsMarkedByItsRuleItsDatesOrItsOccurrence() {
+        let text = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:a\r\nRRULE:FREQ=WEEKLY\r\nDTSTART:20261110T070000Z\r\nEND:VEVENT\r\n"
+            + "BEGIN:VEVENT\r\nUID:b\r\nRDATE:20261112T070000Z\r\nDTSTART:20261110T070000Z\r\nEND:VEVENT\r\n"
+            + "BEGIN:VEVENT\r\nUID:c\r\nDTSTART:20261110T070000Z\r\nBEGIN:VALARM\r\nRRULE:FREQ=DAILY\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+        XCTAssertEqual(ICS.events(in: text).map(\.item.repeats), [true, true, false], "an alarm's lines are not the event's")
+    }
+
+    // MARK: changing an event
+
+    /// An object another app wrote: people invited, an alarm, its own line, a description and an
+    /// attendee folded over lines, and a duration in place of an end.
+    private let held = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Example//Calendar//EN\r\nBEGIN:VEVENT\r\n"
+        + "UID:sponsor-call\r\nDTSTAMP:20261101T080000Z\r\nSEQUENCE:2\r\nSUMMARY:Sponsor call\r\n"
+        + "DTSTART;TZID=Europe/Lisbon:20261110T140000\r\nDURATION:PT1H\r\n"
+        + "ORGANIZER;CN=Editor:mailto:editor@example.com\r\n"
+        + "ATTENDEE;CN=Brightwell and Lane Advertising;PARTSTAT=NEEDS-ACTION;RSVP=TRU\r\n E:mailto:ads@example.org\r\n"
+        + "X-EXAMPLE-COLOUR:teal\r\n"
+        + "DESCRIPTION:The autumn issue\\, the reader survey and the caf\u{E9}'s ad slot\\, with\r\n  the rate card.\r\n"
+        + "BEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:Sponsor call soon\r\nTRIGGER:-PT15M\r\nEND:VALARM\r\n"
+        + "END:VEVENT\r\nEND:VCALENDAR\r\n"
+
+    private func at(_ day: Int, _ hour: Int, _ minute: Int = 0) -> Date {
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(identifier: "UTC")!
+        return utc.date(from: DateComponents(year: 2026, month: 11, day: day, hour: hour, minute: minute))!
+    }
+
+    func testChangingAnEventPutsItOverTheObjectReadWithItsEtagKeepingEveryLineBudDoesNotWrite() async throws {
+        let http = ScriptedHTTP([(held, 200), ("", 204)])
+        let cal = CalDAV(server: server, user: "sam", password: "p", http: http)
+        let url = URL(string: "https://cal.example.org/calendars/sam/home/sponsor-call.ics")!
+        let notes = try XCTUnwrap(ICS.events(in: held).first?.notes)
+        let event = CalDAV.Event(uid: "sponsor-call", title: "Sponsor call, moved", start: at(11, 15), end: at(11, 16), notes: notes)
+        try await cal.update(event, at: url, etag: "\"e-3\"", now: at(5, 10))
+        XCTAssertEqual(http.asked.map(\.httpMethod), ["GET", "PUT"])
+        XCTAssertEqual(http.asked.map(\.url), [url, url])
+        let put = http.asked[1]
+        XCTAssertEqual(put.value(forHTTPHeaderField: "If-Match"), "\"e-3\"", "only over the object as it was read")
+        XCTAssertNil(put.value(forHTTPHeaderField: "If-None-Match"))
+        XCTAssertEqual(put.value(forHTTPHeaderField: "Content-Type"), "text/calendar; charset=utf-8")
+        let body = String(decoding: put.httpBody ?? Data(), as: UTF8.self)
+        let expected = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Example//Calendar//EN\r\nBEGIN:VEVENT\r\n"
+            + "UID:sponsor-call\r\nDTSTAMP:20261105T100000Z\r\nSEQUENCE:3\r\nSUMMARY:Sponsor call\\, moved\r\n"
+            + "DTSTART:20261111T150000Z\r\n"
+            + "ORGANIZER;CN=Editor:mailto:editor@example.com\r\n"
+            + "ATTENDEE;CN=Brightwell and Lane Advertising;PARTSTAT=NEEDS-ACTION;RSVP=TRU\r\n E:mailto:ads@example.org\r\n"
+            + "X-EXAMPLE-COLOUR:teal\r\n"
+            + ICS.fold("DESCRIPTION:" + ICS.escape(notes)) + "\r\n"
+            + "BEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:Sponsor call soon\r\nTRIGGER:-PT15M\r\nEND:VALARM\r\n"
+            + "DTEND:20261111T160000Z\r\n"
+            + "END:VEVENT\r\nEND:VCALENDAR\r\n"
+        XCTAssertEqual(body, expected)
+        let read = try XCTUnwrap(ICS.events(in: body).first)
+        XCTAssertEqual(read.summary, "Sponsor call, moved")
+        XCTAssertEqual(read.start, at(11, 15))
+        XCTAssertEqual(read.end, at(11, 16))
+        XCTAssertEqual(read.notes, notes)
+        XCTAssertEqual(read.attendees, ["ads@example.org"])
+    }
+
+    func testAChangeTheServerRefusesAsStaleSaysSo() async {
+        let http = ScriptedHTTP([(held, 200), ("", 412)])
+        let cal = CalDAV(server: server, user: "sam", password: "p", http: http)
+        do {
+            try await cal.update(
+                CalDAV.Event(uid: "sponsor-call", title: "Sponsor call", start: at(11, 15), end: at(11, 16)),
+                at: URL(string: "https://cal.example.org/calendars/sam/home/sponsor-call.ics")!, etag: "\"e-3\"")
+            XCTFail("Expected the server's status")
+        } catch {
+            XCTAssertEqual(error as? SourceError, .status(412))
+        }
+    }
+
+    func testRewritingAddsWhatIsMissingAndDropsAPlaceOrNotesTheEventNoLongerHas() {
+        let text = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:fair\nSUMMARY:Summer fair\nLOCATION:Elm Street\nDESCRIPTION:Stall 4\n"
+            + "DTSTART:20261110T090000Z\nEND:VEVENT\nEND:VCALENDAR\n"
+        let placed = CalDAV.Event(uid: "fair", title: "Summer fair", start: at(10, 9), end: at(10, 12), location: "Park Road")
+        XCTAssertEqual(
+            ICS.replacing(placed, in: text, stamp: at(5, 10)),
+            "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:fair\nSUMMARY:Summer fair\nLOCATION:Park Road\n"
+                + "DTSTART:20261110T090000Z\nDTSTAMP:20261105T100000Z\nDTEND:20261110T120000Z\nSEQUENCE:1\nEND:VEVENT\nEND:VCALENDAR\n",
+            "line feeds alone stay line feeds; the stamp, end and sequence are added before the end")
+    }
+
+    func testOnlyTheEventOfTheUidIsRewritten() {
+        let text = "BEGIN:VCALENDAR\r\nBEGIN:VTIMEZONE\r\nTZID:Europe/Lisbon\r\nBEGIN:STANDARD\r\nDTSTART:19701025T020000\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\n"
+            + "BEGIN:VEVENT\r\nUID:other\r\nSUMMARY:Other\r\nEND:VEVENT\r\n"
+            + "BEGIN:VEVENT\r\nUID:mine\r\nSUMMARY:Mine\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+        let out = ICS.replacing(CalDAV.Event(uid: "mine", title: "Changed", start: at(10, 9), end: at(10, 10)), in: text, stamp: at(5, 10))
+        XCTAssertTrue(out.hasPrefix("BEGIN:VCALENDAR\r\nBEGIN:VTIMEZONE\r\nTZID:Europe/Lisbon\r\nBEGIN:STANDARD\r\nDTSTART:19701025T020000\r\n"), out)
+        XCTAssertTrue(out.contains("UID:other\r\nSUMMARY:Other\r\nEND:VEVENT"), out)
+        XCTAssertTrue(out.contains("UID:mine\r\nSUMMARY:Changed\r\n"), out)
+    }
+
+    func testPutAndGetCarryTheObjectAsItIs() async throws {
+        let http = ScriptedHTTP([(held, 200), ("", 201), ("", 204)])
+        let cal = CalDAV(server: server, user: "sam", password: "p", http: http)
+        let url = URL(string: "https://cal.example.org/calendars/sam/home/sponsor-call.ics")!
+        let text = try await cal.object(at: url)
+        XCTAssertEqual(text, held)
+        try await cal.put(text: text, at: url)
+        try await cal.delete(at: url, etag: "\"e-4\"")
+        XCTAssertEqual(http.asked.map(\.httpMethod), ["GET", "PUT", "DELETE"])
+        XCTAssertEqual(http.asked[1].value(forHTTPHeaderField: "If-None-Match"), "*", "put back only where nothing stands")
+        XCTAssertEqual(String(decoding: http.asked[1].httpBody ?? Data(), as: UTF8.self), held)
+        XCTAssertEqual(http.asked[2].value(forHTTPHeaderField: "If-Match"), "\"e-4\"")
+    }
 }

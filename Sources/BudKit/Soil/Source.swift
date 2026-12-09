@@ -70,6 +70,18 @@ public struct SourceItem: Hashable, Codable, Sendable, Identifiable {
     public var invitesYou: Bool?
     /// Calendar: the event's description.
     public var notes: String?
+    /// Calendar: where the calendar object that holds the event lives, which a change writes to.
+    public var resource: URL?
+    /// Calendar: the object's etag as it was read, so a change is written only over that object.
+    public var etag: String?
+    /// Calendar: the event repeats, or is one occurrence of a repeat.
+    public var repeats: Bool
+    /// Calendar: its LOCATION as text. `detail` shows it, after the calendar's name with several.
+    public var location: String?
+    /// Calendar: the calendar of the account it was read from, and that calendar's name when it
+    /// has one.
+    public var calendarURL: URL?
+    public var calendar: String?
 
     /// Why a GitHub item is in front of you, most pressing first.
     public enum Role: Int, Codable, Sendable, Comparable {
@@ -81,7 +93,8 @@ public struct SourceItem: Hashable, Codable, Sendable, Identifiable {
     public init(
         id: String, title: String, detail: String? = nil, date: Date? = nil, end: Date? = nil, unread: Bool = false,
         role: Role? = nil, priority: Int? = nil, todo: Bool = false, cancelled: Bool = false, url: URL? = nil,
-        link: URL? = nil, attendees: Int? = nil, invitesYou: Bool? = nil, notes: String? = nil
+        link: URL? = nil, attendees: Int? = nil, invitesYou: Bool? = nil, notes: String? = nil, resource: URL? = nil,
+        etag: String? = nil, repeats: Bool = false, location: String? = nil, calendarURL: URL? = nil, calendar: String? = nil
     ) {
         self.cancelled = cancelled
         self.id = id
@@ -98,6 +111,12 @@ public struct SourceItem: Hashable, Codable, Sendable, Identifiable {
         self.attendees = attendees
         self.invitesYou = invitesYou
         self.notes = notes
+        self.resource = resource
+        self.etag = etag
+        self.repeats = repeats
+        self.location = location
+        self.calendarURL = calendarURL
+        self.calendar = calendar
     }
 }
 

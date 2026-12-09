@@ -125,4 +125,36 @@ final class CalendarEventsTests: XCTestCase {
         let dayDue = Bud(text: "Verify the address", state: .open, order: 0, when: date(30, 10), due: date(30))
         XCTAssertNil(dayDue.blockEnd(calendar: utc), "a due with no time ends no block")
     }
+
+    func testTheListCarriesWhatAChangeNeedsAndTheCalendarsName() {
+        let resource = URL(string: "https://cal.example.org/calendars/sam/home/proof.ics")!
+        let home = URL(string: "https://cal.example.org/calendars/sam/home/")!
+        let items = [
+            SourceItem(
+                id: "proof", title: "Proof read", date: date(10, 9), end: date(10, 10), resource: resource, etag: "\"e-1\"",
+                location: "Studio", calendarURL: home, calendar: "Home"),
+            SourceItem(id: "standup/1", title: "Standup", date: date(11, 9), repeats: true, calendarURL: home, calendar: ""),
+        ]
+        let account = SourceAccount(id: "acc", kind: .calendar, name: "Fastmail", items: items)
+        let events = CalendarEvent.list(in: [account], calendar: utc)
+        XCTAssertEqual(events.map(\.calendarName), ["Home", "Fastmail"], "the calendar's name, or the account's when it has none")
+        XCTAssertEqual(events.map(\.account), ["acc", "acc"])
+        XCTAssertEqual(events.map(\.calendar), [home, home])
+        XCTAssertEqual(events.map(\.resource), [resource, nil])
+        XCTAssertEqual(events.map(\.etag), ["\"e-1\"", nil])
+        XCTAssertEqual(events.map(\.repeats), [false, true])
+        XCTAssertEqual(events.map(\.location), ["Studio", nil])
+        XCTAssertEqual(events.map(\.uid), ["proof", "standup/1"])
+        XCTAssertEqual(EventDetails(events[0], calendar: utc).location, "Studio")
+    }
+
+    func testAPlaceThatIsOnlyTheLinkIsNotShownTwice() {
+        let link = URL(string: "https://meet.example.com/sync")!
+        let linked = CalendarEvent(id: "a/1", title: "Sync", start: date(10, 9), calendar: utc, url: link, location: "https://meet.example.com/sync")
+        XCTAssertNil(EventDetails(linked, calendar: utc).location)
+        let room = CalendarEvent(id: "a/2", title: "Sync", start: date(10, 9), calendar: utc, url: link, location: "https://meet.example.com/sync Room 2")
+        XCTAssertEqual(EventDetails(room, calendar: utc).location, "https://meet.example.com/sync Room 2", "a room after the link is a place")
+        let blank = CalendarEvent(id: "a/3", title: "Sync", start: date(10, 9), calendar: utc, location: " ")
+        XCTAssertNil(EventDetails(blank, calendar: utc).location)
+    }
 }

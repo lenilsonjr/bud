@@ -59,54 +59,95 @@ public struct CalDAV: Sendable {
     }
 
     /// The events that fall in `span`, repeats expanded by the server over it, cancelled ones marked.
+    /// Each carries the object it lives in and that object's etag, which a change writes against.
     public func window(of calendar: URL, span: DateInterval) async throws -> [SourceItem] {
         let start = Self.stamp(span.start), end = Self.stamp(span.end)
         let body = """
         <?xml version="1.0" encoding="utf-8"?>
         <c:calendar-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">
-          <d:prop><c:calendar-data><c:expand start="\(start)" end="\(end)"/></c:calendar-data></d:prop>
+          <d:prop><d:getetag/><c:calendar-data><c:expand start="\(start)" end="\(end)"/></c:calendar-data></d:prop>
           <c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT">
             <c:time-range start="\(start)" end="\(end)"/>
           </c:comp-filter></c:comp-filter></c:filter>
         </c:calendar-query>
         """
         let tree = try await xml("REPORT", at: calendar, depth: 1, body: body)
-        return tree.all("calendar-data").flatMap { ICS.events(in: $0.text) }.map { $0.item(me: user) }
+        return tree.all("response").flatMap { response -> [SourceItem] in
+            guard let data = response.first("calendar-data") else { return [] }
+            let resource = response.first("href").flatMap { URL(string: $0.text, relativeTo: calendar)?.absoluteURL }
+            let etag = response.first("getetag")?.text
+            return ICS.events(in: data.text).map { event in
+                var item = event.item(me: user)
+                item.resource = resource
+                item.etag = etag.flatMap { $0.isEmpty ? nil : $0 }
+                return item
+            }
+        }
     }
 
-    /// An event Bud writes: a uid, a title, and when it starts and ends.
+    /// An event Bud writes: a uid, a title, when it starts and ends, whether it is all day, and
+    /// its place and notes. An all-day event starts at the midnight of its first day and ends at
+    /// the midnight after its last.
     public struct Event: Hashable, Sendable {
         public var uid: String
         public var title: String
         public var start: Date
         public var end: Date
+        public var allDay: Bool
+        public var location: String?
+        public var notes: String?
 
-        public init(uid: String = UUID().uuidString, title: String, start: Date, end: Date) {
+        public init(
+            uid: String = UUID().uuidString, title: String, start: Date, end: Date, allDay: Bool = false, location: String? = nil,
+            notes: String? = nil
+        ) {
             self.uid = uid
             self.title = title
             self.start = start
             self.end = end
+            self.allDay = allDay
+            self.location = location
+            self.notes = notes
         }
     }
 
     /// Puts a new event in a calendar, as a calendar object named for its uid, and hands back
-    /// where it lives. The server refuses it rather than replace an object already there.
+    /// where it lives. The server refuses it rather than replace an object already there. An
+    /// all-day event's days are written as they fall in `zone`.
     @discardableResult
-    public func create(_ event: Event, in calendar: URL, now: Date = Date()) async throws -> URL {
+    public func create(_ event: Event, in calendar: URL, now: Date = Date(), zone: TimeZone = .current) async throws -> URL {
         let url = Self.resource(of: event.uid, in: calendar)
-        try await write("PUT", at: url, body: ICS.calendar(event, stamp: now), headers: ["If-None-Match": "*"])
+        try await write("PUT", at: url, body: ICS.calendar(event, stamp: now, zone: zone), headers: ["If-None-Match": "*"])
         return url
     }
 
-    /// Writes an event over the object at `url`, which keeps its uid, only while the object is
-    /// still the one read with `etag`: the server refuses it when another client changed it since.
-    public func update(_ event: Event, at url: URL, etag: String, now: Date = Date()) async throws {
-        try await write("PUT", at: url, body: ICS.calendar(event, stamp: now), headers: ["If-Match": etag])
+    /// Writes an event over the object at `url` only while the object is still the one read with
+    /// `etag`: the server refuses it with a 412 when another client changed it since. The object
+    /// is fetched and rewritten in place, so what Bud does not write, the people invited, the
+    /// alarms, another app's own lines, stays as the server had it.
+    public func update(_ event: Event, at url: URL, etag: String, now: Date = Date(), zone: TimeZone = .current) async throws {
+        let text = try await object(at: url)
+        let body = ICS.replacing(event, in: text, stamp: now, zone: zone)
+        try await write("PUT", at: url, body: body, headers: ["If-Match": etag])
     }
 
-    /// Takes the object at `url` out of its calendar.
-    public func delete(at url: URL) async throws {
-        try await write("DELETE", at: url, body: nil, headers: [:])
+    /// The calendar object at `url`, as the server holds it.
+    public func object(at url: URL) async throws -> String {
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        return String(decoding: try await send(request), as: UTF8.self)
+    }
+
+    /// Puts a calendar object's text at `url` as a new object, as Undo puts back one taken out.
+    /// The server refuses it rather than replace an object already there.
+    public func put(text: String, at url: URL) async throws {
+        try await write("PUT", at: url, body: text, headers: ["If-None-Match": "*"])
+    }
+
+    /// Takes the object at `url` out of its calendar; with `etag`, only while it is still the one
+    /// read with it.
+    public func delete(at url: URL, etag: String? = nil) async throws {
+        try await write("DELETE", at: url, body: nil, headers: etag.map { ["If-Match": $0] } ?? [:])
     }
 
     /// Where an event of this uid lives in a calendar.
@@ -274,6 +315,8 @@ enum ICS {
         var attendees: [String] = []
         /// Its DESCRIPTION, line breaks kept.
         var notes: String? = nil
+        /// It repeats, or is one occurrence of a repeat: an RRULE or RDATE, or a RECURRENCE-ID.
+        var repeats = false
 
         var item: SourceItem { item(me: nil) }
 
@@ -287,7 +330,7 @@ enum ICS {
                 id: id, title: summary, detail: location, date: start, end: end, cancelled: cancelled,
                 link: url ?? location.flatMap(ICS.webAddress), attendees: attendees.isEmpty ? nil : attendees.count,
                 invitesYou: attendees.isEmpty ? nil : me.map { !$0.isEmpty && attendees.contains($0) } ?? false,
-                notes: notes)
+                notes: notes, repeats: repeats || recurrence != nil, location: location)
         }
     }
 
@@ -322,6 +365,7 @@ enum ICS {
                 current = nil
             case "UID": current?.uid = value
             case "RECURRENCE-ID": current?.recurrence = value
+            case "RRULE", "RDATE": current?.repeats = true
             case "SUMMARY": if !value.isEmpty { current?.summary = unescape(value) }
             case "LOCATION": current?.location = value.isEmpty ? nil : unescape(value)
             case "URL": current?.url = webAddress(value)
@@ -347,24 +391,135 @@ enum ICS {
     }
 
     /// One event as a calendar object: a VCALENDAR holding one VEVENT with its uid, the time it
-    /// was written, its start and end in UTC, and its title; lines end in CRLF and fold at 75
-    /// octets, as RFC 5545 asks.
-    static func calendar(_ event: CalDAV.Event, stamp: Date) -> String {
-        let lines = [
+    /// was written, its start and end, its title, its place and notes when it has them, and its
+    /// first sequence; lines end in CRLF and fold at 75 octets, as RFC 5545 asks. A timed event's
+    /// ends are UTC instants, an all-day event's its dates in `zone`.
+    static func calendar(_ event: CalDAV.Event, stamp: Date, zone: TimeZone = .current) -> String {
+        var lines = [
             "BEGIN:VCALENDAR",
             "VERSION:2.0",
             "PRODID:-//Bud//Bud//EN",
             "CALSCALE:GREGORIAN",
             "BEGIN:VEVENT",
             "UID:\(event.uid)",
-            "DTSTAMP:\(CalDAV.stamp(stamp))",
-            "DTSTART:\(CalDAV.stamp(event.start))",
-            "DTEND:\(CalDAV.stamp(event.end))",
-            "SUMMARY:\(escape(event.title))",
-            "END:VEVENT",
-            "END:VCALENDAR",
         ]
+        lines += written(event, stamp: stamp, zone: zone, sequence: 0).map(\.line)
+        lines += ["END:VEVENT", "END:VCALENDAR"]
         return lines.map(fold).joined(separator: "\r\n") + "\r\n"
+    }
+
+    /// The properties Bud writes for an event, in the order a new object carries them, by name;
+    /// a place or notes it does not have are left out.
+    static func written(_ event: CalDAV.Event, stamp: Date, zone: TimeZone, sequence: Int) -> [(name: String, line: String)] {
+        let (start, end) = times(event, zone: zone)
+        var lines = [("DTSTAMP", "DTSTAMP:\(CalDAV.stamp(stamp))"), ("DTSTART", start), ("DTEND", end), ("SUMMARY", "SUMMARY:\(escape(event.title))")]
+        if let location = event.location { lines.append(("LOCATION", "LOCATION:\(escape(location))")) }
+        if let notes = event.notes { lines.append(("DESCRIPTION", "DESCRIPTION:\(escape(notes))")) }
+        lines.append(("SEQUENCE", "SEQUENCE:\(sequence)"))
+        return lines.map { (name: $0.0, line: $0.1) }
+    }
+
+    /// DTSTART and DTEND as Bud writes them: UTC instants, or for an all-day event the first day
+    /// and the day after the last as dates in `zone`.
+    static func times(_ event: CalDAV.Event, zone: TimeZone) -> (start: String, end: String) {
+        guard event.allDay else { return ("DTSTART:\(CalDAV.stamp(event.start))", "DTEND:\(CalDAV.stamp(event.end))") }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = calendar
+        formatter.timeZone = zone
+        formatter.dateFormat = "yyyyMMdd"
+        let first = calendar.startOfDay(for: event.start)
+        let last = max(first, calendar.startOfDay(for: event.end.addingTimeInterval(-1)))
+        let after = calendar.date(byAdding: .day, value: 1, to: last) ?? last.addingTimeInterval(86_400)
+        return ("DTSTART;VALUE=DATE:\(formatter.string(from: first))", "DTEND;VALUE=DATE:\(formatter.string(from: after))")
+    }
+
+    /// A calendar object the server holds with one event's fields written over it: the VEVENT of
+    /// the event's uid, or the first, has its SUMMARY, DTSTART, DTEND, LOCATION, DESCRIPTION,
+    /// DTSTAMP and SEQUENCE lines rewritten where they stand, the sequence one past the one it
+    /// had, and the ones it lacks added before its end. A DURATION goes, since DTEND says where it
+    /// ends; a LOCATION or DESCRIPTION the event no longer has goes too. Every other line stays as
+    /// it was, byte for byte, folds included: the people invited, the alarms inside, another
+    /// app's own lines. Only the lines written are unfolded and folded again.
+    static func replacing(_ event: CalDAV.Event, in text: String, stamp: Date, zone: TimeZone = .current) -> String {
+        let crlf = text.contains("\r\n")
+        // Each physical line keeps its own carriage return, so a line left alone goes back as it
+        // came. Split by scalar: a CR and LF together are one character to a string.
+        let physical = text.unicodeScalars.split(separator: "\n", omittingEmptySubsequences: false).map { String(String.UnicodeScalarView($0)) }
+        func bare(_ line: String) -> String { line.hasSuffix("\r") ? String(line.dropLast()) : line }
+        // Logical lines: a first physical line and the continuations that follow it.
+        var units: [(range: Range<Int>, name: String, value: String)] = []
+        var i = 0
+        while i < physical.count {
+            var logical = bare(physical[i])
+            var j = i + 1
+            while j < physical.count, let first = physical[j].first, first == " " || first == "\t" {
+                logical += bare(physical[j]).dropFirst()
+                j += 1
+            }
+            let (name, _, value) = split(logical)
+            units.append((i..<j, name, value))
+            i = j
+        }
+        // The VEVENTs at the top of the object: where each begins and ends, its uid and sequence.
+        var events: [(begin: Int, end: Int, uid: String, occurrence: Bool, sequence: Int)] = []
+        var depth = 0
+        var open: (begin: Int, uid: String, occurrence: Bool, sequence: Int)?
+        for (index, unit) in units.enumerated() {
+            if unit.name == "BEGIN" {
+                if open == nil, unit.value.uppercased() == "VEVENT" {
+                    open = (index, "", false, 0)
+                    depth = 0
+                } else if open != nil {
+                    depth += 1
+                }
+            } else if unit.name == "END", open != nil {
+                if depth > 0 {
+                    depth -= 1
+                } else if let found = open {
+                    events.append((found.begin, index, found.uid, found.occurrence, found.sequence))
+                    open = nil
+                }
+            } else if open != nil, depth == 0 {
+                switch unit.name {
+                case "UID": open?.uid = unit.value
+                case "RECURRENCE-ID": open?.occurrence = true
+                case "SEQUENCE": open?.sequence = Int(unit.value.trimmingCharacters(in: .whitespaces)) ?? 0
+                default: break
+                }
+            }
+        }
+        guard let target = events.first(where: { $0.uid == event.uid && !$0.occurrence }) ?? events.first else { return text }
+        let lines = written(event, stamp: stamp, zone: zone, sequence: target.sequence + 1)
+        var pending = lines
+        func physicalLines(_ line: String) -> [String] {
+            fold(line).replacingOccurrences(of: "\r\n", with: "\n").unicodeScalars
+                .split(separator: "\n", omittingEmptySubsequences: false)
+                .map { String(String.UnicodeScalarView($0)) + (crlf ? "\r" : "") }
+        }
+        let managed: Set<String> = ["SUMMARY", "DTSTART", "DTEND", "LOCATION", "DESCRIPTION", "DTSTAMP", "SEQUENCE", "DURATION"]
+        var out: [String] = []
+        depth = 0
+        for (index, unit) in units.enumerated() {
+            let inside = index > target.begin && index < target.end
+            if inside, unit.name == "BEGIN" { depth += 1 }
+            if inside, unit.name == "END" { depth -= 1 }
+            if inside, depth == 0, managed.contains(unit.name) {
+                // Written where the first of its name stands; a second of a name goes.
+                if let at = pending.firstIndex(where: { $0.name == unit.name }) {
+                    out += physicalLines(pending.remove(at: at).line)
+                }
+                continue
+            }
+            if index == target.end {
+                for line in pending { out += physicalLines(line.line) }
+                pending = []
+            }
+            out += physical[unit.range]
+        }
+        return out.joined(separator: "\n")
     }
 
     /// Text as a value: a backslash, a semicolon and a comma escaped, a line break as `\n`.
