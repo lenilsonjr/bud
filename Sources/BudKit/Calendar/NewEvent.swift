@@ -105,14 +105,17 @@ public struct NewEventDraft: Equatable, Sendable {
     }
 
     /// The toast when the server would not take it, with what the server answered: `verb` says
-    /// what was asked, "create", "change", "delete". A change refused because the event changed
-    /// elsewhere says it was read again.
+    /// what was asked, "create", "change", "delete". A change or delete refused because the event
+    /// changed or went elsewhere says it was read again; what Bud refused itself says why.
     public static func failure(_ error: Error, verb: String = "create") -> String {
         switch error as? SourceError {
-        case .status(412) where verb == "change" || verb == "delete": return "The event changed elsewhere and was read again"
+        case .status(let code) where [404, 410, 412].contains(code) && (verb == "change" || verb == "delete"):
+            return "The event changed elsewhere and was read again"
         case .status(let code): return "Couldn't \(verb) the event: the server answered \(code)"
         case .unauthorized: return "Couldn't \(verb) the event: the server refused the password"
         case .notHeld: return "This device no longer holds the account"
+        case .unreadable("repeat"): return "This event repeats and changes in Calendar for now"
+        case .unreadable("resource"), .unreadable("event"): return "The event is no longer on this device's calendars"
         default: return "Couldn't \(verb) the event: the server didn't answer"
         }
     }

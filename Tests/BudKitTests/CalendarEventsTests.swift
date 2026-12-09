@@ -157,4 +157,23 @@ final class CalendarEventsTests: XCTestCase {
         let blank = CalendarEvent(id: "a/3", title: "Sync", start: date(10, 9), calendar: utc, location: " ")
         XCTAssertNil(EventDetails(blank, calendar: utc).location)
     }
+
+    func testTwoAccountsCalendarsOfOneNameAreToldApartAsTheSheetOffersThem() {
+        let home = URL(string: "https://cal.example.org/calendars/sam/home/")!
+        func account(_ id: String, _ name: String, pick: String) -> SourceAccount {
+            SourceAccount(id: id, kind: .calendar, name: name, items: [
+                SourceItem(id: "e-\(id)", title: "Print run", date: date(10, 9), calendarURL: home, calendar: pick),
+            ])
+        }
+        let one = CalendarEvent.list(in: [account("a", "Fastmail", pick: "Home")], calendar: utc)
+        XCTAssertEqual(one.map(\.calendarName), ["Home"], "one account: the calendar's name alone")
+        let two = CalendarEvent.list(in: [account("a", "Fastmail", pick: "Home"), account("b", "iCloud", pick: "Home")], calendar: utc)
+        XCTAssertEqual(two.map(\.calendarName), ["Home · Fastmail", "Home · iCloud"])
+        let unnamed = CalendarEvent.list(in: [account("a", "Fastmail", pick: ""), account("b", "iCloud", pick: "Home")], calendar: utc)
+        XCTAssertEqual(unnamed.map(\.calendarName), ["Fastmail", "Home · iCloud"], "a calendar with no name takes its account's")
+        var locked = account("b", "iCloud", pick: "Home")
+        locked.locked = true
+        let elsewhere = CalendarEvent.list(in: [account("a", "Fastmail", pick: "Home"), locked], calendar: utc)
+        XCTAssertEqual(elsewhere.first?.calendarName, "Home", "an account read on another device does not count")
+    }
 }

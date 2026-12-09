@@ -5,8 +5,9 @@ import FoundationNetworking
 @testable import BudKit
 
 /// A CalDAV server that holds calendar objects as a real one does: each with its etag, which
-/// moves with every write; a write against an etag that moved is refused with a 412. Reports
-/// answer every object with its address and etag, and can be held back until released.
+/// moves with every write; a write against an etag that moved is refused with a 412. A report
+/// answers every object of the calendar asked with its address and etag, and can be held back
+/// until released.
 final class ObjectServer: HTTP, @unchecked Sendable {
     private let lock = NSLock()
     private var objects: [String: (text: String, etag: String)] = [:]
@@ -22,6 +23,14 @@ final class ObjectServer: HTTP, @unchecked Sendable {
             count += 1
             token += 1
             objects[path] = (text, "\"e-\(count)\"")
+        }
+    }
+
+    /// Takes an object out, as another client would.
+    func remove(at path: String) {
+        lock.withLock {
+            token += 1
+            objects[path] = nil
         }
     }
 
@@ -62,7 +71,7 @@ final class ObjectServer: HTTP, @unchecked Sendable {
         case "PROPFIND":
             return reply("<d:multistatus xmlns:d=\"DAV:\"><d:response><d:propstat><d:prop><d:sync-token>\(token)</d:sync-token></d:prop></d:propstat></d:response></d:multistatus>", 207)
         case "REPORT":
-            let responses = objects.keys.sorted().map { path in
+            let responses = objects.keys.filter { $0.hasPrefix(path) }.sorted().map { path in
                 "<d:response><d:href>\(path)</d:href><d:propstat><d:prop><d:getetag>\(objects[path]!.etag)</d:getetag><c:calendar-data>\(objects[path]!.text)</c:calendar-data></d:prop></d:propstat></d:response>"
             }.joined()
             return reply("<d:multistatus xmlns:d=\"DAV:\" xmlns:c=\"urn:ietf:params:xml:ns:caldav\">\(responses)</d:multistatus>", 207)
@@ -274,5 +283,85 @@ final class EventEditTests: XCTestCase {
         XCTAssertEqual(read.start, event.start)
         XCTAssertEqual(read.end, event.end)
         XCTAssertEqual(events(store).count, 2)
+    }
+
+    func testDeletingFromOneCalendarLeavesTheSameEventInAnother() async throws {
+        let caldav = ObjectServer()
+        let work = URL(string: "https://cal.example.org/calendars/sam/work/")!
+        caldav.store(object("Offsite", uid: "offsite"), at: "/calendars/sam/home/offsite.ics")
+        caldav.store(object("Offsite", uid: "offsite"), at: "/calendars/sam/work/offsite.ics")
+        let store = SourceStore(defaults: try freshDefaults(), tokens: MemoryTokens(), http: caldav)
+        store.clock = { Date(timeIntervalSince1970: 1_793_900_000) }
+        store.calendar = utc
+        await store.connectCalendar(
+            name: "Fastmail", server: server, user: "sam", password: "p",
+            calendars: [CalDAV.Calendar(url: home, name: "Home"), CalDAV.Calendar(url: work, name: "Work")])
+        let event = try XCTUnwrap(events(store).first)
+        XCTAssertEqual(events(store).count, 1, "an event in two calendars shows once")
+        XCTAssertEqual(event.calendar, home)
+        _ = try await store.deleteEvent(event)
+        XCTAssertNil(caldav.text(at: "/calendars/sam/home/offsite.ics"))
+        let left = try XCTUnwrap(events(store).first, "the other calendar's copy shows")
+        XCTAssertEqual(left.calendar, work)
+        XCTAssertEqual(left.resource?.path, "/calendars/sam/work/offsite.ics")
+    }
+
+    func testAnEventGoneElsewhereIsReadAgainRatherThanSaidToHaveFailed() async throws {
+        let caldav = ObjectServer()
+        caldav.store(object("Proof read"), at: path)
+        let (store, _) = try await connected(caldav)
+        let event = try XCTUnwrap(events(store).first)
+        caldav.remove(at: path)
+        do {
+            try await store.updateEvent(CalDAV.Event(event), of: event)
+            XCTFail("Expected the object to be gone")
+        } catch {
+            XCTAssertEqual(error as? SourceError, .status(404))
+            XCTAssertEqual(NewEventDraft.failure(error, verb: "change"), "The event changed elsewhere and was read again")
+        }
+        XCTAssertEqual(caldav.methods().suffix(3), ["GET", "PROPFIND", "REPORT"], "nothing is written; the calendar is read again")
+        XCTAssertEqual(events(store), [], "the stale block goes")
+    }
+
+    func testADeleteOfAnEventGoneElsewhereIsReadAgainToo() async throws {
+        let caldav = ObjectServer()
+        caldav.store(object("Proof read"), at: path)
+        let (store, _) = try await connected(caldav)
+        let event = try XCTUnwrap(events(store).first)
+        caldav.remove(at: path)
+        do {
+            _ = try await store.deleteEvent(event)
+            XCTFail("Expected the object to be gone")
+        } catch {
+            XCTAssertEqual(NewEventDraft.failure(error, verb: "delete"), "The event changed elsewhere and was read again")
+        }
+        XCTAssertEqual(events(store), [])
+    }
+
+    func testADuplicateLeavesTheCalendarTheNextNewEventPicks() async throws {
+        let caldav = ObjectServer()
+        let work = URL(string: "https://cal.example.org/calendars/sam/work/")!
+        caldav.store(object("Proof read"), at: "/calendars/sam/work/proof.ics")
+        let store = SourceStore(defaults: try freshDefaults(), tokens: MemoryTokens(), http: caldav)
+        store.clock = { Date(timeIntervalSince1970: 1_793_900_000) }
+        store.calendar = utc
+        await store.connectCalendar(
+            name: "Fastmail", server: server, user: "sam", password: "p",
+            calendars: [CalDAV.Calendar(url: home, name: "Home"), CalDAV.Calendar(url: work, name: "Work")])
+        XCTAssertEqual(store.eventCalendars.map(\.name), ["Home", "Work"])
+        let event = try XCTUnwrap(events(store).first)
+        try await store.createEvent(CalDAV.Event(event, uid: "proof-copy"), in: store.eventCalendars[1], remember: false)
+        XCTAssertNotNil(caldav.text(at: "/calendars/sam/work/proof-copy.ics"))
+        XCTAssertEqual(store.eventCalendars.map(\.name), ["Home", "Work"], "a copy does not move its calendar first")
+        try await store.createEvent(CalDAV.Event(title: "Print run", start: at(12, 9), end: at(12, 10)), in: store.eventCalendars[1])
+        XCTAssertEqual(store.eventCalendars.map(\.name), ["Work", "Home"], "a new event from the sheet does")
+    }
+
+    func testWhatBudRefusesItselfSaysWhy() {
+        XCTAssertEqual(NewEventDraft.failure(SourceError.unreadable("repeat"), verb: "change"), "This event repeats and changes in Calendar for now")
+        XCTAssertEqual(NewEventDraft.failure(SourceError.unreadable("resource"), verb: "delete"), "The event is no longer on this device's calendars")
+        XCTAssertEqual(NewEventDraft.failure(SourceError.unreadable("event"), verb: "change"), "The event is no longer on this device's calendars")
+        XCTAssertEqual(NewEventDraft.failure(SourceError.status(404)), "Couldn't create the event: the server answered 404")
+        XCTAssertEqual(NewEventDraft.failure(SourceError.unreadable("x"), verb: "change"), "Couldn't change the event: the server didn't answer")
     }
 }
