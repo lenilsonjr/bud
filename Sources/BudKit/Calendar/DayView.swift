@@ -71,7 +71,8 @@ struct AllDayBar: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Radius.chip, style: .continuous)
-        let tone = bar.event != nil ? Theme.lineStrong : bar.isLate ? Theme.rose : Color(bar.tone.tone)
+        let tint = CalendarTint.of(bar.color)
+        let tone = bar.event != nil ? tint?.inkColor ?? Theme.lineStrong : bar.isLate ? Theme.rose : Color(bar.tone.tone)
         HStack(spacing: 5) {
             if let symbol = leading {
                 Image(systemName: symbol)
@@ -94,7 +95,7 @@ struct AllDayBar: View {
         }
         .padding(.horizontal, 7)
         .frame(maxHeight: .infinity)
-        .background(bar.event != nil ? Theme.line : Color(bar.tone.soft), in: shape)
+        .background(bar.event != nil ? tint?.fillColor ?? Theme.line : Color(bar.tone.soft), in: shape)
         .overlay(shape.stroke(tone, lineWidth: 1))
         .clipShape(shape)
         .accessibilityElement(children: .ignore)
@@ -280,7 +281,8 @@ struct HourBlock: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Radius.chip, style: .continuous)
-        let tone = block.event != nil ? Theme.lineStrong : block.isLate ? Theme.rose : Color(block.tone.tone)
+        let tint = CalendarTint.of(block.color)
+        let tone = block.event != nil ? tint?.inkColor ?? Theme.lineStrong : block.isLate ? Theme.rose : Color(block.tone.tone)
         Group {
             if tall >= 34 {
                 VStack(alignment: .leading, spacing: 1) {
@@ -298,7 +300,7 @@ struct HourBlock: View {
         .padding(.trailing, 6)
         .padding(.vertical, 3)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(block.event != nil ? Theme.line : Color(block.tone.soft), in: shape)
+        .background(block.event != nil ? tint?.fillColor ?? Theme.line : Color(block.tone.soft), in: shape)
         .overlay(shape.stroke(tone, lineWidth: 1))
         .clipShape(shape)
         .accessibilityElement(children: .ignore)

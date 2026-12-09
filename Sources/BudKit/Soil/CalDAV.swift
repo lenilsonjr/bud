@@ -13,11 +13,17 @@ public struct CalDAV: Sendable {
     public struct Calendar: Hashable, Sendable, Identifiable {
         public let url: URL
         public let name: String
+        /// The colour the server gives it, "#RRGGBB" or "#RRGGBBAA"; nil when it gives none.
+        public var color: String?
+        /// Where the server puts it among the others; nil when it says nothing.
+        public var order: Int?
         public var id: URL { url }
 
-        public init(url: URL, name: String) {
+        public init(url: URL, name: String, color: String? = nil, order: Int? = nil) {
             self.url = url
             self.name = name
+            self.color = color
+            self.order = order
         }
     }
 
@@ -33,7 +39,7 @@ public struct CalDAV: Sendable {
         self.http = http
     }
 
-    /// The calendars that hold events, by name.
+    /// The calendars that hold events, in the server's order, then by name, each with its colour.
     public func calendars() async throws -> [Calendar] {
         let principal = try await principal()
         let home = try await href(
@@ -41,15 +47,22 @@ public struct CalDAV: Sendable {
             prop: "<c:calendar-home-set/>", inside: "calendar-home-set")
         let tree = try await xml(
             "PROPFIND", at: home, depth: 1,
-            body: Self.propfind("<d:displayname/><d:resourcetype/><c:supported-calendar-component-set/>"))
+            body: Self.propfind("<d:displayname/><d:resourcetype/><c:supported-calendar-component-set/><ic:calendar-color/><ic:calendar-order/>"))
         let calendars = tree.all("response").compactMap { response -> Calendar? in
             guard let path = response.first("href")?.text, response.first("resourcetype")?.first("calendar") != nil else { return nil }
             let comps = response.first("supported-calendar-component-set")?.all("comp").compactMap { $0.attributes["name"] } ?? ["VEVENT"]
             guard comps.contains("VEVENT"), let url = URL(string: path, relativeTo: home)?.absoluteURL else { return nil }
             let name = response.first("displayname")?.text ?? url.lastPathComponent
-            return Calendar(url: url, name: name.isEmpty ? url.lastPathComponent : name)
+            let order = response.first("calendar-order").flatMap { Int($0.text.trimmingCharacters(in: .whitespaces)) }
+            return Calendar(
+                url: url, name: name.isEmpty ? url.lastPathComponent : name, color: Swatch.hashed(response.first("calendar-color")?.text),
+                order: order)
         }
-        return calendars.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        // One with no order of its own comes after the ones that have one.
+        return calendars.sorted { a, b in
+            if a.order != b.order { return (a.order ?? .max) < (b.order ?? .max) }
+            return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
+        }
     }
 
     /// The calendar's sync token, which moves whenever an event in it changes.
@@ -216,7 +229,8 @@ public struct CalDAV: Sendable {
     private static func propfind(_ props: String) -> String {
         """
         <?xml version="1.0" encoding="utf-8"?>
-        <d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:cs="http://calendarserver.org/ns/">
+        <d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:cs="http://calendarserver.org/ns/"
+          xmlns:ic="http://apple.com/ns/ical/">
           <d:prop>\(props)</d:prop>
         </d:propfind>
         """

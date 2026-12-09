@@ -20,14 +20,23 @@ public struct SourceConfig: Codable, Hashable, Sendable, Identifiable {
     /// When it was connected, which keeps the roots in that order on every device.
     public var added: Date?
 
-    /// One calendar of an account, with the name its server gave it.
+    /// One calendar of an account, with the name and the colour its server gave it. A pick
+    /// saved before colours were read has none.
     public struct CalendarPick: Codable, Hashable, Sendable {
         public var url: URL
         public var name: String
+        /// "#RRGGBB" or "#RRGGBBAA"; nil when the server gives none.
+        public var color: String?
 
-        public init(url: URL, name: String) {
+        public init(url: URL, name: String, color: String? = nil) {
             self.url = url
             self.name = name
+            self.color = color
+        }
+
+        /// The calendar as the server lists it.
+        public init(_ calendar: CalDAV.Calendar) {
+            self.init(url: calendar.url, name: calendar.name, color: calendar.color)
         }
     }
 
@@ -54,6 +63,18 @@ public struct SourceConfig: Codable, Hashable, Sendable, Identifiable {
     /// The calendars the account reads: the list, or the one an older build saved.
     public var calendarPicks: [CalendarPick] {
         calendars ?? calendar.map { [CalendarPick(url: $0, name: "")] } ?? []
+    }
+
+    /// The picks with the name and colour the server lists each under now; a pick the list no
+    /// longer holds stays as it was, and an empty name from the server keeps the one it had.
+    public static func updated(_ picks: [CalendarPick], from listed: [CalDAV.Calendar]) -> [CalendarPick] {
+        picks.map { pick in
+            guard let found = listed.first(where: { $0.url == pick.url }) else { return pick }
+            var pick = pick
+            if !found.name.isEmpty { pick.name = found.name }
+            pick.color = found.color
+            return pick
+        }
     }
 }
 
@@ -86,6 +107,10 @@ public final class SourceStore: ObservableObject {
     /// The calendar accounts whose password this device holds, made at each publish so a block
     /// asks no keychain whether it can be changed.
     private var writable: Set<String> = []
+    /// The calendar accounts whose list of calendars was asked for this run, or whose picks were
+    /// just made from one: a read of a calendar account asks for the list first, once a run, to
+    /// bring the picks' names and colours up to date.
+    private var calendarListRead: Set<String> = []
     /// The span each calendar is to be read over, by account and calendar: the month before
     /// today's through the month after it until the calendar views ask for more.
     private var calendarSpans: [String: DateInterval] = [:]
@@ -179,8 +204,10 @@ public final class SourceStore: ObservableObject {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let config = SourceConfig(
             kind: .calendar, name: trimmed.isEmpty ? SourceKind.calendar.name : trimmed, session: server, user: user,
-            calendars: calendars.map { SourceConfig.CalendarPick(url: $0.url, name: $0.name) })
+            calendars: calendars.map(SourceConfig.CalendarPick.init))
         configs.append(config)
+        // The picks were just made from the list.
+        calendarListRead.insert(config.id)
         save()
         await share(config)
         keep(password, for: config)
@@ -212,11 +239,30 @@ public final class SourceStore: ObservableObject {
     /// an account reads at least one calendar.
     public func setCalendars(_ id: String, _ calendars: [CalDAV.Calendar]) async {
         guard !calendars.isEmpty, let index = configs.firstIndex(where: { $0.id == id }) else { return }
-        configs[index].pick(calendars.map { SourceConfig.CalendarPick(url: $0.url, name: $0.name) })
+        configs[index].pick(calendars.map(SourceConfig.CalendarPick.init))
         save()
         await share(configs[index])
         forgetCalendars(of: id)
+        // The picks were just made from the list.
+        calendarListRead.insert(id)
         await read(configs[index])
+    }
+
+    /// Reads an account's calendars from its server, once a run, and brings the picks' names and
+    /// colours up to date in its settings. Settings sync, so an unchanged pick writes nothing. The
+    /// picks to read with: the fresh ones, or the ones it has when nothing changed or the list
+    /// could not be read. A list that could not be read is not asked for again this run.
+    private func freshPicks(of config: SourceConfig, with cal: CalDAV) async -> [SourceConfig.CalendarPick] {
+        let picks = config.calendarPicks
+        guard calendarListRead.insert(config.id).inserted, let listed = try? await cal.calendars() else { return picks }
+        let fresh = SourceConfig.updated(picks, from: listed)
+        guard fresh != picks, let index = configs.firstIndex(where: { $0.id == config.id }) else { return picks }
+        configs[index].pick(fresh)
+        save()
+        await share(configs[index])
+        // Read again with the new names, which the items carry.
+        Self.forget(config.id, in: &calendarSeen)
+        return fresh
     }
 
     private func forgetCalendars(of id: String) {
@@ -240,13 +286,32 @@ public final class SourceStore: ObservableObject {
         /// The calendar's name, with its account's after it when more than one account reads
         /// calendars: "Home", "Home · Fastmail".
         public let name: String
+        /// Its colour as the server gives it; nil for none.
+        public var color: String? = nil
         public var id: String { Self.id(account: account, url: url) }
 
-        /// The id of an account's calendar.
+        /// The id of an account's calendar, which an event read from it is hidden or shown by.
         public static func id(account: String, url: URL) -> String { "\(account)#\(url.absoluteString)" }
     }
 
     static let lastEventCalendarKey = "lastEventCalendar"
+
+    /// The calendars the accounts this device can read read, in the order the accounts read them,
+    /// each with its colour. None without a calendar account this device can read.
+    /// Whether this device holds a token comes from the accounts last published, so a view that
+    /// lists them each render asks the Keychain nothing.
+    public var readCalendars: [EventCalendar] {
+        let held = Set(self.accounts.filter { !$0.locked }.map(\.id))
+        let accounts = configs.filter { $0.kind == .calendar && $0.session != nil && $0.user != nil && held.contains($0.id) }
+        return accounts.flatMap { config in
+            config.calendarPicks.map { pick in
+                let name = pick.name.isEmpty ? config.name : pick.name
+                return EventCalendar(
+                    account: config.id, url: pick.url, name: accounts.count > 1 && !pick.name.isEmpty ? "\(name) · \(config.name)" : name,
+                    color: pick.color)
+            }
+        }
+    }
 
     /// The calendars new events can go to, in the order the accounts read them, the one last
     /// written to first. None without a calendar account this device can read.
@@ -255,7 +320,9 @@ public final class SourceStore: ObservableObject {
         let all = accounts.flatMap { config in
             config.calendarPicks.map { pick in
                 let name = pick.name.isEmpty ? config.name : pick.name
-                return EventCalendar(account: config.id, url: pick.url, name: accounts.count > 1 && !pick.name.isEmpty ? "\(name) · \(config.name)" : name)
+                return EventCalendar(
+                    account: config.id, url: pick.url, name: accounts.count > 1 && !pick.name.isEmpty ? "\(name) · \(config.name)" : name,
+                    color: pick.color)
             }
         }
         guard let last = defaults.string(forKey: Self.lastEventCalendarKey), let i = all.firstIndex(where: { $0.id == last }) else { return all }
@@ -443,6 +510,7 @@ public final class SourceStore: ObservableObject {
         items[id] = nil
         seen[id] = nil
         forgetCalendars(of: id)
+        calendarListRead.remove(id)
         spanWaiting.remove(id)
         linearSeen[id] = nil
         forgetGitHub(of: id)
@@ -514,9 +582,9 @@ public final class SourceStore: ObservableObject {
                 seen[config.id] = (endpoint, window.state)
             case .calendar:
                 guard let server = config.session, let user = config.user else { return }
-                let picks = config.calendarPicks
-                guard !picks.isEmpty else { return }
+                guard !config.calendarPicks.isEmpty else { return }
                 let cal = CalDAV(server: server, user: user, password: token, http: http)
+                let picks = await freshPicks(of: config, with: cal)
                 let now = clock()
                 spanWaiting.remove(config.id)
                 var all: [SourceItem] = []
@@ -530,21 +598,17 @@ public final class SourceStore: ObservableObject {
                         all += calendarItems[key] ?? []
                         continue
                     }
-                    var read = try await cal.window(of: pick.url, span: span)
-                    // Each item knows its calendar, which a change to it reads again.
-                    read = read.map { item in
+                    // Each item knows its calendar, which a change to it reads again, and its
+                    // colour; with several calendars, its second line says which one it came from.
+                    let read = try await cal.window(of: pick.url, span: span).map { item in
                         var item = item
-                        item.calendarURL = pick.url
-                        if !pick.name.isEmpty { item.calendar = pick.name }
-                        return item
-                    }
-                    // With several calendars, an item says which one it came from.
-                    if picks.count > 1, !pick.name.isEmpty {
-                        read = read.map { item in
-                            var item = item
+                        if picks.count > 1, !pick.name.isEmpty {
                             item.detail = [pick.name, item.detail].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-                            return item
                         }
+                        if !pick.name.isEmpty { item.calendar = pick.name }
+                        item.color = pick.color
+                        item.calendarURL = pick.url
+                        return item
                     }
                     calendarItems[key] = read
                     calendarSeen[key] = (syncToken, span, now)

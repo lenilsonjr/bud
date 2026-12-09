@@ -181,6 +181,151 @@ final class CalendarSourceTests: XCTestCase {
         XCTAssertEqual(fresh.calendar, calendar, "an older build reads the first one")
         XCTAssertEqual(fresh.calendarPicks.count, 2)
     }
+
+    /// The three requests that list an account's calendars, the last naming one calendar with
+    /// `color`.
+    private func listing(_ name: String, color: String?) -> [(String, Int)] {
+        let principal = """
+        <d:multistatus xmlns:d="DAV:"><d:response><d:href>/</d:href><d:propstat><d:prop>
+        <d:current-user-principal><d:href>/principals/sam/</d:href></d:current-user-principal>
+        </d:prop></d:propstat></d:response></d:multistatus>
+        """
+        let home = """
+        <d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:response><d:href>/principals/sam/</d:href>
+        <d:propstat><d:prop><c:calendar-home-set><d:href>/calendars/sam/</d:href></c:calendar-home-set></d:prop></d:propstat>
+        </d:response></d:multistatus>
+        """
+        let list = """
+        <d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:ic="http://apple.com/ns/ical/">
+          <d:response><d:href>/calendars/sam/home/</d:href><d:propstat><d:prop><d:displayname>\(name)</d:displayname>
+            <d:resourcetype><d:collection/><c:calendar/></d:resourcetype>\(color.map { "<ic:calendar-color>\($0)</ic:calendar-color>" } ?? "")
+          </d:prop></d:propstat></d:response>
+        </d:multistatus>
+        """
+        return [(principal, 207), (home, 207), (list, 207)]
+    }
+
+    func testCalendarNamesAndColoursRefreshFromTheServerWithoutReconnecting() async throws {
+        let defaults = UserDefaults(suiteName: "colours-\(UUID().uuidString)")!
+        let tokens = MemoryTokens()
+        let now = Date(timeIntervalSince1970: 1_793_900_000)
+        func run(_ replies: [(String, Int)]) -> (SourceStore, ScriptedHTTP) {
+            let http = ScriptedHTTP(replies)
+            let store = SourceStore(defaults: defaults, tokens: tokens, http: http)
+            store.clock = { now }
+            return (store, http)
+        }
+
+        // Connected by a build that read no colours. The picks were just made from the list, so
+        // the read goes straight to the events.
+        let (first, firstHTTP) = run([(token("1"), 207), (report("Issue review"), 207), (token("1"), 207)])
+        let config = await first.connectCalendar(
+            name: "Fastmail", server: server, user: "sam", password: "p", calendars: [CalDAV.Calendar(url: calendar, name: "Home")])
+        XCTAssertEqual(firstHTTP.asked.count, 2)
+        await first.refresh()
+        XCTAssertEqual(firstHTTP.asked.count, 3)
+        XCTAssertEqual(first.calendarPicks(of: config.id).map(\.color), [nil])
+        XCTAssertEqual(first.accounts.first?.events?.map(\.color), [nil])
+        XCTAssertEqual(first.accounts.first?.events?.map(\.calendar), ["Home"])
+
+        // The next run lists the calendars first, and brings the colour and the name in.
+        let (second, secondHTTP) = run(listing("Readers", color: "#3B7A45") + [(token("1"), 207), (report("Issue review"), 207), (token("1"), 207)])
+        await second.refresh()
+        XCTAssertEqual(secondHTTP.asked.count, 5)
+        XCTAssertEqual(second.calendarPicks(of: config.id).map(\.name), ["Readers"])
+        XCTAssertEqual(second.calendarPicks(of: config.id).map(\.color), ["#3B7A45"])
+        XCTAssertEqual(second.accounts.first?.events?.map(\.color), ["#3B7A45"])
+        XCTAssertEqual(second.accounts.first?.events?.map(\.calendar), ["Readers"])
+        XCTAssertEqual(second.accounts.first?.events?.map(\.calendarURL), [calendar])
+        XCTAssertEqual(second.readCalendars.map(\.color), ["#3B7A45"])
+        await second.refresh()
+        XCTAssertEqual(secondHTTP.asked.count, 6, "the list is read once a run")
+
+        // A run that lists the same colour writes nothing.
+        let saved = try XCTUnwrap(defaults.data(forKey: SourceStore.configsKey))
+        let (third, thirdHTTP) = run(listing("Readers", color: "#3B7A45") + [(token("1"), 207), (report("Issue review"), 207)])
+        let marked = try JSONSerialization.data(withJSONObject: JSONSerialization.jsonObject(with: saved), options: [.prettyPrinted])
+        defaults.set(marked, forKey: SourceStore.configsKey)
+        await third.refresh()
+        XCTAssertEqual(thirdHTTP.asked.count, 5)
+        XCTAssertEqual(defaults.data(forKey: SourceStore.configsKey), marked, "an unchanged colour writes nothing")
+        XCTAssertEqual(third.accounts.first?.events?.map(\.color), ["#3B7A45"])
+
+        // Another run, after the colour and the name changed on the server.
+        let (fourth, fourthHTTP) = run(listing("Subscribers", color: "#FF5733FF") + [(token("1"), 207), (report("Issue review"), 207)])
+        await fourth.refresh()
+        XCTAssertEqual(fourthHTTP.asked.count, 5)
+        XCTAssertEqual(fourth.calendarPicks(of: config.id).map(\.color), ["#FF5733FF"])
+        XCTAssertEqual(fourth.calendarPicks(of: config.id).map(\.name), ["Subscribers"])
+        XCTAssertNotEqual(defaults.data(forKey: SourceStore.configsKey), marked, "a new colour is saved")
+        XCTAssertEqual(fourth.accounts.first?.events?.map(\.color), ["#FF5733FF"])
+        XCTAssertEqual(fourth.accounts.first?.events?.map(\.calendar), ["Subscribers"])
+        let events = CalendarEvent.list(in: fourth.accounts)
+        XCTAssertEqual(events.map(\.color), ["#FF5733FF"])
+        XCTAssertEqual(events.map(\.calendarID), [SourceStore.EventCalendar.id(account: config.id, url: calendar)])
+        XCTAssertEqual(fourth.readCalendars.map(\.id), events.compactMap(\.calendarID))
+    }
+
+    func testAListThatCannotBeReadIsAskedForOnceARun() async throws {
+        let defaults = UserDefaults(suiteName: "unlisted-\(UUID().uuidString)")!
+        let tokens = MemoryTokens()
+        let now = Date(timeIntervalSince1970: 1_793_900_000)
+        let before = SourceStore(defaults: defaults, tokens: tokens, http: ScriptedHTTP([(token("1"), 207), (report("Issue review"), 207)]))
+        before.clock = { now }
+        await before.connectCalendar(
+            name: "Fastmail", server: server, user: "sam", password: "p", calendars: [CalDAV.Calendar(url: calendar, name: "Readers")])
+        // The root and its well-known path both fail; the events are read all the same.
+        let http = ScriptedHTTP([("", 500), ("", 500), (token("1"), 207), (report("Issue review"), 207), (token("1"), 207)])
+        let store = SourceStore(defaults: defaults, tokens: tokens, http: http)
+        store.clock = { now }
+        await store.refresh()
+        XCTAssertEqual(store.accounts.first?.events?.map(\.title), ["Issue review"])
+        await store.refresh()
+        XCTAssertEqual(http.asked.count, 5)
+        XCTAssertEqual(http.asked.filter { $0.url?.path == "/" }.count, 1, "the list is asked for once")
+        XCTAssertNil(store.problems.values.first)
+    }
+
+    func testConnectingOrChangingTheCalendarsReadsTheEventsWithoutAListFirst() async throws {
+        let http = ScriptedHTTP([(token("1"), 207), (report("Issue review"), 207), (token("1"), 207), (report("Issue review"), 207)])
+        let store = SourceStore(defaults: UserDefaults(suiteName: "relist-\(UUID().uuidString)")!, tokens: MemoryTokens(), http: http)
+        store.clock = { Date(timeIntervalSince1970: 1_793_900_000) }
+        let config = await store.connectCalendar(
+            name: "Fastmail", server: server, user: "sam", password: "p", calendars: [CalDAV.Calendar(url: calendar, name: "Readers")])
+        await store.setCalendars(config.id, [CalDAV.Calendar(url: calendar, name: "Readers", color: "#FF5733")])
+        XCTAssertEqual(http.asked.count, 4)
+        XCTAssertFalse(http.asked.contains { $0.url?.path == "/" })
+        XCTAssertEqual(store.calendarPicks(of: config.id).map(\.color), ["#FF5733"])
+        XCTAssertEqual(store.accounts.first?.events?.map(\.color), ["#FF5733"])
+    }
+
+    func testConnectingKeepsEachCalendarsColour() async {
+        let http = ScriptedHTTP([(token("1"), 207), (report("Issue review"), 207)])
+        let store = SourceStore(defaults: UserDefaults(suiteName: "keep-\(UUID().uuidString)")!, tokens: MemoryTokens(), http: http)
+        store.clock = { Date(timeIntervalSince1970: 1_793_900_000) }
+        let config = await store.connectCalendar(
+            name: "Fastmail", server: server, user: "sam", password: "p",
+            calendars: [CalDAV.Calendar(url: calendar, name: "Readers", color: "#FF5733FF")])
+        XCTAssertEqual(store.calendarPicks(of: config.id).map(\.color), ["#FF5733FF"])
+        XCTAssertEqual(store.accounts.first?.events?.map(\.color), ["#FF5733FF"])
+        await store.setCalendars(config.id, [CalDAV.Calendar(url: calendar, name: "Readers", color: "#3B7A45")])
+        XCTAssertEqual(store.calendarPicks(of: config.id).map(\.color), ["#3B7A45"])
+    }
+
+    func testAPickSavedBeforeColoursStillLoads() throws {
+        let old = """
+        {"id": "c1", "kind": "calendar", "name": "Fastmail", "session": "https://cal.example.org/", "user": "sam",
+         "calendar": "\(calendar.absoluteString)", "calendars": [{"url": "\(calendar.absoluteString)", "name": "Readers"}]}
+        """
+        let config = try JSONDecoder().decode(SourceConfig.self, from: Data(old.utf8))
+        XCTAssertEqual(config.calendarPicks.map(\.name), ["Readers"])
+        XCTAssertEqual(config.calendarPicks.map(\.color), [nil])
+        let item = try JSONDecoder().decode(SourceItem.self, from: Data(#"{"id": "e1", "title": "Issue review", "unread": false, "todo": false, "cancelled": false, "repeats": false}"#.utf8))
+        XCTAssertNil(item.color)
+        XCTAssertNil(item.calendar)
+        let encoded = String(decoding: try JSONEncoder().encode(config), as: UTF8.self)
+        XCTAssertFalse(encoded.contains("color"), "a pick with no colour writes none, so older builds read it as before")
+    }
 }
 
 @MainActor

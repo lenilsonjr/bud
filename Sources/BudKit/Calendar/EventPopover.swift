@@ -19,7 +19,7 @@ struct EventPopover: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                Circle().fill(Theme.lineStrong).frame(width: 8, height: 8)
+                Circle().fill(CalendarTint.of(event.color)?.inkColor ?? Theme.lineStrong).frame(width: 8, height: 8)
                 Text(details.source)
                     .textRole(.label)
                     .foregroundStyle(Theme.text3)

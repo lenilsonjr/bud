@@ -50,6 +50,8 @@ public struct CalendarDays: Equatable, Sendable {
         public var isLate = false
         /// The calendar event it stands for, which `entry` does not name; nil for a bud.
         public var event: String? = nil
+        /// The event's calendar colour, which tints it; nil draws it in the neutral tone.
+        public var color: String? = nil
 
         public var id: String { event.map { "event-\($0)" } ?? entry.uuidString }
         public var columns: Int { to - from + 1 }
@@ -77,6 +79,8 @@ public struct CalendarDays: Equatable, Sendable {
         public var isLate = false
         /// The calendar event it stands for, which `entry` does not name; nil for a bud.
         public var event: String? = nil
+        /// The event's calendar colour, which tints it; nil draws it in the neutral tone.
+        public var color: String? = nil
 
         public var id: String { event.map { "event-\($0)-\(column)" } ?? "\(entry)-\(isDue ? "due" : "when")" }
     }
@@ -198,7 +202,8 @@ public struct CalendarDays: Equatable, Sendable {
             let to = calendar.startOfDay(for: event.end) == event.end ? 24 * 60 : Self.minutes(of: event.end, calendar: calendar)
             timed.append(Block(
                 entry: Self.noBud, title: event.title, tone: .leaf, column: column, start: from, end: min(24 * 60, max(to, from + 15)),
-                time: "\(Self.time(from))–\(Self.time(to % (24 * 60)))", lane: 0, lanes: 1, isDone: false, isDue: false, event: event.id
+                time: "\(Self.time(from))–\(Self.time(to % (24 * 60)))", lane: 0, lanes: 1, isDone: false, isDue: false, event: event.id,
+                color: event.color
             ))
         }
         lying += oneDay.sorted { ($0.start, $0.entry.title) < ($1.start, $1.entry.title) }
@@ -239,7 +244,7 @@ public struct CalendarDays: Equatable, Sendable {
             let lane = CalendarLanes.take(from...to, in: &taken)
             bars.append(Bar(
                 entry: Self.noBud, title: event.title, label: event.title, tone: .leaf, from: from, to: to, lane: lane,
-                starts: false, ends: false, isDone: false, event: event.id
+                starts: false, ends: false, isDone: false, event: event.id, color: event.color
             ))
         }
         self.bars = bars
@@ -258,7 +263,7 @@ public struct CalendarDays: Equatable, Sendable {
                     blocks.append(Block(
                         entry: block.entry, title: block.title, tone: block.tone, column: block.column, start: block.start, end: block.end,
                         time: block.time, lane: lane, lanes: laneEnds.count, isDone: block.isDone, isDue: block.isDue,
-                        isLate: block.isLate, event: block.event
+                        isLate: block.isLate, event: block.event, color: block.color
                     ))
                 }
                 cluster = []
@@ -324,7 +329,7 @@ extension BudStore {
     public var dayPlan: CalendarDays {
         CalendarDays.day(
             containing: calendarFocus, now: now, entries: CalendarEntry.all(in: tree, calendar: calendar, repeating: repeatIndex.todos), state: calendarState,
-            events: calendarEvents, calendar: calendar
+            events: shownCalendarEvents, calendar: calendar
         )
     }
 
@@ -332,7 +337,7 @@ extension BudStore {
     public var weekPlan: CalendarDays {
         CalendarDays.week(
             containing: calendarFocus, now: now, entries: CalendarEntry.all(in: tree, calendar: calendar, repeating: repeatIndex.todos), state: calendarState,
-            events: calendarEvents, calendar: calendar
+            events: shownCalendarEvents, calendar: calendar
         )
     }
 

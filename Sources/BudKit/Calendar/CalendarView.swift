@@ -181,9 +181,10 @@ struct CalendarView: View {
     }
 }
 
-/// The left column: every thread with its colour, each a tick that hides its buds, and the
-/// four Show switches. The threads scroll when there are more than the column holds, and the
-/// Show rows stay under them.
+/// The left column: every thread with its colour, each a tick that hides its buds; every
+/// calendar read on this device with its colour, each a tick that hides its events; and the
+/// four Show switches. The threads and the calendars scroll together when there are more than
+/// the column holds, and the Show rows stay under them.
 struct ThreadsColumn: View {
     @ObservedObject var store: BudStore
 
@@ -205,10 +206,11 @@ struct ThreadsColumn: View {
     @ViewBuilder private func column(scrolling: Bool) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             eyebrow("Threads")
+            // The threads and the calendars scroll together; Show stays under them.
             if scrolling {
-                MaybeScroll { threads }
+                MaybeScroll { lists }
             } else {
-                threads
+                lists
             }
             eyebrow("Show").padding(.top, 12)
             ForEach(CalendarShow.allCases, id: \.self) { show in
@@ -239,6 +241,17 @@ struct ThreadsColumn: View {
         }
     }
 
+    private var lists: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            threads
+            let calendars = store.readCalendars
+            if !calendars.isEmpty {
+                eyebrow("Calendars").padding(.top, 12)
+                ForEach(calendars) { calendar in calendarRow(calendar) }
+            }
+        }
+    }
+
     private var threads: some View {
         VStack(alignment: .leading, spacing: 2) {
             ForEach(store.calendarThreads) { thread in
@@ -265,6 +278,32 @@ struct ThreadsColumn: View {
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
+    }
+
+    /// A calendar's row: a dot in its colour's ink, which reads on the column, or the neutral
+    /// tone when it has none, and its name.
+    private func calendarRow(_ calendar: SourceStore.EventCalendar) -> some View {
+        let on = store.calendarState.shows(calendar: calendar.id)
+        return Button { store.toggleCalendar(calendar.id) } label: {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(CalendarTint.of(calendar.color)?.inkColor ?? Theme.lineStrong)
+                    .frame(width: 10, height: 10)
+                    .opacity(on ? 1 : 0.35)
+                Text(calendar.name)
+                    .textStyle(TextStyle(typeface: .text, size: 13, weight: 400))
+                    .foregroundStyle(on ? Theme.text : Theme.text3)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 8)
+            .frame(height: 28)
+            .contentShape(RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .help(on ? "Hide \(calendar.name)" : "Show \(calendar.name)")
+        .accessibilityLabel(calendar.name)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     private func eyebrow(_ text: String) -> some View {

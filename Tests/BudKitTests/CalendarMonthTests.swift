@@ -427,6 +427,29 @@ final class CalendarStoreTests: XCTestCase {
         XCTAssertEqual(CalendarState.load(from: .standard), store.calendarState, "The choice is kept on this device")
     }
 
+    func testHidingACalendarTakesItsEventsOutOfTheCalendarViewsButNotTheDayPage() throws {
+        let store = makeStore()
+        defer { store.calendarState = CalendarState() }
+        let readers = URL(string: "https://cal.example.org/calendars/sam/readers/")!
+        let start = try XCTUnwrap(calendar.date(byAdding: .hour, value: 10, to: calendar.startOfDay(for: Tree.stillNow)))
+        store.sources = [SourceAccount(id: "work", kind: .calendar, name: "Work", items: [
+            SourceItem(id: "review", title: "Issue review", date: start, end: start.addingTimeInterval(3_600), calendarURL: readers, color: "#FF5733FF"),
+        ])]
+        let id = SourceStore.EventCalendar.id(account: "work", url: readers)
+        XCTAssertTrue(store.monthGrid.events.contains { $0.title == "Issue review" })
+        XCTAssertTrue(store.dayPlan.blocks.contains { $0.title == "Issue review" && $0.color == "#FF5733FF" })
+        store.toggleCalendar(id)
+        XCTAssertFalse(store.calendarState.shows(calendar: id))
+        XCTAssertFalse(store.monthGrid.events.contains { $0.title == "Issue review" })
+        XCTAssertFalse(store.weekPlan.blocks.contains { $0.title == "Issue review" })
+        XCTAssertFalse(store.dayPlan.blocks.contains { $0.title == "Issue review" })
+        XCTAssertTrue(store.todayColumn.blocks.contains { $0.title == "Issue review" }, "the day page's column shows every event")
+        XCTAssertEqual(store.calendarEvents.count, 1, "the store keeps every event")
+        XCTAssertEqual(CalendarState.load(from: .standard).hiddenCalendars, [id], "the choice is kept on this device")
+        store.toggleCalendar(id)
+        XCTAssertTrue(store.monthGrid.events.contains { $0.title == "Issue review" })
+    }
+
     func testTheCalendarMovesByItsRangeAndComesBackToToday() {
         let store = makeStore()
         defer { store.calendarState = CalendarState() }
