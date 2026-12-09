@@ -83,6 +83,9 @@ public final class SourceStore: ObservableObject {
     /// not read again over the same span; after an hour it is read anyway.
     private var calendarSeen: [String: (token: String?, span: DateInterval, at: Date)] = [:]
     private var calendarItems: [String: [SourceItem]] = [:]
+    /// The calendar accounts whose password this device holds, made at each publish so a block
+    /// asks no keychain whether it can be changed.
+    private var writable: Set<String> = []
     /// The span each calendar is to be read over, by account and calendar: the month before
     /// today's through the month after it until the calendar views ask for more.
     private var calendarSpans: [String: DateInterval] = [:]
@@ -237,7 +240,10 @@ public final class SourceStore: ObservableObject {
         /// The calendar's name, with its account's after it when more than one account reads
         /// calendars: "Home", "Home · Fastmail".
         public let name: String
-        public var id: String { "\(account)#\(url.absoluteString)" }
+        public var id: String { Self.id(account: account, url: url) }
+
+        /// The id of an account's calendar.
+        public static func id(account: String, url: URL) -> String { "\(account)#\(url.absoluteString)" }
     }
 
     static let lastEventCalendarKey = "lastEventCalendar"
@@ -270,6 +276,109 @@ public final class SourceStore: ObservableObject {
         let day = CalendarRange.day.interval(containing: event.start, calendar: calendar)
         calendarSpans[key] = EventSpan.widened(span(of: key), toCover: day, now: clock(), calendar: calendar)
         calendarSeen[key] = nil
+        await read(config)
+    }
+
+    // MARK: changing events
+
+    /// Whether an event can be changed or deleted from here: this device holds its account's
+    /// password, Bud knows the object it lives in and that object's etag, and it does not repeat.
+    public func canEdit(_ event: CalendarEvent) -> Bool {
+        writable.contains(event.account) && event.resource != nil && event.etag != nil && !event.repeats
+    }
+
+    /// Writes an event's fields over the object it was read from, only while the server still
+    /// holds the object as it was read. The block moves at once, before its calendar is read
+    /// again. A server that says the object changed since (412) has it read again as it stands,
+    /// and the change is not made.
+    public func updateEvent(_ event: CalDAV.Event, of item: CalendarEvent) async throws {
+        let (config, cal, resource, etag) = try writer(for: item)
+        do {
+            try await cal.update(event, at: resource, etag: etag, now: clock(), zone: calendar.timeZone)
+        } catch SourceError.status(412) {
+            await readAgain(config, calendar: item.calendar, covering: nil)
+            throw SourceError.status(412)
+        }
+        change(item) { found in
+            found.title = event.title
+            found.date = event.start
+            found.end = event.end
+            found.location = event.location
+            found.notes = event.notes
+        }
+        await readAgain(config, calendar: item.calendar, covering: event.start)
+    }
+
+    /// Takes an event's object out of its calendar, and hands back the object's text as the
+    /// server held it, fetched first, so Undo can put it back. The block goes at once.
+    public func deleteEvent(_ item: CalendarEvent) async throws -> String {
+        let (config, cal, resource, etag) = try writer(for: item)
+        let text = try await cal.object(at: resource)
+        do {
+            try await cal.delete(at: resource, etag: etag)
+        } catch SourceError.status(412) {
+            await readAgain(config, calendar: item.calendar, covering: nil)
+            throw SourceError.status(412)
+        }
+        change(item)
+        await readAgain(config, calendar: item.calendar, covering: nil)
+        return text
+    }
+
+    /// Puts an object taken out back where it was, and reads its calendar again.
+    public func restoreEvent(text: String, at url: URL, in account: String) async throws {
+        guard let config = configs.first(where: { $0.id == account }), let server = config.session, let user = config.user,
+              let password = tokens.token(for: config.id)
+        else { throw SourceError.notHeld }
+        try await CalDAV(server: server, user: user, password: password, http: http).put(text: text, at: url)
+        let pick = config.calendarPicks.first { url.absoluteString.hasPrefix($0.url.absoluteString) }
+        await readAgain(config, calendar: pick?.url, covering: nil)
+    }
+
+    /// The account, a client for it, and the object and etag a change to `item` writes against.
+    /// A repeat is not changed here.
+    private func writer(for item: CalendarEvent) throws -> (SourceConfig, CalDAV, URL, String) {
+        guard !item.repeats else { throw SourceError.unreadable("repeat") }
+        guard let config = configs.first(where: { $0.id == item.account }), let server = config.session, let user = config.user,
+              let password = tokens.token(for: config.id)
+        else { throw SourceError.notHeld }
+        guard let resource = item.resource, let etag = item.etag else { throw SourceError.unreadable("resource") }
+        return (config, CalDAV(server: server, user: user, password: password, http: http), resource, etag)
+    }
+
+    /// Changes an event where the account keeps it, in each of its calendars, or takes it out
+    /// with no `edit`, and shows it at once.
+    private func change(_ item: CalendarEvent, _ edit: ((inout SourceItem) -> Void)? = nil) {
+        let id = item.uid
+        func apply(_ list: [SourceItem]) -> [SourceItem] {
+            list.compactMap { found in
+                guard found.id == id else { return found }
+                guard let edit else { return nil }
+                var found = found
+                edit(&found)
+                return found
+            }
+        }
+        for key in calendarItems.keys where key.hasPrefix("\(item.account)#") {
+            calendarItems[key] = apply(calendarItems[key] ?? [])
+        }
+        items[item.account] = apply(items[item.account] ?? [])
+        publish()
+    }
+
+    /// Reads a calendar of an account again, every one of them when it is not known, over a span
+    /// that holds `day` when one is given.
+    private func readAgain(_ config: SourceConfig, calendar url: URL?, covering day: Date?) async {
+        let named = config.calendarPicks.filter { $0.url == url }
+        let picks = named.isEmpty ? config.calendarPicks : named
+        for pick in picks {
+            let key = "\(config.id)#\(pick.url.absoluteString)"
+            if let day {
+                let interval = CalendarRange.day.interval(containing: day, calendar: calendar)
+                calendarSpans[key] = EventSpan.widened(span(of: key), toCover: interval, now: clock(), calendar: calendar)
+            }
+            calendarSeen[key] = nil
+        }
         await read(config)
     }
 
@@ -407,6 +516,13 @@ public final class SourceStore: ObservableObject {
                         continue
                     }
                     var read = try await cal.window(of: pick.url, span: span)
+                    // Each item knows its calendar, which a change to it reads again.
+                    read = read.map { item in
+                        var item = item
+                        item.calendarURL = pick.url
+                        if !pick.name.isEmpty { item.calendar = pick.name }
+                        return item
+                    }
                     // With several calendars, an item says which one it came from.
                     if picks.count > 1, !pick.name.isEmpty {
                         read = read.map { item in
@@ -509,6 +625,7 @@ public final class SourceStore: ObservableObject {
     }
 
     private func publish() {
+        writable = Set(configs.filter { $0.kind == .calendar && $0.session != nil && $0.user != nil && tokens.token(for: $0.id) != nil }.map(\.id))
         let today = calendar.startOfDay(for: clock())
         let ahead = calendar.date(byAdding: .day, value: Self.upcomingDays, to: today) ?? today
         accounts = configs.map { config in

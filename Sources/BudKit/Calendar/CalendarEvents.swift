@@ -1,8 +1,9 @@
 import Foundation
 
-/// An event from a connected calendar, as the calendar views draw it beside the buds: read
-/// only, in a neutral tone, never a bud. Built from what the soil last read, so the views add
-/// no request of their own; with no calendar connected, or none reachable, there are none.
+/// An event from a connected calendar, as the calendar views draw it beside the buds: in a
+/// neutral tone, never a bud. Built from what the soil last read, so the views add no request of
+/// their own; with no calendar connected, or none reachable, there are none. It carries what a
+/// change needs: the account and calendar it came from, its object and that object's etag.
 public struct CalendarEvent: Hashable, Identifiable, Sendable {
     /// The account's id and the event's, so one event read by two accounts stays two.
     public let id: String
@@ -12,7 +13,8 @@ public struct CalendarEvent: Hashable, Identifiable, Sendable {
     public let end: Date
     /// True when both ends are midnights in the calendar's zone: a day, or days, with no time.
     public let isAllDay: Bool
-    /// What the account that read it is called: "Work", "Home calendar".
+    /// The name of the calendar it came from, or of the account that read it when the calendar
+    /// has none: "Work", "Home calendar".
     public var calendarName: String = ""
     /// Its link: a meeting to join, or its page.
     public var url: URL?
@@ -23,14 +25,37 @@ public struct CalendarEvent: Hashable, Identifiable, Sendable {
 
     /// Its description.
     public var notes: String?
+    /// The account that read it, by id.
+    public var account: String
+    /// The calendar of that account it came from.
+    public var calendar: URL?
+    /// The calendar object that holds it, and that object's etag as it was read.
+    public var resource: URL?
+    public var etag: String?
+    /// It repeats, or is one occurrence of a repeat.
+    public var repeats: Bool
+    /// Its place, as text.
+    public var location: String?
+
+    /// Its uid in the calendar: the id without the account's.
+    public var uid: String {
+        id.hasPrefix("\(account)/") ? String(id.dropFirst(account.count + 1)) : id
+    }
 
     /// What an event with no end takes.
     public static let defaultLength: TimeInterval = 30 * 60
 
     public init(
         id: String, title: String, start: Date, end: Date? = nil, calendar: Calendar = .current, calendarName: String = "",
-        url: URL? = nil, attendees: Int? = nil, invitesYou: Bool = false, notes: String? = nil
+        url: URL? = nil, attendees: Int? = nil, invitesYou: Bool = false, notes: String? = nil, account: String = "",
+        calendarURL: URL? = nil, resource: URL? = nil, etag: String? = nil, repeats: Bool = false, location: String? = nil
     ) {
+        self.account = account
+        self.calendar = calendarURL
+        self.resource = resource
+        self.etag = etag
+        self.repeats = repeats
+        self.location = location
         self.id = id
         self.title = title
         self.calendarName = calendarName
@@ -67,16 +92,17 @@ public struct CalendarEvent: Hashable, Identifiable, Sendable {
                 guard !item.cancelled, let start = item.date else { return nil }
                 return CalendarEvent(
                     id: "\(account.id)/\(item.id)", title: item.title, start: start, end: item.end, calendar: calendar,
-                    calendarName: account.name, url: item.link, attendees: item.attendees, invitesYou: item.invitesYou ?? false,
-                    notes: item.notes)
+                    calendarName: item.calendar.flatMap { $0.isEmpty ? nil : $0 } ?? account.name, url: item.link,
+                    attendees: item.attendees, invitesYou: item.invitesYou ?? false, notes: item.notes, account: account.id,
+                    calendarURL: item.calendarURL, resource: item.resource, etag: item.etag, repeats: item.repeats,
+                    location: item.location)
             }
         }.sorted { ($0.start, $0.title, $0.id) < ($1.start, $1.title, $1.id) }
     }
 }
 
 /// The lines of an event's details, the popover a click on its block opens: where it comes from,
-/// when it is, its link, who is invited and its description. Read only: the calendar it came
-/// from is where it changes.
+/// when it is, its place, its link, who is invited and its description.
 public struct EventDetails: Hashable, Sendable {
     /// The calendar's name, "Work"; "Calendar" when it has none.
     public let source: String
@@ -90,6 +116,8 @@ public struct EventDetails: Hashable, Sendable {
     /// cannot be told apart; nil when it invites no one but the reader.
     public let people: String?
     public let notes: String?
+    /// Its place, unless the place is only its link.
+    public let location: String?
 
     public init(_ event: CalendarEvent, calendar: Calendar = .current) {
         source = event.calendarName.isEmpty ? "Calendar" : event.calendarName
@@ -98,6 +126,14 @@ public struct EventDetails: Hashable, Sendable {
         url = event.url
         people = event.attendees.flatMap { Self.people($0, includingYou: event.invitesYou) }
         notes = event.notes
+        location = Self.place(event)
+    }
+
+    /// The place as the details show it: none when it is empty or is the address the link opens.
+    static func place(_ event: CalendarEvent) -> String? {
+        guard let location = event.location?.trimmingCharacters(in: .whitespacesAndNewlines), !location.isEmpty else { return nil }
+        if let url = event.url, location == url.absoluteString || ICS.webAddress(location) == url && !location.contains(" ") { return nil }
+        return location
     }
 
     static func when(_ event: CalendarEvent, calendar: Calendar) -> String {

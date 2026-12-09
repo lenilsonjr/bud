@@ -30,7 +30,41 @@ final class NewEventTests: XCTestCase {
             text,
             "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Bud//Bud//EN\r\nCALSCALE:GREGORIAN\r\nBEGIN:VEVENT\r\n"
                 + "UID:ev-42\r\nDTSTAMP:20261103T100000Z\r\nDTSTART:20261110T140000Z\r\nDTEND:20261110T153000Z\r\n"
-                + "SUMMARY:Issue 12 proof read\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
+                + "SUMMARY:Issue 12 proof read\r\nSEQUENCE:0\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
+    }
+
+    func testAPlaceAndNotesAreWrittenEscapedAndReadBack() {
+        let event = CalDAV.Event(
+            uid: "ev-43", title: "Print run", start: at(10, 8), end: at(10, 12), location: "Lane Press; Dock 2, Elm Street",
+            notes: "Bring the proofs\nand the paper samples")
+        let text = ICS.calendar(event, stamp: at(3, 10))
+        XCTAssertTrue(text.contains("LOCATION:Lane Press\\; Dock 2\\, Elm Street\r\n"), text)
+        XCTAssertTrue(text.contains("DESCRIPTION:Bring the proofs\\nand the paper samples\r\nSEQUENCE:0\r\n"), text)
+        let read = ICS.events(in: text).first
+        XCTAssertEqual(read?.location, "Lane Press; Dock 2, Elm Street")
+        XCTAssertEqual(read?.notes, "Bring the proofs\nand the paper samples")
+    }
+
+    func testAnAllDayEventWritesDatesAndReadsBackAsAllDay() throws {
+        let local = Calendar.current
+        let first = try XCTUnwrap(local.date(from: DateComponents(year: 2026, month: 11, day: 10)))
+        let after = try XCTUnwrap(local.date(from: DateComponents(year: 2026, month: 11, day: 13)))
+        let event = CalDAV.Event(uid: "fair", title: "Book fair", start: first, end: after, allDay: true)
+        let text = ICS.calendar(event, stamp: at(3, 10))
+        XCTAssertTrue(text.contains("DTSTART;VALUE=DATE:20261110\r\nDTEND;VALUE=DATE:20261113\r\n"), "the end is the day after the last: \(text)")
+        let read = try XCTUnwrap(ICS.events(in: text).first)
+        XCTAssertEqual(read.start, first)
+        XCTAssertEqual(read.end, after)
+        let shown = CalendarEvent(id: "a/fair", title: read.summary, start: try XCTUnwrap(read.start), end: read.end, calendar: local)
+        XCTAssertTrue(shown.isAllDay)
+        XCTAssertEqual(shown.days(calendar: local), first...local.date(byAdding: .day, value: 2, to: first)!)
+        let rewritten = ICS.replacing(event, in: ICS.calendar(CalDAV.Event(uid: "fair", title: "Book fair", start: at(10, 9), end: at(10, 10)), stamp: at(3, 10)), stamp: at(4, 10))
+        XCTAssertTrue(rewritten.contains("DTSTART;VALUE=DATE:20261110\r\nDTEND;VALUE=DATE:20261113\r\n"), rewritten)
+        XCTAssertTrue(rewritten.contains("SEQUENCE:1\r\n"), rewritten)
+        XCTAssertEqual(ICS.events(in: rewritten).first?.start, first)
+        let utcDates = ICS.times(CalDAV.Event(title: "x", start: at(10, 0), end: at(11, 0), allDay: true), zone: utc.timeZone)
+        XCTAssertEqual(utcDates.start, "DTSTART;VALUE=DATE:20261110")
+        XCTAssertEqual(utcDates.end, "DTEND;VALUE=DATE:20261111", "one day: the end is the next")
     }
 
     func testTheReaderReadsBackTheSameEvent() {
@@ -80,16 +114,18 @@ final class NewEventTests: XCTestCase {
     }
 
     func testUpdateWritesOverTheSameObjectAndDeleteRemovesIt() async throws {
-        let http = ScriptedHTTP([("", 204), ("", 204)])
+        let held = ICS.calendar(CalDAV.Event(uid: "ev-1", title: "Printer", start: at(10, 8), end: at(10, 9)), stamp: at(3, 10))
+        let http = ScriptedHTTP([(held, 200), ("", 204), ("", 204)])
         let cal = CalDAV(server: server, user: "sam", password: "p", http: http)
         let url = home.appendingPathComponent("ev-1.ics")
         try await cal.update(CalDAV.Event(uid: "ev-1", title: "Printer pickup", start: at(10, 9), end: at(10, 10)), at: url, etag: "\"e-3\"")
         try await cal.delete(at: url)
-        XCTAssertEqual(http.asked.map(\.httpMethod), ["PUT", "DELETE"])
-        XCTAssertEqual(http.asked.map(\.url), [url, url])
-        XCTAssertNil(http.asked[0].value(forHTTPHeaderField: "If-None-Match"))
-        XCTAssertEqual(http.asked[0].value(forHTTPHeaderField: "If-Match"), "\"e-3\"", "only over the object as it was read")
-        XCTAssertNil(http.asked[1].httpBody)
+        XCTAssertEqual(http.asked.map(\.httpMethod), ["GET", "PUT", "DELETE"])
+        XCTAssertEqual(http.asked.map(\.url), [url, url, url])
+        XCTAssertNil(http.asked[1].value(forHTTPHeaderField: "If-None-Match"))
+        XCTAssertEqual(http.asked[1].value(forHTTPHeaderField: "If-Match"), "\"e-3\"", "only over the object as it was read")
+        XCTAssertNil(http.asked[2].httpBody)
+        XCTAssertNil(http.asked[2].value(forHTTPHeaderField: "If-Match"))
     }
 
     func testARefusedEventCarriesTheServersStatus() async {
@@ -103,6 +139,13 @@ final class NewEventTests: XCTestCase {
         }
         XCTAssertEqual(NewEventDraft.failure(SourceError.unauthorized), "Couldn't create the event: the server refused the password")
         XCTAssertEqual(NewEventDraft.failure(SourceError.notHeld), "This device no longer holds the account")
+        XCTAssertEqual(NewEventDraft.failure(SourceError.status(500), verb: "change"), "Couldn't change the event: the server answered 500")
+        XCTAssertEqual(NewEventDraft.failure(SourceError.status(412), verb: "change"), "The event changed elsewhere and was read again")
+        XCTAssertEqual(NewEventDraft.failure(SourceError.status(412), verb: "delete"), "The event changed elsewhere and was read again")
+        XCTAssertEqual(NewEventDraft.failure(SourceError.unauthorized, verb: "delete"), "Couldn't delete the event: the server refused the password")
+        XCTAssertEqual(EventEditText.changed("Print run"), "Changed \u{201C}Print run\u{201D}")
+        XCTAssertEqual(EventEditText.deleted("Print run"), "Deleted \u{201C}Print run\u{201D}")
+        XCTAssertEqual(EventEditText.duplicated("Print run"), "Duplicated \u{201C}Print run\u{201D}")
     }
 
     // MARK: the store
@@ -197,5 +240,47 @@ final class NewEventTests: XCTestCase {
         XCTAssertEqual(event, CalDAV.Event(uid: "ev-9", title: "Printer pickup", start: at(10, 14), end: at(10, 15)))
         XCTAssertNil(NewEventDraft.at(NewTodoHere(day: at(10, 0)), calendars: [], now: at(3, 10), calendar: utc).calendar)
         XCTAssertEqual(NewEventDraft.menuTitle, "New event here")
+    }
+
+    func testADraftOpensOnAnEventToChangeItAndWritesItBack() {
+        let event = CalendarEvent(
+            id: "acc/proof", title: "Proof read", start: at(10, 14, 10), end: at(10, 15), calendar: utc, calendarName: "Home",
+            notes: "Issue 12", account: "acc", calendarURL: home, resource: home.appendingPathComponent("proof.ics"), etag: "\"e\"",
+            location: "Studio")
+        var draft = NewEventDraft(editing: event, calendar: utc)
+        XCTAssertEqual(draft.name, "Proof read")
+        XCTAssertEqual(draft.calendar, SourceStore.EventCalendar(account: "acc", url: home, name: "Home").id)
+        XCTAssertEqual(draft.slot, HourSlot(day: at(10, 0), start: 14 * 60 + 10, length: 50))
+        XCTAssertTrue(draft.starts.contains(14 * 60 + 10), "a start between quarters is offered")
+        XCTAssertTrue(draft.offeredLengths.contains(50), "so is a length the list lacks")
+        XCTAssertFalse(draft.allDay)
+        XCTAssertEqual(draft.location, "Studio")
+        XCTAssertEqual(draft.notes, "Issue 12")
+        XCTAssertTrue(draft.canSave)
+        XCTAssertEqual(
+            draft.event(uid: event.uid, calendar: utc),
+            CalDAV.Event(uid: "proof", title: "Proof read", start: at(10, 14, 10), end: at(10, 15), location: "Studio", notes: "Issue 12"))
+        draft.allDay = true
+        draft.setDay(at(12, 0), calendar: utc)
+        XCTAssertEqual(draft.lastDay, at(12, 0), "the last day follows a first day moved past it")
+        draft.lastDay = at(13, 0)
+        draft.location = "  "
+        draft.notes = ""
+        XCTAssertEqual(
+            draft.event(uid: "proof", calendar: utc),
+            CalDAV.Event(uid: "proof", title: "Proof read", start: at(12, 0), end: at(14, 0), allDay: true))
+        draft.name = " "
+        XCTAssertFalse(draft.canSave)
+    }
+
+    func testADraftOpensOnAnAllDayEventOverItsDays() {
+        let event = CalendarEvent(id: "acc/fair", title: "Book fair", start: at(10, 0), end: at(13, 0), calendar: utc, account: "acc")
+        let draft = NewEventDraft(editing: event, calendar: utc)
+        XCTAssertTrue(draft.allDay)
+        XCTAssertEqual(draft.slot.day, at(10, 0))
+        XCTAssertEqual(draft.lastDay, at(12, 0))
+        XCTAssertNil(draft.calendar, "no calendar known: none")
+        XCTAssertEqual(draft.event(uid: "fair", calendar: utc), CalDAV.Event(uid: "fair", title: "Book fair", start: at(10, 0), end: at(13, 0), allDay: true))
+        XCTAssertEqual(CalDAV.Event(event), CalDAV.Event(uid: "fair", title: "Book fair", start: at(10, 0), end: at(13, 0), allDay: true))
     }
 }
