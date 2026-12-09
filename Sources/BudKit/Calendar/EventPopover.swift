@@ -10,7 +10,9 @@ import AppKit
 struct EventPopover: View {
     let details: EventDetails
     let event: CalendarEvent
-    /// Opens the event sheet on it; nil when it cannot be changed from here.
+    /// Whether it can be changed from here; one that cannot shows a lock.
+    var editable = false
+    /// Opens the event sheet on it; nil when it cannot be changed, or no sheet can open here.
     var edit: (() -> Void)? = nil
     @Environment(\.openURL) private var openURL
 
@@ -22,7 +24,7 @@ struct EventPopover: View {
                     .textRole(.label)
                     .foregroundStyle(Theme.text3)
                 Spacer(minLength: 8)
-                if edit == nil {
+                if !editable {
                     Image(systemName: "lock")
                         .foregroundStyle(Theme.text3)
                         .accessibilityLabel("Read only")
@@ -115,6 +117,8 @@ private struct EventDetailsPopover: ViewModifier {
     let eventID: String?
     let store: BudStore?
     @State private var open = false
+    /// The event Edit asked for, opened in the sheet once the popover has gone.
+    @State private var editing: CalendarEvent?
     @Environment(\.newTodoOpener) private var opener
 
     func body(content: Content) -> some View {
@@ -125,24 +129,25 @@ private struct EventDetailsPopover: ViewModifier {
                 .accessibilityAddTraits(.isButton)
                 .accessibilityAction { open = true }
                 .popover(isPresented: $open, arrowEdge: .leading) {
-                    EventPopover(details: EventDetails(event, calendar: store.calendar), event: event, edit: edit(event, store: store))
+                    let editable = store.canEditEvent(event)
+                    // Edit closes the popover; the sheet opens once it has gone.
+                    let edit: (() -> Void)? = editable && opener != nil ? {
+                        editing = event
+                        open = false
+                    } : nil
+                    EventPopover(details: EventDetails(event, calendar: store.calendar), event: event, editable: editable, edit: edit)
                         .background(Theme.raised)
                         #if os(iOS)
                         .presentationCompactAdaptation(.popover)
                         #endif
                 }
+                .onChange(of: open) { _, now in
+                    guard !now, let event = editing else { return }
+                    editing = nil
+                    opener?.edit(event)
+                }
         } else {
             content
-        }
-    }
-
-    /// Edit, when the event can be changed from here and a sheet can open: the popover closes
-    /// first, and the sheet opens once it has gone.
-    private func edit(_ event: CalendarEvent, store: BudStore) -> (() -> Void)? {
-        guard let opener, store.canEditEvent(event) else { return nil }
-        return {
-            open = false
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { opener.edit(event) }
         }
     }
 }

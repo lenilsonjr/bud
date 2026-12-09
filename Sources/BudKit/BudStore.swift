@@ -461,7 +461,8 @@ public final class BudStore: ObservableObject {
         else { return failed(SourceError.notHeld, verb: "duplicate") }
         let copy = CalDAV.Event(item, uid: UUID().uuidString)
         do {
-            try await soil.createEvent(copy, in: target)
+            // A copy leaves the calendar the next new event picks alone.
+            try await soil.createEvent(copy, in: target, remember: false)
         } catch {
             return failed(error, verb: "duplicate")
         }
@@ -479,11 +480,10 @@ public final class BudStore: ObservableObject {
         })
     }
 
-    /// An event as the soil last read it, by id: from the source store itself, since the
-    /// store's own copy follows it a moment later.
+    /// An event as the soil last read it, by id. Undo runs well after the read that followed the
+    /// change has reached the store.
     private func currentEvent(_ id: String) -> CalendarEvent? {
-        guard let soil else { return calendarEventsByID[id] }
-        return CalendarEvent.list(in: soil.accounts, calendar: calendar).first { $0.id == id }
+        calendarEventsByID[id]
     }
 
     private func failed(_ error: Error, verb: String) {

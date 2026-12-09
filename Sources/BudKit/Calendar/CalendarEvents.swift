@@ -14,7 +14,8 @@ public struct CalendarEvent: Hashable, Identifiable, Sendable {
     /// True when both ends are midnights in the calendar's zone: a day, or days, with no time.
     public let isAllDay: Bool
     /// The name of the calendar it came from, or of the account that read it when the calendar
-    /// has none: "Work", "Home calendar".
+    /// has none, with the account's after it when several accounts read calendars: "Work",
+    /// "Home calendar", "Home · Fastmail".
     public var calendarName: String = ""
     /// Its link: a meeting to join, or its page.
     public var url: URL?
@@ -83,16 +84,26 @@ public struct CalendarEvent: Hashable, Identifiable, Sendable {
         return isAllDay || covered.lowerBound != covered.upperBound
     }
 
+    /// A calendar's name as the event sheet offers it: its own, or its account's when it has
+    /// none, with the account's after it when more than one account reads calendars.
+    static func name(of pick: String?, in account: SourceAccount, accounts: Int) -> String {
+        guard let pick, !pick.isEmpty else { return account.name }
+        return accounts > 1 ? "\(pick) · \(account.name)" : pick
+    }
+
     /// The events the calendar accounts hold over the span they were read, earliest first.
     /// Cancelled ones and items with no start are left out; other kinds of account are not read.
     /// Each view keeps the ones on its own days.
     public static func list(in accounts: [SourceAccount], calendar: Calendar = .current) -> [CalendarEvent] {
-        accounts.filter { $0.kind == .calendar }.flatMap { account in
+        let calendars = accounts.filter { $0.kind == .calendar }
+        // The accounts this device reads, as the event sheet counts them.
+        let readable = calendars.filter { !$0.locked }.count
+        return calendars.flatMap { account in
             (account.events ?? account.items).compactMap { item -> CalendarEvent? in
                 guard !item.cancelled, let start = item.date else { return nil }
                 return CalendarEvent(
                     id: "\(account.id)/\(item.id)", title: item.title, start: start, end: item.end, calendar: calendar,
-                    calendarName: item.calendar.flatMap { $0.isEmpty ? nil : $0 } ?? account.name, url: item.link,
+                    calendarName: name(of: item.calendar, in: account, accounts: readable), url: item.link,
                     attendees: item.attendees, invitesYou: item.invitesYou ?? false, notes: item.notes, account: account.id,
                     calendarURL: item.calendarURL, resource: item.resource, etag: item.etag, repeats: item.repeats,
                     location: item.location)

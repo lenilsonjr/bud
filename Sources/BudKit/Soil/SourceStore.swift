@@ -251,7 +251,7 @@ public final class SourceStore: ObservableObject {
     /// The calendars new events can go to, in the order the accounts read them, the one last
     /// written to first. None without a calendar account this device can read.
     public var eventCalendars: [EventCalendar] {
-        let accounts = configs.filter { $0.kind == .calendar && $0.session != nil && $0.user != nil && tokens.token(for: $0.id) != nil }
+        let accounts = configs.filter(canWrite)
         let all = accounts.flatMap { config in
             config.calendarPicks.map { pick in
                 let name = pick.name.isEmpty ? config.name : pick.name
@@ -264,40 +264,55 @@ public final class SourceStore: ObservableObject {
         return [all[i]] + rest
     }
 
-    /// Writes a new event to a calendar on its server, remembers that calendar for the next
-    /// one, and reads that calendar again, over a span that holds the event's day, so it shows.
-    public func createEvent(_ event: CalDAV.Event, in target: EventCalendar) async throws {
-        guard let config = configs.first(where: { $0.id == target.account }), let server = config.session, let user = config.user,
-              let password = tokens.token(for: config.id)
-        else { throw SourceError.notHeld }
-        try await CalDAV(server: server, user: user, password: password, http: http).create(event, in: target.url, now: clock())
-        defaults.set(target.id, forKey: Self.lastEventCalendarKey)
-        let key = "\(config.id)#\(target.url.absoluteString)"
-        let day = CalendarRange.day.interval(containing: event.start, calendar: calendar)
-        calendarSpans[key] = EventSpan.widened(span(of: key), toCover: day, now: clock(), calendar: calendar)
-        calendarSeen[key] = nil
-        await read(config)
+    /// Writes a new event to a calendar on its server and reads that calendar again, over a
+    /// span that holds the event's day, so it shows. With `remember`, as from the event sheet,
+    /// that calendar comes first next time; a duplicate leaves the order alone.
+    public func createEvent(_ event: CalDAV.Event, in target: EventCalendar, remember: Bool = true) async throws {
+        let (config, cal) = try client(for: target.account)
+        try await cal.create(event, in: target.url, now: clock(), zone: calendar.timeZone)
+        if remember { defaults.set(target.id, forKey: Self.lastEventCalendarKey) }
+        await readAgain(config, calendar: target.url, covering: event.start)
     }
 
     // MARK: changing events
 
-    /// Whether an event can be changed or deleted from here: this device holds its account's
-    /// password, Bud knows the object it lives in and that object's etag, and it does not repeat.
+    /// Whether this device can write to an account: a calendar account with its server, user
+    /// name and password here.
+    private func canWrite(_ config: SourceConfig) -> Bool {
+        config.kind == .calendar && config.session != nil && config.user != nil && tokens.token(for: config.id) != nil
+    }
+
+    /// An account's settings and a client that writes to its server with the password here.
+    private func client(for account: String) throws -> (SourceConfig, CalDAV) {
+        guard let config = configs.first(where: { $0.id == account }), let server = config.session, let user = config.user,
+              let password = tokens.token(for: config.id)
+        else { throw SourceError.notHeld }
+        return (config, CalDAV(server: server, user: user, password: password, http: http))
+    }
+
+    /// Whether this device can change or delete an event: it holds its account's password, Bud
+    /// knows the object it lives in and that object's etag, and it does not repeat.
     public func canEdit(_ event: CalendarEvent) -> Bool {
         writable.contains(event.account) && event.resource != nil && event.etag != nil && !event.repeats
     }
 
+    /// Statuses that say the object is not the one read: changed since (412), or gone (404, 410).
+    /// The calendar is read again as the server has it, and the change is not made.
+    static func changedElsewhere(_ error: Error) -> Bool {
+        guard case .status(let code)? = error as? SourceError else { return false }
+        return [404, 410, 412].contains(code)
+    }
+
     /// Writes an event's fields over the object it was read from, only while the server still
     /// holds the object as it was read. The block moves at once, before its calendar is read
-    /// again. A server that says the object changed since (412) has it read again as it stands,
-    /// and the change is not made.
+    /// again. An object changed or gone since has its calendar read again, and the error thrown.
     public func updateEvent(_ event: CalDAV.Event, of item: CalendarEvent) async throws {
         let (config, cal, resource, etag) = try writer(for: item)
         do {
             try await cal.update(event, at: resource, etag: etag, now: clock(), zone: calendar.timeZone)
-        } catch SourceError.status(412) {
+        } catch where Self.changedElsewhere(error) {
             await readAgain(config, calendar: item.calendar, covering: nil)
-            throw SourceError.status(412)
+            throw error
         }
         change(item) { found in
             found.title = event.title
@@ -313,12 +328,13 @@ public final class SourceStore: ObservableObject {
     /// server held it, fetched first, so Undo can put it back. The block goes at once.
     public func deleteEvent(_ item: CalendarEvent) async throws -> String {
         let (config, cal, resource, etag) = try writer(for: item)
-        let text = try await cal.object(at: resource)
+        let text: String
         do {
+            text = try await cal.object(at: resource)
             try await cal.delete(at: resource, etag: etag)
-        } catch SourceError.status(412) {
+        } catch where Self.changedElsewhere(error) {
             await readAgain(config, calendar: item.calendar, covering: nil)
-            throw SourceError.status(412)
+            throw error
         }
         change(item)
         await readAgain(config, calendar: item.calendar, covering: nil)
@@ -327,10 +343,8 @@ public final class SourceStore: ObservableObject {
 
     /// Puts an object taken out back where it was, and reads its calendar again.
     public func restoreEvent(text: String, at url: URL, in account: String) async throws {
-        guard let config = configs.first(where: { $0.id == account }), let server = config.session, let user = config.user,
-              let password = tokens.token(for: config.id)
-        else { throw SourceError.notHeld }
-        try await CalDAV(server: server, user: user, password: password, http: http).put(text: text, at: url)
+        let (config, cal) = try client(for: account)
+        try await cal.put(text: text, at: url)
         let pick = config.calendarPicks.first { url.absoluteString.hasPrefix($0.url.absoluteString) }
         await readAgain(config, calendar: pick?.url, covering: nil)
     }
@@ -339,19 +353,21 @@ public final class SourceStore: ObservableObject {
     /// A repeat is not changed here.
     private func writer(for item: CalendarEvent) throws -> (SourceConfig, CalDAV, URL, String) {
         guard !item.repeats else { throw SourceError.unreadable("repeat") }
-        guard let config = configs.first(where: { $0.id == item.account }), let server = config.session, let user = config.user,
-              let password = tokens.token(for: config.id)
-        else { throw SourceError.notHeld }
+        let (config, cal) = try client(for: item.account)
         guard let resource = item.resource, let etag = item.etag else { throw SourceError.unreadable("resource") }
-        return (config, CalDAV(server: server, user: user, password: password, http: http), resource, etag)
+        return (config, cal, resource, etag)
     }
 
-    /// Changes an event where the account keeps it, in each of its calendars, or takes it out
-    /// with no `edit`, and shows it at once.
+    /// Changes an event in the calendar it was read from, or takes it out with no `edit`, and
+    /// shows it at once. Another calendar of the account holding the same event keeps its copy,
+    /// which then shows in its place.
     private func change(_ item: CalendarEvent, _ edit: ((inout SourceItem) -> Void)? = nil) {
+        guard let config = configs.first(where: { $0.id == item.account }) else { return }
         let id = item.uid
-        func apply(_ list: [SourceItem]) -> [SourceItem] {
-            list.compactMap { found in
+        let keys = config.calendarPicks.map { "\(config.id)#\($0.url.absoluteString)" }
+        let own = item.calendar.map { "\(config.id)#\($0.absoluteString)" }
+        for key in keys where own == nil || key == own {
+            calendarItems[key] = calendarItems[key]?.compactMap { found in
                 guard found.id == id else { return found }
                 guard let edit else { return nil }
                 var found = found
@@ -359,10 +375,9 @@ public final class SourceStore: ObservableObject {
                 return found
             }
         }
-        for key in calendarItems.keys where key.hasPrefix("\(item.account)#") {
-            calendarItems[key] = apply(calendarItems[key] ?? [])
-        }
-        items[item.account] = apply(items[item.account] ?? [])
+        // As a read puts them together: each calendar in turn, an event in two of them once.
+        var ids = Set<String>()
+        items[config.id] = keys.flatMap { calendarItems[$0] ?? [] }.filter { ids.insert($0.id).inserted }
         publish()
     }
 
@@ -625,7 +640,7 @@ public final class SourceStore: ObservableObject {
     }
 
     private func publish() {
-        writable = Set(configs.filter { $0.kind == .calendar && $0.session != nil && $0.user != nil && tokens.token(for: $0.id) != nil }.map(\.id))
+        writable = Set(configs.filter(canWrite).map(\.id))
         let today = calendar.startOfDay(for: clock())
         let ahead = calendar.date(byAdding: .day, value: Self.upcomingDays, to: today) ?? today
         accounts = configs.map { config in
