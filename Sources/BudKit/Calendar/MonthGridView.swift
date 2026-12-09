@@ -217,10 +217,12 @@ struct MonthGridView: View {
         .accessibilityLabel("\(item.title), \(item.isLate ? "late" : item.isDue ? "due" : "scheduled")")
     }
 
-    /// A calendar event in a cell: its time where it starts, its title, on the neutral fill.
-    /// Lifted, it is the event in hand where it would land, with the leaf line.
+    /// A calendar event in a cell: its time where it starts, its title, on its calendar's tint
+    /// or the neutral fill. Lifted, it is the event in hand where it would land, with the leaf
+    /// line.
     private func eventRow(_ event: MonthGrid.EventItem, lifted: Bool) -> some View {
-        HStack(spacing: 4) {
+        let tint = CalendarTint.of(event.color)
+        return HStack(spacing: 4) {
             if let time = event.time {
                 Text(time)
                     .textStyle(TextStyle(typeface: .text, size: 10, weight: 400))
@@ -229,12 +231,12 @@ struct MonthGridView: View {
             }
             Text(event.title)
                 .textRole(.caption)
-                .foregroundStyle(Theme.text)
+                .foregroundStyle(tint?.inkColor ?? Theme.text)
                 .lineLimit(1)
         }
         .padding(.horizontal, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.line, in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
+        .background(tint?.fillColor ?? Theme.line, in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
         .overlay { if lifted { RoundedRectangle(cornerRadius: Radius.sm, style: .continuous).stroke(Theme.leaf, lineWidth: 1.5) } }
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)

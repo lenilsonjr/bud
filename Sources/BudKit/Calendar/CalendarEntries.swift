@@ -224,6 +224,8 @@ public struct MonthGrid: Equatable, Sendable {
         public let time: String?
         public let row: Int
         public let column: Int
+        /// The event's calendar colour, which tints it; nil draws it in the neutral tone.
+        public var color: String? = nil
 
         public var id: String { "\(event)-\(row)-\(column)" }
     }
@@ -264,7 +266,8 @@ public struct MonthGrid: Equatable, Sendable {
             while day <= min(days.upperBound, lastDay) {
                 if let cell = month.cell(of: day) {
                     let time = !event.isAllDay && day == days.lowerBound ? CalendarDays.time(CalendarDays.minutes(of: event.start, calendar: calendar)) : nil
-                    eventCells[cell.row][cell.column].append(EventItem(event: event.id, title: event.title, time: time, row: cell.row, column: cell.column))
+                    eventCells[cell.row][cell.column].append(EventItem(
+                        event: event.id, title: event.title, time: time, row: cell.row, column: cell.column, color: event.color))
                 }
                 guard let next = calendar.date(byAdding: .day, value: 1, to: day) else { break }
                 day = next

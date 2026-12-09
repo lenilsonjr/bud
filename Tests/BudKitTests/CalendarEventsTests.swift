@@ -176,4 +176,98 @@ final class CalendarEventsTests: XCTestCase {
         let elsewhere = CalendarEvent.list(in: [account("a", "Fastmail", pick: "Home"), locked], calendar: utc)
         XCTAssertEqual(elsewhere.first?.calendarName, "Home", "an account read on another device does not count")
     }
+
+    // MARK: calendar colours
+
+    /// Two events on 30 November, one from a calendar coloured `#FF5733FF`, one from a calendar
+    /// with no colour, and an all-day one from the coloured calendar.
+    private func colouredAccount() -> SourceAccount {
+        let readers = URL(string: "https://cal.example.org/calendars/sam/readers/")!
+        let desk = URL(string: "https://cal.example.org/calendars/sam/desk/")!
+        let items = [
+            SourceItem(id: "review", title: "Issue review", date: date(30, 10), end: date(30, 11), calendarURL: readers, calendar: "Readers", color: "#FF5733FF"),
+            SourceItem(id: "proof", title: "Proof the issue", date: date(30, 14), end: date(30, 15), calendarURL: desk, calendar: "Desk"),
+            SourceItem(id: "launch", title: "Launch week", date: date(30), end: date(2, month: 12), calendarURL: readers, calendar: "Readers", color: "#FF5733FF"),
+        ]
+        return SourceAccount(id: "work", kind: .calendar, name: "Work", items: items)
+    }
+
+    func testAnEventCarriesItsCalendarsColourAndWhichCalendarItIs() throws {
+        let events = CalendarEvent.list(in: [colouredAccount()], calendar: utc)
+        let review = try XCTUnwrap(events.first { $0.title == "Issue review" })
+        XCTAssertEqual(review.color, "#FF5733FF")
+        XCTAssertEqual(review.calendarID, "work#https://cal.example.org/calendars/sam/readers/")
+        XCTAssertEqual(review.calendarName, "Readers", "the calendar's name, as the event sheet offers it")
+        let proof = try XCTUnwrap(events.first { $0.title == "Proof the issue" })
+        XCTAssertNil(proof.color, "a calendar with no colour draws as before")
+        XCTAssertNil(CalendarTint.of(proof.color))
+
+        let day = CalendarDays.day(containing: date(30), now: date(30, 8), entries: [], state: CalendarState(), events: events, calendar: utc)
+        XCTAssertEqual(day.blocks.first { $0.title == "Issue review" }?.color, "#FF5733FF")
+        XCTAssertNil(try XCTUnwrap(day.blocks.first { $0.title == "Proof the issue" }).color)
+        XCTAssertEqual(day.bars.first { $0.title == "Launch week" }?.color, "#FF5733FF")
+        let month = MonthGrid(month: CalendarMonth(containing: date(30), now: date(30, 8), calendar: utc), entries: [], state: CalendarState(), events: events)
+        let cell = try XCTUnwrap(month.month.cell(of: date(30)))
+        XCTAssertEqual(month.events(row: cell.row, column: cell.column).map(\.color), ["#FF5733FF", "#FF5733FF", nil])
+    }
+
+    func testATintIsASoftFillAnInkThatReadsOnItAndTheColourItself() throws {
+        let tint = try XCTUnwrap(CalendarTint(hex: "#FF5733FF"))
+        let solid = try XCTUnwrap(Swatch(hex: "#FF5733"))
+        XCTAssertEqual(CalendarTint.of("#FF5733FF"), tint, "worked out once, the same after")
+        XCTAssertLessThan(tint.fill.light.alpha, 0.2, "the fill is soft, as a thread's is")
+        XCTAssertLessThan(tint.fill.dark.alpha, 0.2)
+        XCTAssertEqual(tint.fill.light.red, solid.red)
+        for (ink, fill, surface) in [(tint.ink.light, tint.fill.light, Palette.surface.light), (tint.ink.dark, tint.fill.dark, Palette.surface.dark)] {
+            XCTAssertGreaterThanOrEqual(ink.contrast(against: fill.over(surface)), 4.5, "the ink reads on its fill")
+            XCTAssertEqual(ink.alpha, 1)
+        }
+        XCTAssertGreaterThan(tint.ink.dark.luminance, tint.ink.light.luminance, "darker in light, lighter in dark")
+        // A colour that reads already is its own ink.
+        let navy = try XCTUnwrap(CalendarTint(hex: "#1B2A6B"))
+        XCTAssertEqual(navy.ink.light, Swatch(hex: "#1B2A6B"))
+        // A navy calendar's dot is lightened on the dark sidebar, a pale one darkened on the light.
+        XCTAssertGreaterThanOrEqual(navy.ink.dark.contrast(against: Palette.sidebar.dark), 3)
+        let pale = try XCTUnwrap(CalendarTint(hex: "#F4F1C9"))
+        XCTAssertGreaterThanOrEqual(pale.ink.light.contrast(against: Palette.sidebar.light), 3)
+        for bad in [nil, "", "FF5733", "#FF57", "red"] {
+            XCTAssertNil(CalendarTint(hex: bad), bad ?? "nil")
+        }
+    }
+
+    func testAHiddenCalendarLeavesTheCalendarViewsButNotTheDayPage() throws {
+        let events = CalendarEvent.list(in: [colouredAccount()], calendar: utc)
+        let readers = "work#https://cal.example.org/calendars/sam/readers/"
+        var state = CalendarState()
+        XCTAssertTrue(state.shows(calendar: readers))
+        state.toggle(calendar: readers)
+        XCTAssertFalse(state.shows(calendar: readers))
+        let shown = CalendarEvent.shown(events, hiding: state.hiddenCalendars)
+        XCTAssertEqual(shown.map(\.title), ["Proof the issue"])
+        XCTAssertEqual(CalendarEvent.shown(events, hiding: []), events)
+        let unknown = CalendarEvent(id: "work/x", title: "Unfiled", start: date(30, 9), calendar: utc)
+        XCTAssertEqual(CalendarEvent.shown([unknown], hiding: [readers]).count, 1, "an event of no known calendar always shows")
+
+        // The month, the week and the day draw what is shown.
+        let month = MonthGrid(month: CalendarMonth(containing: date(30), now: date(30, 8), calendar: utc), entries: [], state: state, events: shown)
+        XCTAssertFalse(month.events.contains { $0.title == "Issue review" })
+        let week = CalendarDays.week(containing: date(30), now: date(30, 8), entries: [], state: state, events: shown, calendar: utc)
+        XCTAssertEqual(week.blocks.map(\.title), ["Proof the issue"])
+        XCTAssertTrue(week.bars.isEmpty)
+        // The day page's column and the rail read every event, with the switches as they start.
+        let column = CalendarDays.day(containing: date(30), now: date(30, 8), entries: [], state: CalendarState(), events: events, calendar: utc)
+        XCTAssertEqual(Set(column.blocks.map(\.title)), ["Issue review", "Proof the issue"])
+
+        state.toggle(calendar: readers)
+        XCTAssertTrue(state.hiddenCalendars.isEmpty)
+    }
+
+    func testHiddenCalendarsAreKeptAndAnOlderSaveLoadsWithNone() throws {
+        let older = try JSONDecoder().decode(CalendarState.self, from: Data(#"{"range":"Month","hiddenThreads":[]}"#.utf8))
+        XCTAssertTrue(older.hiddenCalendars.isEmpty)
+        var state = CalendarState()
+        state.toggle(calendar: "work#https://cal.example.org/calendars/sam/readers/")
+        let again = try JSONDecoder().decode(CalendarState.self, from: JSONEncoder().encode(state))
+        XCTAssertEqual(again.hiddenCalendars, ["work#https://cal.example.org/calendars/sam/readers/"])
+    }
 }

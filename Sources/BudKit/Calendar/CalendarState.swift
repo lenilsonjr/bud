@@ -120,8 +120,8 @@ public enum CalendarShow: String, CaseIterable, Codable, Sendable {
     case done = "Done"
 }
 
-/// What this device chose for the calendar: the range, the layout, the threads hidden and the Show
-/// switches. It is this device's alone, so the toggles do not travel with the vault.
+/// What this device chose for the calendar: the range, the layout, the threads and the calendars
+/// hidden and the Show switches. It is this device's alone, so the toggles do not travel with the vault.
 public struct CalendarState: Equatable, Codable, Sendable {
     /// The switches on at first: everything but Done, as the board draws its toggles.
     public static let defaultShown: Set<CalendarShow> = [.when, .due, .routines]
@@ -132,6 +132,9 @@ public struct CalendarState: Equatable, Codable, Sendable {
     public var layout: CalendarLayout = .calendar
     /// Threads whose row is unticked; every thread shows until it is hidden.
     public var hiddenThreads: Set<UUID> = []
+    /// Calendars whose row is unticked, by `SourceStore.EventCalendar.id`; every calendar shows
+    /// until it is hidden.
+    public var hiddenCalendars: Set<String> = []
     /// Threads folded to their header in the timeline; every thread opens until it is folded.
     public var collapsedThreads: Set<UUID> = []
     /// The switches that are on.
@@ -140,8 +143,9 @@ public struct CalendarState: Equatable, Codable, Sendable {
     /// at, as for every range, so Today, the chevrons and the picker all move the one date.
     public var customMonths: Int = CalendarState.defaultCustomMonths
 
-    public init(range: CalendarRange = .month, layout: CalendarLayout = .calendar, hiddenThreads: Set<UUID> = [], collapsedThreads: Set<UUID> = [], shown: Set<CalendarShow> = CalendarState.defaultShown, customMonths: Int = CalendarState.defaultCustomMonths) {
+    public init(range: CalendarRange = .month, layout: CalendarLayout = .calendar, hiddenThreads: Set<UUID> = [], collapsedThreads: Set<UUID> = [], shown: Set<CalendarShow> = CalendarState.defaultShown, customMonths: Int = CalendarState.defaultCustomMonths, hiddenCalendars: Set<String> = []) {
         self.range = range
+        self.hiddenCalendars = hiddenCalendars
         self.layout = layout
         self.hiddenThreads = hiddenThreads
         self.collapsedThreads = collapsedThreads
@@ -155,6 +159,7 @@ public struct CalendarState: Equatable, Codable, Sendable {
         range = try c.decodeIfPresent(CalendarRange.self, forKey: .range) ?? .month
         layout = try c.decodeIfPresent(CalendarLayout.self, forKey: .layout) ?? .calendar
         hiddenThreads = try c.decodeIfPresent(Set<UUID>.self, forKey: .hiddenThreads) ?? []
+        hiddenCalendars = try c.decodeIfPresent(Set<String>.self, forKey: .hiddenCalendars) ?? []
         collapsedThreads = try c.decodeIfPresent(Set<UUID>.self, forKey: .collapsedThreads) ?? []
         shown = try c.decodeIfPresent(Set<CalendarShow>.self, forKey: .shown) ?? Self.defaultShown
         customMonths = max(try c.decodeIfPresent(Int.self, forKey: .customMonths) ?? Self.defaultCustomMonths, 1)
@@ -169,6 +174,12 @@ public struct CalendarState: Equatable, Codable, Sendable {
 
     public mutating func toggle(thread id: UUID) {
         if hiddenThreads.contains(id) { hiddenThreads.remove(id) } else { hiddenThreads.insert(id) }
+    }
+
+    public func shows(calendar id: String) -> Bool { !hiddenCalendars.contains(id) }
+
+    public mutating func toggle(calendar id: String) {
+        if hiddenCalendars.contains(id) { hiddenCalendars.remove(id) } else { hiddenCalendars.insert(id) }
     }
 
     public func isCollapsed(thread id: UUID) -> Bool { collapsedThreads.contains(id) }

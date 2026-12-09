@@ -16,7 +16,7 @@ extension BudStore {
         let month = CalendarMonth(containing: calendarFocus, now: now, calendar: calendar)
         return MonthGrid(
             month: month, entries: CalendarEntry.all(in: tree, calendar: calendar, repeating: repeatIndex.todos), state: calendarState,
-            events: calendarEvents
+            events: shownCalendarEvents
         )
     }
 
@@ -185,6 +185,19 @@ extension BudStore {
 
     /// Shows or hides a thread's buds at once.
     public func toggleThread(_ id: UUID) { calendarState.toggle(thread: id) }
+
+    /// The events the calendar views draw: every one but those of a hidden calendar. The day
+    /// page's column and the rail draw `calendarEvents`, every one.
+    public var shownCalendarEvents: [CalendarEvent] {
+        CalendarEvent.shown(calendarEvents, hiding: calendarState.hiddenCalendars)
+    }
+
+    /// The calendars the Calendars list shows, in the order the accounts read them, each with
+    /// its colour; none without a calendar account read on this device.
+    public var readCalendars: [SourceStore.EventCalendar] { soil?.readCalendars ?? [] }
+
+    /// Shows or hides a calendar's events at once.
+    public func toggleCalendar(_ id: String) { calendarState.toggle(calendar: id) }
 
     /// Turns a Show switch over at once.
     public func toggle(_ show: CalendarShow) { calendarState.toggle(show) }

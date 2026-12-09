@@ -1,9 +1,10 @@
 import Foundation
 
-/// An event from a connected calendar, as the calendar views draw it beside the buds: in a
-/// neutral tone, never a bud. Built from what the soil last read, so the views add no request of
-/// their own; with no calendar connected, or none reachable, there are none. It carries what a
-/// change needs: the account and calendar it came from, its object and that object's etag.
+/// An event from a connected calendar, as the calendar views draw it beside the buds: in its
+/// calendar's colour, or a neutral tone when it has none, never a bud. Built from what the soil
+/// last read, so the views add no request of their own; with no calendar connected, or none
+/// reachable, there are none. It carries what a change needs: the account and calendar it came
+/// from, its object and that object's etag.
 public struct CalendarEvent: Hashable, Identifiable, Sendable {
     /// The account's id and the event's, so one event read by two accounts stays two.
     public let id: String
@@ -43,13 +44,31 @@ public struct CalendarEvent: Hashable, Identifiable, Sendable {
         id.hasPrefix("\(account)/") ? String(id.dropFirst(account.count + 1)) : id
     }
 
+    /// Its calendar's colour as the server gives it, "#RRGGBBAA" or "#RRGGBB"; nil draws it in
+    /// the neutral tone.
+    public var color: String?
+
+    /// The calendar it came from, as `SourceStore.EventCalendar.id` names it, which its switch in
+    /// the Calendars list hides by; nil when it is not known.
+    public var calendarID: String? {
+        calendar.map { SourceStore.EventCalendar.id(account: account, url: $0) }
+    }
+
+    /// The events a hidden calendar's switch leaves out of the calendar views. The day page's
+    /// column and the rail show every event, whatever the switches.
+    public static func shown(_ events: [CalendarEvent], hiding hidden: Set<String>) -> [CalendarEvent] {
+        guard !hidden.isEmpty else { return events }
+        return events.filter { event in event.calendarID.map { !hidden.contains($0) } ?? true }
+    }
+
     /// What an event with no end takes.
     public static let defaultLength: TimeInterval = 30 * 60
 
     public init(
         id: String, title: String, start: Date, end: Date? = nil, calendar: Calendar = .current, calendarName: String = "",
         url: URL? = nil, attendees: Int? = nil, invitesYou: Bool = false, notes: String? = nil, account: String = "",
-        calendarURL: URL? = nil, resource: URL? = nil, etag: String? = nil, repeats: Bool = false, location: String? = nil
+        calendarURL: URL? = nil, resource: URL? = nil, etag: String? = nil, repeats: Bool = false, location: String? = nil,
+        color: String? = nil
     ) {
         self.account = account
         self.calendar = calendarURL
@@ -64,6 +83,7 @@ public struct CalendarEvent: Hashable, Identifiable, Sendable {
         self.attendees = attendees
         self.invitesYou = invitesYou
         self.notes = notes
+        self.color = color
         self.start = start
         let timed = CalendarDays.isTimed(start, calendar: calendar) || (end.map { CalendarDays.isTimed($0, calendar: calendar) } ?? false)
         isAllDay = !timed
@@ -106,7 +126,7 @@ public struct CalendarEvent: Hashable, Identifiable, Sendable {
                     calendarName: name(of: item.calendar, in: account, accounts: readable), url: item.link,
                     attendees: item.attendees, invitesYou: item.invitesYou ?? false, notes: item.notes, account: account.id,
                     calendarURL: item.calendarURL, resource: item.resource, etag: item.etag, repeats: item.repeats,
-                    location: item.location)
+                    location: item.location, color: item.color)
             }
         }.sorted { ($0.start, $0.title, $0.id) < ($1.start, $1.title, $1.id) }
     }

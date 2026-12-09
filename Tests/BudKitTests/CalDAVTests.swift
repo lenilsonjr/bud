@@ -60,6 +60,52 @@ final class CalDAVTests: XCTestCase {
         XCTAssertEqual(http.asked[0].value(forHTTPHeaderField: "Authorization"), "Basic " + Data("sam:app-pass".utf8).base64EncodedString())
     }
 
+    func testDiscoveryReadsEachCalendarsColourAndOrder() async throws {
+        let principal = """
+        <d:multistatus xmlns:d="DAV:"><d:response><d:href>/</d:href><d:propstat><d:prop>
+        <d:current-user-principal><d:href>/principals/sam/</d:href></d:current-user-principal>
+        </d:prop></d:propstat></d:response></d:multistatus>
+        """
+        let home = """
+        <d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:response><d:href>/principals/sam/</d:href>
+        <d:propstat><d:prop><c:calendar-home-set><d:href>/calendars/sam/</d:href></c:calendar-home-set></d:prop></d:propstat>
+        </d:response></d:multistatus>
+        """
+        let list = """
+        <d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:ic="http://apple.com/ns/ical/">
+          <d:response><d:href>/calendars/sam/issues/</d:href><d:propstat><d:prop><d:displayname>Issues</d:displayname>
+            <d:resourcetype><d:collection/><c:calendar/></d:resourcetype>
+            <ic:calendar-color> #FF5733FF </ic:calendar-color><ic:calendar-order>2</ic:calendar-order></d:prop></d:propstat></d:response>
+          <d:response><d:href>/calendars/sam/readers/</d:href><d:propstat><d:prop><d:displayname>Readers</d:displayname>
+            <d:resourcetype><d:collection/><c:calendar/></d:resourcetype>
+            <ic:calendar-color>#3B7A45</ic:calendar-color><ic:calendar-order>1</ic:calendar-order></d:prop></d:propstat></d:response>
+          <d:response><d:href>/calendars/sam/archive/</d:href><d:propstat><d:prop><d:displayname>Archive</d:displayname>
+            <d:resourcetype><d:collection/><c:calendar/></d:resourcetype>
+            <ic:calendar-color>blue</ic:calendar-color></d:prop></d:propstat></d:response>
+          <d:response><d:href>/calendars/sam/drafts/</d:href><d:propstat><d:prop><d:displayname>Drafts</d:displayname>
+            <d:resourcetype><d:collection/><c:calendar/></d:resourcetype></d:prop></d:propstat>
+            <d:propstat><d:prop><ic:calendar-color/><ic:calendar-order/></d:prop><d:status>HTTP/1.1 404 Not Found</d:status></d:propstat></d:response>
+        </d:multistatus>
+        """
+        let http = ScriptedHTTP([(principal, 207), (home, 207), (list, 207)])
+        let calendars = try await CalDAV(server: server, user: "sam", password: "app-pass", http: http).calendars()
+        XCTAssertEqual(calendars.map(\.name), ["Readers", "Issues", "Archive", "Drafts"], "By the server's order, then by name")
+        XCTAssertEqual(calendars.map(\.color), ["#3B7A45", "#FF5733FF", nil, nil])
+        XCTAssertEqual(calendars.map(\.order), [1, 2, nil, nil])
+        let asked = String(decoding: http.asked[2].httpBody ?? Data(), as: UTF8.self)
+        XCTAssertTrue(asked.contains("xmlns:ic=\"http://apple.com/ns/ical/\""))
+        XCTAssertTrue(asked.contains("<ic:calendar-color/>"))
+        XCTAssertTrue(asked.contains("<ic:calendar-order/>"))
+    }
+
+    func testOnlyAHashAndSixOrEightHexDigitsAreAColour() {
+        XCTAssertEqual(Swatch.hashed(" #ff5733ff\n"), "#ff5733ff")
+        XCTAssertEqual(Swatch.hashed("#FF5733"), "#FF5733")
+        for bad in [nil, "", "FF5733", "#FF573", "#FF5733F", "#GG5733", "blue"] {
+            XCTAssertNil(Swatch.hashed(bad), bad ?? "nil")
+        }
+    }
+
     func testARootWithoutDavIsAskedAtTheHostsWellKnownPath() async throws {
         let principal = """
         <d:multistatus xmlns:d="DAV:"><d:response><d:href>/dav/calendars</d:href><d:propstat><d:prop>

@@ -559,7 +559,7 @@ enum BlockCarry {
 }
 
 /// One block of the column: a to-do in its thread's tone with a bar down its leading edge, an
-/// event in the neutral fill, read only. Its time under the title where the block is tall
+/// event in its calendar's tint or the neutral fill, read only. Its time under the title where the block is tall
 /// enough, with "1 of 4" after it when the to-do has to-dos inside.
 struct ColumnBlock: View {
     let entry: DayColumn.Entry
@@ -569,8 +569,9 @@ struct ColumnBlock: View {
 
     var body: some View {
         let block = entry.block
-        let tone = entry.isEvent ? Theme.lineStrong : block.isLate ? Theme.rose : Color(block.tone.tone)
-        let ink = entry.isEvent ? Theme.text : block.isDone ? Theme.text3 : tone
+        let tint = entry.isEvent ? CalendarTint.of(block.color) : nil
+        let tone = entry.isEvent ? tint?.inkColor ?? Theme.lineStrong : block.isLate ? Theme.rose : Color(block.tone.tone)
+        let ink = entry.isEvent ? tint?.inkColor ?? Theme.text : block.isDone ? Theme.text3 : tone
         let shape = RoundedRectangle(cornerRadius: Radius.chip, style: .continuous)
         GeometryReader { geo in
             VStack(alignment: .leading, spacing: 2) {
@@ -602,7 +603,7 @@ struct ColumnBlock: View {
             .padding(.top, 5)
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
         }
-        .background(entry.isEvent ? Theme.line : Color(block.tone.soft), in: shape)
+        .background(entry.isEvent ? tint?.fillColor ?? Theme.line : Color(block.tone.soft), in: shape)
         .overlay(alignment: .leading) { tone.frame(width: 2) }
         .clipShape(shape)
         .accessibilityElement(children: .ignore)

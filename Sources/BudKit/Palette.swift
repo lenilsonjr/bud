@@ -19,6 +19,14 @@ public struct Swatch: Equatable, Sendable {
         alpha = Double(full & 0xFF) / 255
     }
 
+    /// A colour as a server writes it, trimmed: a hash and six or eight hex digits; nil for
+    /// none or anything else.
+    public static func hashed(_ text: String?) -> String? {
+        guard let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines), trimmed.hasPrefix("#"),
+              Swatch(hex: trimmed) != nil else { return nil }
+        return trimmed
+    }
+
     /// The value back as the design file writes it: `#RRGGBB`, with `AA` only when translucent.
     public var hex: String {
         let channels = alpha < 1 ? [red, green, blue, alpha] : [red, green, blue]

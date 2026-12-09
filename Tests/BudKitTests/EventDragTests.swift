@@ -112,6 +112,15 @@ final class EventDragTests: XCTestCase {
         XCTAssertEqual(grid.moving(EventDrag(event: review.id, from: at(10, 0))), grid, "off the grid nothing moves")
     }
 
+    func testAMovedEventKeepsItsCalendarsColourWhereItWouldLand() throws {
+        let month = CalendarMonth(containing: at(10, 0), now: at(9, 8), calendar: utc)
+        let review = CalendarEvent(id: "home/review", title: "Issue review", start: at(10, 10), end: at(10, 11), calendar: utc, color: "#FF5733FF")
+        let grid = MonthGrid(month: month, entries: [], state: CalendarState(), events: [review])
+        let moved = grid.moving(EventDrag(event: review.id, from: at(10, 0), over: at(12, 0)))
+        let cell = try XCTUnwrap(month.cell(of: at(12, 0)))
+        XCTAssertEqual(grid.eventLanding(review.id, in: moved, row: cell.row, column: cell.column).map(\.color), ["#FF5733FF"])
+    }
+
     func testAMovedEventLandsInEveryCellItWouldCoverEvenOnesItCoversAlready() throws {
         let month = CalendarMonth(containing: at(10, 0), now: at(9, 8), calendar: utc)
         // Two days and a bit: from late on the 10th into the small hours of the 12th.

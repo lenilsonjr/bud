@@ -82,6 +82,8 @@ public struct SourceItem: Hashable, Codable, Sendable, Identifiable {
     /// has one.
     public var calendarURL: URL?
     public var calendar: String?
+    /// Calendar: the colour of the calendar it came from, "#RRGGBB" or "#RRGGBBAA"; nil for none.
+    public var color: String?
 
     /// Why a GitHub item is in front of you, most pressing first.
     public enum Role: Int, Codable, Sendable, Comparable {
@@ -94,7 +96,8 @@ public struct SourceItem: Hashable, Codable, Sendable, Identifiable {
         id: String, title: String, detail: String? = nil, date: Date? = nil, end: Date? = nil, unread: Bool = false,
         role: Role? = nil, priority: Int? = nil, todo: Bool = false, cancelled: Bool = false, url: URL? = nil,
         link: URL? = nil, attendees: Int? = nil, invitesYou: Bool? = nil, notes: String? = nil, resource: URL? = nil,
-        etag: String? = nil, repeats: Bool = false, location: String? = nil, calendarURL: URL? = nil, calendar: String? = nil
+        etag: String? = nil, repeats: Bool = false, location: String? = nil, calendarURL: URL? = nil, calendar: String? = nil,
+        color: String? = nil
     ) {
         self.cancelled = cancelled
         self.id = id
@@ -117,6 +120,7 @@ public struct SourceItem: Hashable, Codable, Sendable, Identifiable {
         self.location = location
         self.calendarURL = calendarURL
         self.calendar = calendar
+        self.color = color
     }
 }
 
