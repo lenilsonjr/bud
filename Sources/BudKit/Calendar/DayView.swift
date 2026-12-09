@@ -193,10 +193,12 @@ struct HoursView: View {
                     .eventMenu(block.event, store: store)
                     .frame(width: max(10, laneWidth - 2), height: tall)
                     .opacity(carrying?.id == block.id ? DayColumnView.liftedOpacity : 1)
-                    .gesture(carry(block, columnWidth: columnWidth, span: span), including: store?.carries(block) == true ? .all : .subviews)
+                    .gesture(carry(block, columnWidth: columnWidth, span: span), including: carries(block) ? .all : .subviews)
                     .overlay(alignment: .bottom) {
                         if let store, block.event == nil, store.tree.bud(block.entry)?.stretches(calendar: store.calendar) == true {
                             LengthHandle(store: store, block: block, perMinute: HourSlot.perMinute(span: span, hours: plan.hourCount))
+                        } else if let store, let event = block.event, store.carriesEvent(event) {
+                            EventLengthHandle(store: store, event: event, perMinute: HourSlot.perMinute(span: span, hours: plan.hourCount))
                         }
                     }
                     .offset(x: gutter + CGFloat(block.column) * columnWidth + Self.blockInset + CGFloat(block.lane) * laneWidth, y: top + 1)
@@ -230,19 +232,44 @@ struct HoursView: View {
         })
     }
 
+    /// Whether a block's body drags: a to-do placed by its own time, or an event this device
+    /// can change.
+    private func carries(_ block: CalendarDays.Block) -> Bool {
+        guard let store else { return false }
+        return block.event.map { store.carriesEvent($0) } ?? store.carries(block)
+    }
+
     /// The drag on a block's body: the ghost at the slot it would land in, another hour or
-    /// another day's column, while it moves; the move when it lets go.
+    /// another day's column, while it moves; the move when it lets go. An event's block stays
+    /// drawn where it lands until the calendar has the move, or goes back if it refuses.
     private func carry(_ block: CalendarDays.Block, columnWidth: CGFloat, span: CGFloat) -> some Gesture {
         let perMinute = HourSlot.perMinute(span: span, hours: plan.hourCount)
+        // An event's ends, moved by the drag: its own minutes kept, by the quarter hour.
+        func ends(_ value: DragGesture.Value) -> (event: CalendarEvent, ends: EventEnds)? {
+            guard let id = block.event, let event = store?.calendarEventsByID[id],
+                  let ends = plan.ends(moving: event, from: block, by: value.translation, columnWidth: columnWidth, perMinute: perMinute)
+            else { return nil }
+            return (event, ends)
+        }
         func slot(_ value: DragGesture.Value) -> HourSlot? {
-            plan.slot(moving: block, by: value.translation, columnWidth: columnWidth, perMinute: perMinute)
+            if block.event != nil { return ends(value)?.ends.slot(calendar: plan.calendar) }
+            return plan.slot(moving: block, by: value.translation, columnWidth: columnWidth, perMinute: perMinute)
         }
         return BlockCarry.gesture(in: .local, holding: $holding) { value in
             carrying = (block.id, slot(value))
         } ended: { value in
             carrying = nil
-            guard let store, let slot = slot(value) else { return }
-            store.move(block.entry, to: slot)
+            guard let store else { return }
+            guard let id = block.event else {
+                if let slot = slot(value) { store.move(block.entry, to: slot) }
+                return
+            }
+            guard let moved = ends(value), moved.ends != moved.event.ends else { return }
+            carrying = (block.id, moved.ends.slot(calendar: plan.calendar))
+            Task {
+                await store.moveEvent(id, to: moved.ends)
+                if carrying?.id == block.id { carrying = nil }
+            }
         }
     }
 }

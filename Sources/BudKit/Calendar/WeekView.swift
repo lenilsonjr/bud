@@ -8,6 +8,12 @@ struct WeekView: View {
     let plan: CalendarDays
     /// The store a to-do dropped on the hours, or a block's edge pulled, writes to; nil to read only.
     var store: BudStore? = nil
+    /// The event bar in hand, the whole days it is carried and the column it was picked up
+    /// from; kept while its move is written.
+    @State private var shifting: (event: String, days: Int, from: Int)? = nil
+    /// Told while a bar is in hand, so the calendar does not page under it.
+    @Environment(\.calendarCarry) private var carryMark
+    @GestureState private var holding = false
 
     /// The board's measures: the hour labels' column, the day's so the "All day" eyebrow fits
     /// before Monday's bars, and the day heads' height.
@@ -62,14 +68,58 @@ struct WeekView: View {
                     AllDayBar(bar: bar)
                         .eventMenu(bar.event, store: store)
                         .frame(width: CGFloat(bar.columns) * columnWidth - 2 * AllDayRow.inset, height: AllDayRow.barHeight)
+                        .opacity(bar.event != nil && shifting?.event == bar.event ? DayColumnView.liftedOpacity : 1)
+                        .gesture(shift(bar, columnWidth: columnWidth), including: carries(bar) ? .all : .subviews)
                         .offset(x: Self.gutter + CGFloat(bar.from) * columnWidth + AllDayRow.inset, y: 6 + CGFloat(bar.lane) * AllDayRow.laneHeight)
                 }
+                // The bar in hand where it would land, whole days on.
+                if let shifting, shifting.days != 0, let bar = plan.bars.first(where: { $0.event == shifting.event }) {
+                    AllDayBar(bar: bar)
+                        .overlay(RoundedRectangle(cornerRadius: Radius.chip, style: .continuous).stroke(Theme.leaf, lineWidth: 1.5))
+                        .frame(width: CGFloat(bar.columns) * columnWidth - 2 * AllDayRow.inset, height: AllDayRow.barHeight)
+                        .offset(
+                            x: Self.gutter + CGFloat(shifting.from + shifting.days) * columnWidth + AllDayRow.inset,
+                            y: 6 + CGFloat(bar.lane) * AllDayRow.laneHeight
+                        )
+                        .allowsHitTesting(false)
+                }
             }
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+            .clipped()
         }
         .frame(height: height)
         .overlay(alignment: .bottom) { Theme.line.frame(height: 1) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("All day")
+        .onChange(of: holding) { _, now in carryMark?.active = now }
+    }
+
+    /// Whether a bar drags: an event this device can change.
+    private func carries(_ bar: CalendarDays.Bar) -> Bool {
+        guard let store, let event = bar.event else { return false }
+        return store.carriesEvent(event)
+    }
+
+    /// The drag on an event's bar: whole days across the columns while it moves; both ends
+    /// moved by them when it lets go, and nothing when it lets go where it was.
+    private func shift(_ bar: CalendarDays.Bar, columnWidth: CGFloat) -> some Gesture {
+        func days(_ value: DragGesture.Value) -> Int {
+            columnWidth > 0 ? Int((value.translation.width / columnWidth).rounded()) : 0
+        }
+        return BlockCarry.gesture(in: .local, holding: $holding) { value in
+            guard let event = bar.event else { return }
+            shifting = (event, days(value), bar.from)
+        } ended: { value in
+            shifting = nil
+            guard let store, let id = bar.event, let event = store.calendarEventsByID[id] else { return }
+            let moved = days(value)
+            guard moved != 0 else { return }
+            shifting = (id, moved, bar.from)
+            Task {
+                await store.moveEvent(id, to: event.ends(shiftedByDays: moved, calendar: plan.calendar))
+                if shifting?.event == id { shifting = nil }
+            }
+        }
     }
 }
 #endif

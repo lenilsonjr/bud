@@ -403,9 +403,9 @@ public final class BudStore: ObservableObject {
     /// Writes an event's new fields over it, with a toast whose Undo writes the old ones back
     /// over the event as it stands after the calendar is read again. A refusal says why in a
     /// toast. True when the sheet is done with the event: written, or read again because it
-    /// changed elsewhere.
+    /// changed elsewhere. `message` is the toast's line, "Changed “Title”" when nil.
     @discardableResult
-    public func updateEvent(_ event: CalDAV.Event, of item: CalendarEvent) async -> Bool {
+    public func updateEvent(_ event: CalDAV.Event, of item: CalendarEvent, message: String? = nil) async -> Bool {
         guard let soil else {
             failed(SourceError.notHeld, verb: "change")
             return false
@@ -418,7 +418,7 @@ public final class BudStore: ObservableObject {
             return (error as? SourceError) == .status(412)
         }
         let id = item.id
-        toasts.show(Undoable(message: EventEditText.changed(event.title)) { [weak self] in
+        toasts.show(Undoable(message: message ?? EventEditText.changed(event.title)) { [weak self] in
             Task { @MainActor in
                 guard let self else { return }
                 guard let now = self.currentEvent(id) else { return self.failed(SourceError.unreadable("event"), verb: "change") }

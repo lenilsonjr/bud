@@ -8,9 +8,9 @@ public struct CalendarEvent: Hashable, Identifiable, Sendable {
     /// The account's id and the event's, so one event read by two accounts stays two.
     public let id: String
     public let title: String
-    public let start: Date
+    public internal(set) var start: Date
     /// The end as the calendar has it; half an hour on when it has none.
-    public let end: Date
+    public internal(set) var end: Date
     /// True when both ends are midnights in the calendar's zone: a day, or days, with no time.
     public let isAllDay: Bool
     /// The name of the calendar it came from, or of the account that read it when the calendar
