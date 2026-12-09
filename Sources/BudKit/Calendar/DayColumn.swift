@@ -272,13 +272,17 @@ struct DayColumnView: View {
                         .eventMenu(entry.block.event, store: store)
                         .frame(width: max(10, width / CGFloat(entry.block.lanes) - 2), height: max(16, y(entry.end, span: span) - top - 2))
                         .opacity(carrying?.id == entry.id ? Self.liftedOpacity : 1)
-                        .gesture(carry(entry, span: span, origin: origin), including: carries(entry) ? .all : .subviews)
+                        .gesture(carry(entry, span: span, origin: origin), including: store?.carries(entry.block) == true ? .all : .subviews)
                         .overlay(alignment: .bottom) {
                             if let store, entry.block.event == nil, entry.end == entry.block.end,
                                store.tree.bud(entry.block.entry)?.stretches(calendar: store.calendar) == true {
-                                LengthHandle(store: store, block: entry.block, perMinute: pointsPerMinute(span))
+                                LengthHandle(perMinute: pointsPerMinute(span)) { minutes in
+                                    store.resize(entry.block.entry, to: HourSlot.stretched(entry.block.end - entry.block.start, by: minutes))
+                                }
                             } else if let store, let event = entry.block.event, entry.end == entry.block.end, store.carriesEvent(event) {
-                                EventLengthHandle(store: store, event: event, perMinute: pointsPerMinute(span))
+                                LengthHandle(perMinute: pointsPerMinute(span)) { minutes in
+                                    Task { await store.pullEvent(event, by: minutes) }
+                                }
                             }
                         }
                         .offset(x: gutter + CGFloat(entry.block.lane) * width / CGFloat(entry.block.lanes), y: top + 1)
@@ -349,13 +353,6 @@ struct DayColumnView: View {
 
     private func pointsPerMinute(_ span: CGFloat) -> CGFloat {
         HourSlot.perMinute(span: span, hours: column.hourCount)
-    }
-
-    /// Whether a block's body drags: a to-do placed by its own time, or an event this device
-    /// can change.
-    private func carries(_ entry: DayColumn.Entry) -> Bool {
-        guard let store else { return false }
-        return entry.block.event.map { store.carriesEvent($0) } ?? store.carries(entry.block)
     }
 
     /// The drag on a block's body: the ghost at the slot it would land in while it moves, the
