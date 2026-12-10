@@ -88,7 +88,7 @@ struct PageBar<Content: View>: View {
         .frame(maxWidth: .infinity)
         #if os(macOS)
         // Where the title bar would be: the bar moves the window.
-        .background(WindowDragArea())
+        .windowGrip()
         #endif
         .background(Theme.canvas)
         .overlay(alignment: .bottom) { Theme.line.frame(height: 1) }
@@ -250,6 +250,25 @@ extension EnvironmentValues {
         set { self[InPageBarKey.self] = newValue }
     }
 }
+
+#if os(macOS)
+/// The window's grip under a bar, so a drag there moves the window. A still picture leaves it
+/// out: it cannot draw an AppKit view and would mark the bar in its place.
+private struct WindowGrip: ViewModifier {
+    @Environment(\.stillPicture) private var still
+
+    func body(content: Content) -> some View {
+        content.background { if !still { WindowDragArea() } }
+    }
+}
+
+extension View {
+    /// Lets a drag on this view move the window, as the title bar it stands in for would.
+    func windowGrip() -> some View {
+        modifier(WindowGrip())
+    }
+}
+#endif
 
 extension View {
     /// Puts `notes` in the page bar over this page, before the rail's toggle.
