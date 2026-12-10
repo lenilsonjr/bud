@@ -23,7 +23,7 @@ private enum CalendarTitleLine: AlignmentID {
 /// gives up that much of its height at the bottom, so a line in a sidebar sits on a line in the
 /// page beside it. Where either column sets no such line, the two simply start at the top. The
 /// band the move leaves over the leading column is the caller's to fill, under the layout.
-struct LineBeside: Layout {
+struct LineBeside: SwiftUI.Layout {
     var width: CGFloat
     var line: VerticalAlignment
 
