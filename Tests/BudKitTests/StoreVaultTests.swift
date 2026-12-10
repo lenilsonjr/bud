@@ -1390,5 +1390,74 @@ final class StoreVaultTests: XCTestCase {
         await reading.value
         await store.settle()
     }
+
+    func testATodoTypedJustAfterMidnightLandsOnTheNewDayBeforeTheNotice() async throws {
+        let (store, _, clock) = await clocked(at: local(11, 30, 23, 59))
+        clock.advance(90)
+        // No notice has moved the day: typing on the page moves it.
+        let planted = try XCTUnwrap(store.addOnShownDay("Mail the subscribers"))
+        let tuesday = localCalendar.startOfDay(for: local(12, 1, 0, 0))
+        XCTAssertEqual(store.today, tuesday)
+        XCTAssertEqual(store.tree.bud(planted.id)?.when, tuesday)
+        XCTAssertEqual(store.shownKind, .today)
+        await store.settle()
+    }
+
+    func testAJournalLineWrittenJustAfterMidnightShowsOnThePage() async throws {
+        let (store, _, clock) = await clocked(at: local(11, 30, 23, 59))
+        await store.reloadJournal()
+        clock.advance(90)
+        let written = try XCTUnwrap(store.addJournalLine("Up early for the printer."))
+        XCTAssertEqual(store.shownDay, localCalendar.startOfDay(for: local(12, 1, 0, 0)))
+        XCTAssertEqual(store.journalOnShownDay, [written.line])
+        await store.settle()
+        await store.reloadJournal()
+        XCTAssertEqual(store.journalOnShownDay, [written.line])
+    }
+
+    func testAReadOfTheDayBeforeThatLandsAfterMidnightIsReadAgain() async throws {
+        let (store, vault, clock) = await clocked(at: local(11, 30, 23, 59))
+        clock.advance(59)
+        _ = try await vault.addJournalLine("Slept well.", at: local(11, 30, 9, 0))
+        _ = try await vault.addJournalLine("Up early for the printer.", at: local(12, 1, 0, 0))
+        await vault.holdJournalReads(true)
+        let reading = Task { await store.reloadJournal() }
+        while await vault.journalReadsWaiting == 0 { await Task.yield() }
+        clock.advance(2)
+        store.dayChanged()
+        while await vault.journalReadsWaiting < 2 { await Task.yield() }
+        // The read of the day before lands first: it is overtaken and reads again, held once more.
+        await vault.releaseOneJournalRead()
+        let tuesday = JournalLine.day(local(12, 1, 0, 0))
+        var waited = 0
+        while await vault.journalReadsWaiting < 2, store.journalDate.map({ JournalLine.day($0) }) == tuesday, waited < 400 {
+            try await Task.sleep(nanoseconds: 5_000_000)
+            waited += 1
+        }
+        XCTAssertEqual(store.journal, [], "the day before's lines never come back")
+        XCTAssertEqual(store.journalDate.map { JournalLine.day($0) }, tuesday)
+        await vault.holdJournalReads(false)
+        await reading.value
+        await until { store.journal.map(\.text) == ["Up early for the printer."] }
+        XCTAssertEqual(store.journal.map(\.text), ["Up early for the printer."])
+        XCTAssertEqual(store.journalDate.map { JournalLine.day($0) }, tuesday)
+    }
+
+    func testAStoreInAnotherZoneShowsTodaysJournal() async throws {
+        // Late evening fourteen hours ahead: the local clock names another day for the moment
+        // than for that zone's midnight.
+        var far = Calendar(identifier: .gregorian)
+        far.timeZone = TimeZone(identifier: "Pacific/Kiritimati")!
+        let moment = far.date(from: DateComponents(year: 2026, month: 11, day: 30, hour: 23, minute: 0))!
+        try XCTSkipIf(JournalLine.day(moment) == JournalLine.day(far.startOfDay(for: moment)), "the local zone is that zone")
+        let read: @Sendable () -> Date = { moment }
+        let devices = DeviceStore(peers: MemoryPeers(now: read), now: read, calendar: far)
+        let store = BudStore(vault: MemoryVault(tree: Tree.seed(now: moment)), devices: devices)
+        await store.reload()
+        await store.started()
+        let written = try XCTUnwrap(store.addJournalLine("Picked the masthead font."))
+        XCTAssertEqual(store.journalOnShownDay, [written.line])
+        await store.settle()
+    }
 }
 #endif

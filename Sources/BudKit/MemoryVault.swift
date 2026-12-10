@@ -260,7 +260,34 @@ public actor MemoryVault: Vault {
         if journalRefused { throw VaultError.refused("The journal can't be written") }
     }
 
+    /// Reads of the journal held until let go, so a test can move the day while one is on its
+    /// way; how many are waiting now.
+    private var holdingJournal = false
+    private var heldJournal: [CheckedContinuation<Void, Never>] = []
+    public private(set) var journalReadsWaiting = 0
+
+    /// Holds every read of the journal from now on, or lets every held one go on.
+    public func holdJournalReads(_ hold: Bool) {
+        holdingJournal = hold
+        guard !hold else { return }
+        let waiting = heldJournal
+        heldJournal = []
+        journalReadsWaiting = 0
+        for read in waiting { read.resume() }
+    }
+
+    /// Lets the oldest held read of the journal go on, holding the rest.
+    public func releaseOneJournalRead() {
+        guard !heldJournal.isEmpty else { return }
+        journalReadsWaiting -= 1
+        heldJournal.removeFirst().resume()
+    }
+
     public func journal(_ date: Date) async throws -> [JournalLine] {
+        if holdingJournal {
+            journalReadsWaiting += 1
+            await withCheckedContinuation { heldJournal.append($0) }
+        }
         try journalOpen()
         // A stable sort, so lines of the same minute keep the order they were written in.
         return (days[JournalLine.day(date)] ?? []).enumerated()
