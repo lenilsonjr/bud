@@ -1312,5 +1312,83 @@ final class StoreVaultTests: XCTestCase {
         XCTAssertEqual(store.tree.bud(proof.id)?.due, at(30, 11, 30))
         XCTAssertFalse(store.moveToTomorrow(thread.id), "a bud with no day has none to move")
     }
+
+    // MARK: The day at midnight
+
+    /// The calendar the journal names its days in, so the store's days and the journal's agree.
+    private var localCalendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        return calendar
+    }
+
+    /// A moment in 2026 on the local clock.
+    private func local(_ month: Int, _ day: Int, _ hour: Int, _ minute: Int) -> Date {
+        localCalendar.date(from: DateComponents(year: 2026, month: month, day: day, hour: hour, minute: minute))!
+    }
+
+    /// A store over a memory vault on a clock the test moves.
+    private func clocked(at moment: Date) async -> (BudStore, MemoryVault, TestClock) {
+        let clock = TestClock(moment)
+        let read: @Sendable () -> Date = { clock.now }
+        let devices = DeviceStore(peers: MemoryPeers(now: read), now: read, calendar: localCalendar)
+        let vault = MemoryVault(tree: Tree.seed(now: moment))
+        let store = BudStore(vault: vault, devices: devices)
+        await store.reload()
+        await store.started()
+        return (store, vault, clock)
+    }
+
+    func testTheDayMovesOnWhenTheClockPassesMidnight() async throws {
+        let (store, _, clock) = await clocked(at: local(11, 30, 14, 0))
+        let monday = localCalendar.startOfDay(for: local(11, 30, 14, 0))
+        let tuesday = localCalendar.startOfDay(for: local(12, 1, 0, 1))
+        XCTAssertEqual(store.today, monday)
+        XCTAssertEqual(store.shownKind, .today)
+        clock.advance(local(12, 1, 0, 1).timeIntervalSince(local(11, 30, 14, 0)))
+        XCTAssertEqual(store.today, monday, "the day stays until it is told to move")
+        XCTAssertEqual(store.shownKind, .today)
+        store.dayChanged()
+        XCTAssertEqual(store.today, tuesday)
+        XCTAssertEqual(store.shownDay, tuesday)
+        XCTAssertEqual(store.shownKind, .today)
+        XCTAssertEqual(store.shownPage.kind, .today)
+        XCTAssertEqual(store.railDay, tuesday)
+        store.showDay(monday)
+        XCTAssertEqual(store.shownKind, .past)
+    }
+
+    func testALineWrittenBeforeMidnightStaysOnItsDayAndLeavesTheNextPage() async throws {
+        let (store, vault, clock) = await clocked(at: local(11, 30, 23, 59))
+        await store.reloadJournal()
+        let written = try XCTUnwrap(store.addJournalLine("Sent the proofs to the printer."))
+        await store.settle()
+        XCTAssertEqual(store.journalOnShownDay.map(\.text), ["Sent the proofs to the printer."])
+        clock.advance(120)
+        store.dayChanged()
+        XCTAssertEqual(store.journal, [])
+        XCTAssertEqual(store.journalOnShownDay, [])
+        XCTAssertEqual(store.journalDate.map { JournalLine.day($0) }, JournalLine.day(local(12, 1, 0, 1)))
+        await store.reloadJournal()
+        XCTAssertEqual(store.journal, [])
+        XCTAssertEqual(store.journalDate.map { JournalLine.day($0) }, JournalLine.day(local(12, 1, 0, 1)))
+        let monday = try await vault.journal(local(11, 30, 12, 0))
+        XCTAssertEqual(monday, [written.line])
+    }
+
+    func testTheJournalIsReadWhileABudWriteIsHeld() async throws {
+        let (store, vault) = await loaded()
+        _ = try await vault.addJournalLine("Slept well.", at: store.now)
+        await vault.holdReads(true)
+        // A bud write reloads the tree after it, and that reload is held at its first read.
+        _ = try XCTUnwrap(store.add("Book the printer", todo: false, under: rootID))
+        while await vault.readsWaiting == 0 { await Task.yield() }
+        let reading = Task { await store.reloadJournal() }
+        await until { store.journal.map(\.text) == ["Slept well."] }
+        XCTAssertEqual(store.journal.map(\.text), ["Slept well."], "the read lands while the write is held")
+        await vault.holdReads(false)
+        await reading.value
+        await store.settle()
+    }
 }
 #endif
