@@ -333,10 +333,10 @@ public final class BudStore: ObservableObject {
     /// the one a picture fixes.
     public var calendar: Calendar { devices.calendar }
     /// The Calendar view's range, layout, hidden threads and Show switches. Kept on this device only.
-    @Published public var calendarState = CalendarState.load(from: .standard) {
+    @Published public var calendarState = CalendarState() {
         didSet {
             guard calendarState != oldValue else { return }
-            calendarState.save(to: .standard)
+            calendarState.save(to: defaults)
             if calendarState.range != oldValue.range || calendarState.customMonths != oldValue.customMonths { askForCalendarRange() }
         }
     }
@@ -624,6 +624,7 @@ public final class BudStore: ObservableObject {
         self.agentChoice = AgentChoice.read(from: defaults, in: agentApps)
         self.pullFromShown = defaults.bool(forKey: Self.pullFromShownKey)
         self.railOpen = defaults.bool(forKey: Self.railOpenKey)
+        self.calendarState = CalendarState.load(from: defaults)
         let tree = Self.normalized(tree)
         self.tree = tree
         var parses = LinkParses()
@@ -663,13 +664,13 @@ public final class BudStore: ObservableObject {
     /// The store the apps use for now: a memory vault that reads and writes the JSON file, and
     /// starts from the seed world when there is none, told from the device store's clock, so a
     /// picture on a fixed clock shows the same today on every run.
-    public convenience init(fileURL: URL? = BudStore.defaultFile, devices: DeviceStore? = nil, keys: KeyLayout = Keys.layout) {
+    public convenience init(fileURL: URL? = BudStore.defaultFile, devices: DeviceStore? = nil, defaults: UserDefaults = .standard, keys: KeyLayout = Keys.layout) {
         var loaded: Tree? = nil
         if let url = fileURL, let data = try? Data(contentsOf: url) {
             loaded = try? JSONDecoder().decode(Tree.self, from: data)
         }
         let tree = loaded ?? Tree.seed(now: (devices ?? .shared).now())
-        self.init(vault: MemoryVault(tree: tree, fileURL: fileURL), tree: tree, devices: devices, keys: keys)
+        self.init(vault: MemoryVault(tree: tree, fileURL: fileURL), tree: tree, devices: devices, defaults: defaults, keys: keys)
     }
 
     /// The tree as a vault would hand it back, so a first picture and a reload agree.

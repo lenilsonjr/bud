@@ -51,7 +51,6 @@ final class IOSCatalogTests: XCTestCase {
                 do {
                     let store = stillStore()
                     store.sidebar = SidebarVisibility(followsWindow: shot.window.followsWindow)
-                    defer { screen.settle(store) }
                     try screen.prepare(store)
                     // The views from before the sidebar, or the sidebar's face, as the Mac's are.
                     let flags = stillFlags(shot.scheme)

@@ -66,15 +66,6 @@ enum Catalog {
         var classic = true
         let prepare: @MainActor (BudStore) throws -> Void
 
-        /// Puts back what a screen on the sidebar's face keeps in the standard defaults, the
-        /// rail and the calendar's choices, so no later picture opens on them.
-        @MainActor
-        func settle(_ store: BudStore) {
-            guard !classic else { return }
-            store.railOpen = false
-            store.calendarState = CalendarState()
-        }
-
         /// The file name of one shot, without the extension: `surface.state-window-scheme`.
         func name(_ shot: Shot) -> String { "\(surface).\(state)-\(shot.name)" }
     }
