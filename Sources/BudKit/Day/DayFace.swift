@@ -158,7 +158,7 @@ struct DaySidebar: View {
         .padding(.trailing, 12)
         .frame(height: PageBar<EmptyView>.height)
         .padding(.bottom, 14)
-        .background(WindowDragArea())
+        .windowGrip()
         #else
         HStack(alignment: .firstTextBaseline, spacing: 2) {
             Text("bud")
