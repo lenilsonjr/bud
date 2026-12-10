@@ -103,10 +103,12 @@ struct PageBar<Content: View>: View {
                     Image(systemName: "chevron.right").imageScale(.small).foregroundStyle(Theme.text3)
                 }
                 if index == trail.count - 1 {
+                    // The page's name sets the bar's line, which the sidebar's mark sits on.
                     Text(crumb.name)
                         .textRole(.body)
                         .foregroundStyle(Theme.text)
                         .lineLimit(1)
+                        .alignmentGuide(.pageBarLine) { $0[.firstTextBaseline] }
                 } else {
                     Button(crumb.name) { if let id = crumb.id { store.openAsFile(id) } }
                         .buttonStyle(.plain)
