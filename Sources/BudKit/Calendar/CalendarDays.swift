@@ -342,6 +342,6 @@ extension BudStore {
     }
 
     /// Today in the day page's column: every timed bud and event, whatever the calendar's switches.
-    public var todayColumn: CalendarDays { dayColumn(on: now) }
+    public var todayColumn: CalendarDays { dayColumn(on: today) }
 }
 #endif

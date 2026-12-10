@@ -69,12 +69,9 @@ struct DayPage: View {
                     .overlay(alignment: .leading) { Theme.line.frame(width: 1) }
             }
         }
-        // Read again on another day, and at midnight with the page open.
-        .task(id: JournalLine.day(store.now)) { await store.reloadJournal() }
+        // Read again when the store's day moves on, at midnight with the page open.
+        .task(id: store.today) { await store.reloadJournal() }
         .task(id: store.shownDay) { await store.reloadShownJournal() }
-        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
-            Task { @MainActor in await store.reloadJournal() }
-        }
         .sheet(item: $filing) { bud in MoveToPicker(store: store, filing: bud) }
         .onChange(of: store.lastCommand) { _, now in
             guard now?.command == .newTodo, now?.bud == nil else { return }
@@ -293,7 +290,7 @@ struct DayPage: View {
                 .foregroundStyle(Theme.text2)
             switch plan.kind {
             case .today:
-                ForEach(Self.keyed(store.journal), id: \.key) { _, line in
+                ForEach(Self.keyed(store.journalOnShownDay), id: \.key) { _, line in
                     journalLine(line)
                         .contentShape(Rectangle())
                         .contextMenu {

@@ -301,6 +301,12 @@ public final class BudStore: ObservableObject {
     public private(set) var journalDate: Date?
     /// Bumped by every journal change made here, so a read one overtook is read again.
     private var journalEdits = 0
+    /// Midnight of the day it is, in the store's calendar: set when the store is made and moved
+    /// by `dayChanged()`, so the day page, the rail and the calendar move on together at midnight.
+    @Published public private(set) var today: Date
+    /// How many journal writes are queued and not yet done, so a read of the journal waits for
+    /// them and for no other write.
+    private var journalWrites = 0
     /// The day page's page and day column for one day, kept until the tree, the events, the
     /// minute or the day changes.
     var dayCache: (minute: Int, day: Date, page: DayPlan, column: DayColumn)?
@@ -618,6 +624,7 @@ public final class BudStore: ObservableObject {
     public init(vault: Vault, tree: Tree = Tree(), devices: DeviceStore? = nil, defaults: UserDefaults = .standard, agentApps: AgentApps = AgentApps(), keys: KeyLayout = Keys.layout) {
         self.vault = vault
         self.devices = devices ?? .shared
+        self.today = DayPlan.today(self.devices.now(), calendar: self.devices.calendar)
         self.keys = keys
         self.defaults = defaults
         self.agentApps = agentApps
@@ -1094,11 +1101,32 @@ public final class BudStore: ObservableObject {
 
     // MARK: Today's journal
 
-    /// Reads today's journal once the writes queued here have landed; a read that a change made
-    /// here overtook is read again. A read the vault refuses keeps the lines and says so.
+    /// Moves the store on to the day it is now when midnight passed since it last looked: the
+    /// day page, the rail and the calendar's today move with `today`, the day's caches go, the
+    /// lens asks again, and the journal on show is the new day's, read again from the vault.
+    /// Called at midnight, on waking and when the window comes back; on the same day it does nothing.
+    public func dayChanged() {
+        let moment = now
+        let day = DayPlan.today(moment, calendar: calendar)
+        guard day != today else { return }
+        today = day
+        if shownStart == day { shownStart = nil }
+        if railStart == day { railStart = nil }
+        dayCache = nil
+        railCache = nil
+        projectCache = nil
+        pullCache = nil
+        refreshLens()
+        if !journalShows(moment) { (journal, journalDate) = ([], moment) }
+        Task { @MainActor [weak self] in await self?.reloadJournal() }
+    }
+
+    /// Reads today's journal at once. Only when a journal write of this store is queued, or a
+    /// change made here overtook the read, does it wait for the writes to land and read again;
+    /// any other write queued does not hold it. A read the vault refuses keeps the lines and
+    /// says so.
     public func reloadJournal() async {
         while true {
-            await settle()
             let started = journalEdits, moment = now
             let lines: [JournalLine]
             do {
@@ -1107,10 +1135,27 @@ public final class BudStore: ObservableObject {
                 toasts.show(Undoable(message: "Couldn't read today's journal", systemImage: "exclamationmark.triangle"))
                 return
             }
-            guard started == journalEdits else { continue }
+            guard started == journalEdits, journalWrites == 0 else {
+                await settle()
+                continue
+            }
             (journal, journalDate) = (lines, moment)
             return
         }
+    }
+
+    /// The journal the day page shows on today: `journal` when it was read for the shown day,
+    /// else nothing until it is read again, so a line never shows under another day.
+    public var journalOnShownDay: [JournalLine] { journalShows(shownDay) ? journal : [] }
+
+    /// Queues a write to the journal and counts it until it is done, so `reloadJournal` knows
+    /// to wait for it.
+    private func writeJournal(_ operation: @escaping @MainActor (Vault) async throws -> Void, failed: @escaping @MainActor () -> Void) {
+        journalWrites += 1
+        writeBeside({ [self] vault in
+            defer { journalWrites -= 1 }
+            try await operation(vault)
+        }, failed: failed)
     }
 
     /// Reads the shown day's journal when it is a past day; a future day has none yet, and
@@ -1139,7 +1184,7 @@ public final class BudStore: ObservableObject {
         if !journalShows(moment) { (journal, journalDate) = ([], moment) }
         journal.append(line)
         journalEdits += 1
-        writeBeside({ vault in _ = try await vault.addJournalLine(clean, at: moment) }, failed: { [self] in
+        writeJournal({ vault in _ = try await vault.addJournalLine(clean, at: moment) }, failed: { [self] in
             dropJournalLine(line, on: moment)
             toasts.show(Undoable(message: "Couldn't write to the journal", systemImage: "exclamationmark.triangle"))
         })
@@ -1150,7 +1195,7 @@ public final class BudStore: ObservableObject {
     /// puts the line back and says so.
     public func removeJournalLine(_ line: JournalLine, on date: Date) {
         let index = dropJournalLine(line, on: date)
-        writeBeside({ vault in try await vault.removeJournalLine(line, on: date) }, failed: { [self] in
+        writeJournal({ vault in try await vault.removeJournalLine(line, on: date) }, failed: { [self] in
             restoreJournalLine(line, at: index, on: date)
             toasts.show(Undoable(message: "Couldn't take the line out of the journal", systemImage: "exclamationmark.triangle"))
         })
@@ -1164,7 +1209,7 @@ public final class BudStore: ObservableObject {
         let date = journalDate ?? now
         guard let bud = addToday(line.text) else { return nil }
         let index = dropJournalLine(line, on: date)
-        writeBeside({ vault in try await vault.removeJournalLine(line, on: date) }, failed: { [self] in
+        writeJournal({ vault in try await vault.removeJournalLine(line, on: date) }, failed: { [self] in
             remove(bud.id)
             restoreJournalLine(line, at: index, on: date)
             toasts.show(Undoable(message: "Couldn't make the line a to-do", systemImage: "exclamationmark.triangle"))
@@ -1951,7 +1996,7 @@ public final class BudStore: ObservableObject {
     /// The Projects view's lines on the day it is now, as `Tree.projects(on:)` gives them, worked
     /// out once per change of tree or day.
     public var projectLines: [Tree.ProjectLine] {
-        let day = calendar.startOfDay(for: now)
+        let day = today
         if let cache = projectCache, cache.day == day { return cache.lines }
         let lines = tree.projects(on: now, calendar: calendar, repeating: repeatIndex.todos)
         projectCache = (day, lines)

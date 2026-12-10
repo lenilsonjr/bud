@@ -1,6 +1,9 @@
 #if canImport(SwiftUI) && !os(tvOS)
 import Combine
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 #if os(iOS)
 import QuickLook
 #endif
@@ -126,12 +129,18 @@ public struct BudRootView: View {
         .onReceive(NotificationCenter.default.publisher(for: BudStore.freshStartRequested)) { note in
             store.freshStart(sample: note.userInfo?["sample"] as? Bool ?? false)
         }
-        // Today and Overdue move at midnight, edits or not.
+        // The day moves on at midnight, edits or not: on the day's change, on waking, which
+        // the day's change does not cover, and when the window comes back.
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in
-            store.refreshLens()
+            store.dayChanged()
         }
+        #if os(macOS)
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification).receive(on: RunLoop.main)) { _ in
+            store.dayChanged()
+        }
+        #endif
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { store.refreshLens() }
+            if phase == .active { store.dayChanged() }
         }
     }
 

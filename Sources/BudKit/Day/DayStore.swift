@@ -7,14 +7,18 @@ extension BudStore {
     static let pullFromShownKey = "pullFromShown"
     static let railOpenKey = "railOpen"
 
-    /// Midnight today: the `when` a to-do planned for today carries.
-    public var today: Date { DayPlan.today(now, calendar: calendar) }
-
     /// Midnight of the day the day page shows: today until the page steps to another.
     public var shownDay: Date { shownStart ?? today }
 
     /// Where the shown day stands against today.
-    public var shownKind: DayPlan.Kind { DayPlan.kind(of: shownDay, now: now, calendar: calendar) }
+    public var shownKind: DayPlan.Kind { DayPlan.kind(of: shownDay, now: pageMoment, calendar: calendar) }
+
+    /// The moment the day page reads its day against: now while it falls on `today`, else
+    /// `today` itself, so the page stays on its day until `dayChanged()` moves it.
+    var pageMoment: Date {
+        let moment = now
+        return calendar.isDate(moment, inSameDayAs: today) ? moment : today
+    }
 
     /// Shows the day `day` falls on. Today is kept as no day at all, so the page follows midnight.
     public func showDay(_ day: Date) {
@@ -32,7 +36,7 @@ extension BudStore {
     public func showToday() { showDay(today) }
 
     /// Today's list and Left from as the tree has them now.
-    public var todayPage: DayPlan { shownStart == nil ? dayCached().page : DayPlan(tree, now: now, calendar: calendar) }
+    public var todayPage: DayPlan { shownStart == nil ? dayCached().page : DayPlan(tree, day: today, now: pageMoment, calendar: calendar) }
 
     /// The shown day's list, and Left from when it is today.
     public var shownPage: DayPlan { dayCached().page }
@@ -45,7 +49,7 @@ extension BudStore {
     private func dayCached() -> (page: DayPlan, column: DayColumn) {
         let minute = Int(now.timeIntervalSinceReferenceDate / 60), day = shownDay
         if let cached = dayCache, cached.minute == minute, cached.day == day { return (cached.page, cached.column) }
-        let made = (page: DayPlan(tree, day: day, now: now, calendar: calendar), column: DayColumn(dayColumn(on: day), tree: tree, kind: { self.pageKind($0) }))
+        let made = (page: DayPlan(tree, day: day, now: pageMoment, calendar: calendar), column: DayColumn(dayColumn(on: day), tree: tree, kind: { self.pageKind($0) }))
         dayCache = (minute, day, made.page, made.column)
         return made
     }
