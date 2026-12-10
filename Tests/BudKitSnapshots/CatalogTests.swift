@@ -54,7 +54,6 @@ final class CatalogTests: XCTestCase {
                 do {
                     let store = stillStore()
                     store.sidebar = SidebarVisibility(followsWindow: shot.window.followsWindow)
-                    defer { screen.settle(store) }
                     try screen.prepare(store)
                     let image = try render(store: store, in: shot.window, scheme: shot.scheme, classic: screen.classic)
                     try check(image, surface: screen.surface, name: "\(screen.state)-\(shot.name)", into: out)

@@ -14,7 +14,7 @@ final class DayPageSnapshotTests: XCTestCase {
     func testRendersABlankMorningAndAPageInUse() throws {
         let folder = try pictureFolder()
         let store = stillStore()
-        // The store keeps the choice in the standard defaults: start closed, leave it closed.
+        // The store keeps the choice on the still suite every picture shares: start closed, leave it closed.
         store.pullFromShown = false
         defer { store.pullFromShown = false }
         let calendar = store.calendar

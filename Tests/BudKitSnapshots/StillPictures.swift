@@ -21,10 +21,10 @@ extension XCTestCase {
     var stillKeys: KeyLayout { StillKeys.layout }
 
     /// The seed world on the fixed clock, which the store reads from its device store, with the
-    /// still keys.
+    /// still keys, keeping its choices on the still suite rather than the process's defaults.
     @MainActor
     func stillStore(devices: DeviceStore? = nil) -> BudStore {
-        BudStore(fileURL: nil, devices: devices ?? stillDevices(), keys: stillKeys)
+        BudStore(fileURL: nil, devices: devices ?? stillDevices(), defaults: StillStore.defaults, keys: stillKeys)
     }
 
     /// Choices of a picture's own on the flags' suite, drawn always light or always dark as the
@@ -67,6 +67,20 @@ enum StillKeys {
         defaults.removePersistentDomain(forName: suite)
         atexit { UserDefaults(suiteName: StillKeys.suite)?.removePersistentDomain(forName: StillKeys.suite) }
         return KeyLayout(defaults: defaults)
+    }()
+}
+
+/// Where a picture's store keeps its choices, as the rail and the calendar's range: a suite
+/// named for this process alone, wiped when it is opened and again when the process ends, so
+/// no picture reads or writes the host's defaults.
+enum StillStore {
+    static let suite = "bud.still.store.\(UUID().uuidString)"
+
+    static let defaults: UserDefaults = {
+        guard let defaults = UserDefaults(suiteName: suite) else { fatalError("No defaults suite named \(suite)") }
+        defaults.removePersistentDomain(forName: suite)
+        atexit { UserDefaults(suiteName: StillStore.suite)?.removePersistentDomain(forName: StillStore.suite) }
+        return defaults
     }()
 }
 
