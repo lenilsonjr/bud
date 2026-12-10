@@ -307,6 +307,8 @@ public final class BudStore: ObservableObject {
     /// How many journal writes are queued and not yet done, so a read of the journal waits for
     /// them and for no other write.
     private var journalWrites = 0
+    /// Whether a read found the clock past `today` and asked for `dayChanged()` already.
+    var dayLagAsked = false
     /// The day page's page and day column for one day, kept until the tree, the events, the
     /// minute or the day changes.
     var dayCache: (minute: Int, day: Date, page: DayPlan, column: DayColumn)?
@@ -1058,6 +1060,7 @@ public final class BudStore: ObservableObject {
     /// blank line captures nothing.
     @discardableResult
     public func capture(_ text: String, source: String = BudStore.platformSource, message: String = "Captured to the Inbox") -> Bud? {
+        dayChanged()
         let line = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !line.isEmpty else { return nil }
         var captured: Bud?
@@ -1082,6 +1085,7 @@ public final class BudStore: ObservableObject {
     /// other line a journal line that names the app it came from. Either offers to take it back.
     @discardableResult
     public func capture(_ line: CaptureRelay.Line) -> Bud? {
+        dayChanged()
         let today = line.today
         guard !today.text.isEmpty else { return nil }
         guard today.todo else {
@@ -1104,12 +1108,15 @@ public final class BudStore: ObservableObject {
     /// Moves the store on to the day it is now when midnight passed since it last looked: the
     /// day page, the rail and the calendar's today move with `today`, the day's caches go, the
     /// lens asks again, and the journal on show is the new day's, read again from the vault.
-    /// Called at midnight, on waking and when the window comes back; on the same day it does nothing.
+    /// Called at midnight, on waking and when the window comes back, and first by every action
+    /// that stamps or judges a day, so the store catches up on its own; on the same day it only
+    /// reads the clock.
     public func dayChanged() {
         let moment = now
         let day = DayPlan.today(moment, calendar: calendar)
         guard day != today else { return }
         today = day
+        dayLagAsked = false
         if shownStart == day { shownStart = nil }
         if railStart == day { railStart = nil }
         dayCache = nil
@@ -1117,6 +1124,8 @@ public final class BudStore: ObservableObject {
         projectCache = nil
         pullCache = nil
         refreshLens()
+        // A read still on its way for the day before is overtaken, so it reads again.
+        journalEdits += 1
         if !journalShows(moment) { (journal, journalDate) = ([], moment) }
         Task { @MainActor [weak self] in await self?.reloadJournal() }
     }
@@ -1178,6 +1187,7 @@ public final class BudStore: ObservableObject {
     /// line and the day it was written on.
     @discardableResult
     public func addJournalLine(_ text: String) -> (line: JournalLine, date: Date)? {
+        dayChanged()
         guard let clean = JournalLine.clean(text) else { return nil }
         let moment = now
         let line = JournalLine(time: JournalLine.time(moment), text: clean)
@@ -1206,6 +1216,7 @@ public final class BudStore: ObservableObject {
     /// two never both stay.
     @discardableResult
     public func makeTodo(from line: JournalLine) -> Bud? {
+        dayChanged()
         let date = journalDate ?? now
         guard let bud = addToday(line.text) else { return nil }
         let index = dropJournalLine(line, on: date)
@@ -1229,7 +1240,7 @@ public final class BudStore: ObservableObject {
 
     /// Whether the journal on show is the day `date` falls on.
     private func journalShows(_ date: Date) -> Bool {
-        journalDate.map { JournalLine.day($0) } == JournalLine.day(date)
+        journalDate.map { calendar.isDate($0, inSameDayAs: date) } ?? false
     }
 
     private func restoreJournalLine(_ line: JournalLine, at index: Int?, on date: Date) {
@@ -1255,6 +1266,7 @@ public final class BudStore: ObservableObject {
     private func put(_ id: UUID, under parent: UUID) -> Bool {
         var moved = false
         var close: ChapterCloses.Close?
+        dayChanged()
         let fresh = ChapterCloses.Close(closed: today, area: area(of: id))
         commit { tree in
             let wasAtTop = tree.bud(id)?.parent == rootID
@@ -1470,6 +1482,7 @@ public final class BudStore: ObservableObject {
     /// reopens gives its close up, kept for the Undo that closes it again.
     private func set(_ state: BudState, on ids: [UUID], filed: ChapterCloses.Close? = nil) {
         var chapters: [(id: UUID, closed: Date?, area: UUID?)] = []
+        dayChanged()
         let fresh = filed ?? ChapterCloses.Close(closed: today, area: nil)
         commit { tree in
             for id in ids {
@@ -1998,7 +2011,7 @@ public final class BudStore: ObservableObject {
     public var projectLines: [Tree.ProjectLine] {
         let day = today
         if let cache = projectCache, cache.day == day { return cache.lines }
-        let lines = tree.projects(on: now, calendar: calendar, repeating: repeatIndex.todos)
+        let lines = tree.projects(on: day, calendar: calendar, repeating: repeatIndex.todos)
         projectCache = (day, lines)
         return lines
     }

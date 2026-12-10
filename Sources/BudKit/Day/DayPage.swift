@@ -69,8 +69,8 @@ struct DayPage: View {
                     .overlay(alignment: .leading) { Theme.line.frame(width: 1) }
             }
         }
-        // Read again when the store's day moves on, at midnight with the page open.
-        .task(id: store.today) { await store.reloadJournal() }
+        // The first read as the page opens; at midnight `dayChanged()` reads the new day's.
+        .task { await store.reloadJournal() }
         .task(id: store.shownDay) { await store.reloadShownJournal() }
         .sheet(item: $filing) { bud in MoveToPicker(store: store, filing: bud) }
         .onChange(of: store.lastCommand) { _, now in

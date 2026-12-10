@@ -62,7 +62,8 @@ final class PullFromCache {
 
 #if canImport(SwiftUI)
 extension BudStore {
-    /// Pull from as the tree has it now, made again when the tree or the day changes. Pulling a
+    /// Pull from as the tree has it now, made again when the tree changes or `dayChanged()`
+    /// moves the day. Pulling a
     /// to-do is `pull`: its `when` becomes the shown day and its file stays where it is.
     public var pullFrom: PullFrom { pullCached().pull }
 
@@ -85,8 +86,8 @@ extension BudStore {
     }
 
     private func pullCached() -> PullFromCache {
-        if let cache = pullCache, cache.day == calendar.startOfDay(for: now) { return cache }
-        let made = PullFromCache(tree, now: now, calendar: calendar, places: vaultPlaces)
+        if let cache = pullCache { return cache }
+        let made = PullFromCache(tree, now: today, calendar: calendar, places: vaultPlaces)
         pullCache = made
         return made
     }

@@ -129,6 +129,7 @@ struct TVShell: View {
     /// cache is cleared. The launch fetch notes the phases too and holds a return for when it is
     /// over, leaving the syncing meanwhile to the launch.
     private func sceneMoved(to phase: ScenePhase, syncing: Bool) {
+        if phase == .active { store.dayChanged() }
         if foreground.moved(to: TVForeground.Phase(phase), syncing: syncing) { Task { await devices.syncNow() } }
         if phase == .background { devices.pairingMayHaveChanged() }
     }

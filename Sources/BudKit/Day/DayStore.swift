@@ -14,10 +14,17 @@ extension BudStore {
     public var shownKind: DayPlan.Kind { DayPlan.kind(of: shownDay, now: pageMoment, calendar: calendar) }
 
     /// The moment the day page reads its day against: now while it falls on `today`, else
-    /// `today` itself, so the page stays on its day until `dayChanged()` moves it.
+    /// `today` itself, so the page stays on its day until `dayChanged()` moves it. A read that
+    /// finds the clock past `today` asks for that move once, after the read: a view drawing
+    /// the page must not change the store while it draws.
     var pageMoment: Date {
         let moment = now
-        return calendar.isDate(moment, inSameDayAs: today) ? moment : today
+        if calendar.isDate(moment, inSameDayAs: today) { return moment }
+        if !dayLagAsked {
+            dayLagAsked = true
+            Task { @MainActor [weak self] in self?.dayChanged() }
+        }
+        return today
     }
 
     /// Shows the day `day` falls on. Today is kept as no day at all, so the page follows midnight.
@@ -66,13 +73,17 @@ extension BudStore {
     /// A to-do typed on today's page: in the Inbox, with no area, its `when` today, holding
     /// `link` when it is a linked item.
     @discardableResult
-    public func addToday(_ text: String, link: URL? = nil) -> Bud? { add(text, on: today, link: link) }
+    public func addToday(_ text: String, link: URL? = nil) -> Bud? {
+        dayChanged()
+        return add(text, on: today, link: link)
+    }
 
     /// A to-do typed on the day page: in the Inbox, with no area, its `when` the day `day` falls
     /// on, holding `link` when it is a linked item. A past day takes none.
     @discardableResult
     public func add(_ text: String, on day: Date, link: URL? = nil) -> Bud? {
-        guard DayPlan.kind(of: day, now: now, calendar: calendar) != .past else { return nil }
+        dayChanged()
+        guard DayPlan.kind(of: day, now: today, calendar: calendar) != .past else { return nil }
         guard let bud = add(text, todo: true, under: inboxID, link: link) else { return nil }
         setWhen(bud.id, calendar.startOfDay(for: day))
         return tree.bud(bud.id)
@@ -80,10 +91,16 @@ extension BudStore {
 
     /// A to-do typed on the shown day's add line, holding `link` when it is a linked item.
     @discardableResult
-    public func addOnShownDay(_ text: String, link: URL? = nil) -> Bud? { add(text, on: shownDay, link: link) }
+    public func addOnShownDay(_ text: String, link: URL? = nil) -> Bud? {
+        dayChanged()
+        return add(text, on: shownDay, link: link)
+    }
 
     /// Left from's Today: the to-do's `when` becomes today. File is `move`, Drop is `trash`.
-    public func planToday(_ id: UUID) { setWhen(id, today) }
+    public func planToday(_ id: UUID) {
+        dayChanged()
+        setWhen(id, today)
+    }
 
     // MARK: The rail
 
