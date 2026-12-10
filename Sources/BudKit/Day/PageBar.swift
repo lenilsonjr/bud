@@ -14,7 +14,15 @@ struct PageBar<Content: View>: View {
     /// What the rail has in hand, drawn over the page.
     @State private var carry: RailCarry?
 
-    static var height: CGFloat { 56 }
+    /// How tall the bar is. On the Mac it runs from the window's top edge, the window's controls
+    /// inside its height at the sidebar's left, as the window hides its title bar.
+    static var height: CGFloat {
+        #if os(macOS)
+        return 44
+        #else
+        return 56
+        #endif
+    }
 
     /// Whether the rail may sit beside the page: on the Mac where the page keeps its room; the
     /// iPad lays it over the page.
@@ -78,6 +86,10 @@ struct PageBar<Content: View>: View {
         .padding(.horizontal, 24)
         .frame(height: Self.height)
         .frame(maxWidth: .infinity)
+        #if os(macOS)
+        // Where the title bar would be: the bar moves the window.
+        .background(WindowDragArea())
+        #endif
         .background(Theme.canvas)
         .overlay(alignment: .bottom) { Theme.line.frame(height: 1) }
     }

@@ -59,6 +59,11 @@ public enum Rail {
         DayPlan.format("EEEE d MMMM", day, calendar)
     }
 
+    /// The rail head's title where the whole one does not fit, "Mon 30 Nov".
+    public static func shortTitle(_ day: Date, calendar: Calendar) -> String {
+        DayPlan.format("EEE d MMM", day, calendar)
+    }
+
     /// The week strip's seven days: the week holding `day`, from the calendar's first weekday,
     /// each at midnight.
     public static func week(containing day: Date, calendar: Calendar) -> [Date] {

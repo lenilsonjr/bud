@@ -132,18 +132,12 @@ struct RailHead: View {
     var body: some View {
         let day = store.railDay, calendar = store.calendar
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 6) {
-                Text(Rail.title(day, calendar: calendar))
-                    .textRole(.heading)
-                    .foregroundStyle(Theme.text)
-                    .lineLimit(1)
-                Spacer(minLength: 8)
-                NewTodoButton(store: store, day: day, glyph: true)
-                Button("Today") { store.showRailToday() }
-                    .buttonStyle(.budSecondary)
-                    .help("Back to today")
-                arrow("chevron.left", label: "Previous day") { store.stepRail(by: -1) }
-                arrow("chevron.right", label: "Next day") { store.stepRail(by: 1) }
+            // The whole title and Today in words where they fit; at the rail's width Today
+            // turns to a glyph, then the title to its short form. Never cut short.
+            ViewThatFits(in: .horizontal) {
+                row(Rail.title(day, calendar: calendar), day: day, todayGlyph: false)
+                row(Rail.title(day, calendar: calendar), day: day, todayGlyph: true)
+                row(Rail.shortTitle(day, calendar: calendar), day: day, todayGlyph: true)
             }
             HStack(spacing: 0) {
                 ForEach(Rail.week(containing: day, calendar: calendar), id: \.self) { date in
@@ -151,6 +145,26 @@ struct RailHead: View {
                 }
             }
             Theme.line.frame(height: 1)
+        }
+    }
+
+    private func row(_ title: String, day: Date, todayGlyph: Bool) -> some View {
+        HStack(spacing: 6) {
+            Text(title)
+                .textRole(.heading)
+                .foregroundStyle(Theme.text)
+                .fixedSize()
+            Spacer(minLength: 8)
+            NewTodoButton(store: store, day: day, glyph: true)
+            if todayGlyph {
+                arrow("arrow.uturn.backward", label: "Back to today") { store.showRailToday() }
+            } else {
+                Button("Today") { store.showRailToday() }
+                    .buttonStyle(.budSecondary)
+                    .help("Back to today")
+            }
+            arrow("chevron.left", label: "Previous day") { store.stepRail(by: -1) }
+            arrow("chevron.right", label: "Next day") { store.stepRail(by: 1) }
         }
     }
 

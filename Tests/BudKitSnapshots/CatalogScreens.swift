@@ -61,7 +61,19 @@ enum Catalog {
         let surface: String
         let state: String
         let shots: [Shot]
+        /// Whether the screen is taken in the views from before the sidebar, as most are, or on
+        /// the sidebar's face.
+        var classic = true
         let prepare: @MainActor (BudStore) throws -> Void
+
+        /// Puts back what a screen on the sidebar's face keeps in the standard defaults, the
+        /// rail and the calendar's choices, so no later picture opens on them.
+        @MainActor
+        func settle(_ store: BudStore) {
+            guard !classic else { return }
+            store.railOpen = false
+            store.calendarState = CalendarState()
+        }
 
         /// The file name of one shot, without the extension: `surface.state-window-scheme`.
         func name(_ shot: Shot) -> String { "\(surface).\(state)-\(shot.name)" }
@@ -199,6 +211,14 @@ enum Catalog {
             },
             Screen(surface: "modal", state: "shortcuts", shots: Shot.both([.mac])) { store in
                 store.modal = .shortcuts
+            },
+            // The sidebar's face on the Mac: the calendar's month under the page bar, the
+            // Threads column beside its title, and the rail open at its width.
+            Screen(surface: "day", state: "calendar-month", shots: Shot.both([.mac]), classic: false) { store in
+                store.dayFace = true
+                store.show(.calendar)
+                store.calendarState = CalendarState(range: .month)
+                store.railOpen = true
             },
         ]
     }
