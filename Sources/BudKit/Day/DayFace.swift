@@ -8,20 +8,38 @@ struct DayFace: View {
     @Environment(\.keys) private var keys
 
     var body: some View {
-        HStack(spacing: 0) {
-            DaySidebar(store: store)
-                .frame(width: DaySidebar.width)
-            // Every page under the page bar, with the calendar rail at its right when open.
-            PageBar(store: store) { page }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Theme.canvas)
-        }
+        sidebarAndPage
         // ⌥↓ and ⌥↑ step the sidebar from whichever page has the keyboard, never from a text
         // field, where they move the insertion point.
         .onKeyPress(phases: [.down, .repeat]) { press in
             guard !Keys.typing, let key = Key(press), let offset = DayKeys.sidebarStep(for: key, in: keys) else { return .ignored }
             return store.stepSidebar(by: offset) ? .handled : .ignored
         }
+    }
+
+    /// The sidebar and the page beside it. On the Mac the sidebar moves until its mark sits on
+    /// the page bar's line, its ground filling over it.
+    @ViewBuilder private var sidebarAndPage: some View {
+        #if os(macOS)
+        LineBeside(width: DaySidebar.width, line: .pageBarLine) {
+            DaySidebar(store: store)
+            pageBar
+        }
+        .background(alignment: .leading) { Theme.hub.frame(width: DaySidebar.width) }
+        #else
+        HStack(spacing: 0) {
+            DaySidebar(store: store)
+                .frame(width: DaySidebar.width)
+            pageBar
+        }
+        #endif
+    }
+
+    /// Every page under the page bar, with the calendar rail at its right when open.
+    private var pageBar: some View {
+        PageBar(store: store) { page }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Theme.canvas)
     }
 
     /// The page the open row shows, or the project over it; the iPhone pushes it from the rows.
@@ -87,6 +105,10 @@ struct DaySidebar: View {
     @Environment(\.goAnywhere) private var goAnywhere
     #if os(macOS)
     @Environment(\.openSettings) private var openSettingsWindow
+    @Environment(\.stillPicture) private var still
+    /// Where the window's buttons end, from the window's leading edge; nil when it shows none,
+    /// in full screen or with them hidden, and the mark takes the sidebar's own margin.
+    @State private var controlsEnd: CGFloat? = DaySidebar.controlsFallbackEnd
     #endif
 
     static let width: CGFloat = 240
@@ -139,34 +161,29 @@ struct DaySidebar: View {
     }
 
     /// The mark and the search, clear of the window's controls, and the window's grip. On the
-    /// Mac the header is the page bar's height from the window's top edge, the window's controls
-    /// at its left and the mark's baseline on the bar's text.
+    /// Mac the header is the page bar's height, the window's controls at its left, and the
+    /// mark's baseline sets the sidebar's line, which `LineBeside` lays on the bar's.
     @ViewBuilder private var header: some View {
         #if os(macOS)
         HStack(spacing: 0) {
-            // A line of the bar's text, unseen, centred as the bar centres its crumbs: the mark
-            // sits on its baseline.
-            Text("bud")
-                .textRole(.body)
-                .hidden()
-                .accessibilityHidden(true)
-                .overlay(alignment: Alignment(horizontal: .leading, vertical: .firstTextBaseline)) { mark.fixedSize() }
+            mark.alignmentGuide(.pageBarLine) { $0[.firstTextBaseline] }
             Spacer()
             headerButton("Go anywhere", glyph: "magnifyingglass", action: goAnywhere)
         }
-        .padding(.leading, Self.controlsWidth)
+        .padding(.leading, controlsEnd.map { max($0 + Self.controlsGap, 18) } ?? 18)
         .padding(.trailing, 12)
         .frame(height: PageBar<EmptyView>.height)
         .padding(.bottom, 14)
         .windowGrip()
+        .background {
+            // A still picture cannot hold an AppKit view: it keeps the room a window gives.
+            if !still {
+                WindowControlsReader { end in if controlsEnd != end { controlsEnd = end } }
+            }
+        }
         #else
         HStack(alignment: .firstTextBaseline, spacing: 2) {
-            Text("bud")
-                .textRole(.heading)
-                .foregroundStyle(Theme.hubInk)
-            Circle()
-                .fill(Theme.hubAccent)
-                .frame(width: 5, height: 5)
+            mark
             Spacer()
             headerButton("Go anywhere", glyph: "magnifyingglass", action: goAnywhere)
             #if os(iOS)
@@ -181,7 +198,6 @@ struct DaySidebar: View {
         #endif
     }
 
-    #if os(macOS)
     /// The mark: the word and its dot.
     private var mark: some View {
         HStack(alignment: .firstTextBaseline, spacing: 2) {
@@ -194,9 +210,12 @@ struct DaySidebar: View {
         }
     }
 
-    /// Room at the header's left for the window's close, minimise and zoom buttons, which sit
-    /// inside the page bar's height; the mark starts after them.
-    static let controlsWidth: CGFloat = 84
+    #if os(macOS)
+    /// Where the window's close, minimise and zoom buttons end before the window reports them,
+    /// and in a still picture, which has no window.
+    static let controlsFallbackEnd: CGFloat = 70
+    /// The room between the window's buttons and the mark.
+    static let controlsGap: CGFloat = 14
     #endif
 
     /// A glyph button in the sidebar's colours; `ground` gives it a soft square under it, as the
