@@ -135,9 +135,12 @@ final class DayPageTests: XCTestCase {
         XCTAssertEqual(Rail.own(showing: day(1, hour: 9), today: day(0), calendar: calendar), day(1))
     }
 
-    func testTheRailReadsItsDayAndWeek() {
+    func testTheRailReadsItsDayAndWeek() throws {
         XCTAssertEqual(Rail.title(now, calendar: calendar), "Monday 30 November")
         XCTAssertEqual(Rail.toggleLabel(now, calendar: calendar), "Mon 30")
+        XCTAssertEqual(Rail.shortTitle(now, calendar: calendar), "Mon 30 Nov", "The rail head's title where the whole one does not fit")
+        let thursday = try XCTUnwrap(calendar.date(byAdding: .day, value: 10, to: now))
+        XCTAssertEqual(Rail.shortTitle(thursday, calendar: calendar), "Thu 10 Dec")
         var monday = calendar
         monday.firstWeekday = 2
         let week = Rail.week(containing: day(2), calendar: monday)

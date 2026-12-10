@@ -50,7 +50,9 @@ public struct BudRootView: View {
                 #if os(iOS)
                 if compact { PhoneDayFace(store: store, atRows: $phoneAtRows) } else { DayFace(store: store) }
                 #else
-                DayFace(store: store)
+                // The window hides its title bar: the page bar and the sidebar's header take its
+                // room, the window's controls inside the bar's height.
+                DayFace(store: store).ignoresSafeArea(.container, edges: .top)
                 #endif
             } else {
                 TopBar(store: store, onAdd: { store.perform(.capture) }, onSearch: { store.openGoAnywhere() })

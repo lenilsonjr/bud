@@ -51,10 +51,11 @@ final class IOSCatalogTests: XCTestCase {
                 do {
                     let store = stillStore()
                     store.sidebar = SidebarVisibility(followsWindow: shot.window.followsWindow)
+                    defer { screen.settle(store) }
                     try screen.prepare(store)
-                    // The catalog's screens are the views from before the sidebar, as the Mac's are.
+                    // The views from before the sidebar, or the sidebar's face, as the Mac's are.
                     let flags = stillFlags(shot.scheme)
-                    flags.classic = true
+                    flags.classic = screen.classic
                     let root = BudRootView(store: store, flags: flags, listensForCaptures: false)
                     let image = try picture(
                         of: root, size: shot.window.size, safeArea: shot.window.safeArea,

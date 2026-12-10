@@ -54,8 +54,9 @@ final class CatalogTests: XCTestCase {
                 do {
                     let store = stillStore()
                     store.sidebar = SidebarVisibility(followsWindow: shot.window.followsWindow)
+                    defer { screen.settle(store) }
                     try screen.prepare(store)
-                    let image = try render(store: store, in: shot.window, scheme: shot.scheme)
+                    let image = try render(store: store, in: shot.window, scheme: shot.scheme, classic: screen.classic)
                     try check(image, surface: screen.surface, name: "\(screen.state)-\(shot.name)", into: out)
                 } catch {
                     try Catalog.note(name, .failed, in: out)
@@ -138,8 +139,8 @@ final class CatalogTests: XCTestCase {
 
     // MARK: Rendering
 
-    private func render(store: BudStore, in window: Catalog.Window, scheme: ColorScheme) throws -> NSImage {
-        let view = BudRootView(store: store, flags: classicFlags())
+    private func render(store: BudStore, in window: Catalog.Window, scheme: ColorScheme, classic: Bool) throws -> NSImage {
+        let view = BudRootView(store: store, flags: classic ? classicFlags() : sidebarFlags())
             .frame(width: window.size.width, height: window.size.height)
             .environment(\.compact, window.compact)
         return try stillImage(view, scheme: scheme, scale: 1)

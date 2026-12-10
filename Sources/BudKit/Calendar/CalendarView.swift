@@ -19,10 +19,12 @@ struct CalendarView: View {
     @State private var carry = CalendarCarry()
 
     var body: some View {
-        VStack(spacing: 0) {
-            head
-            HStack(spacing: 0) {
-                if !compact { ThreadsColumn(store: store) }
+        // The Threads column runs from the top beside the head, its eyebrow level with the
+        // title; on a phone the head spans the width over the grid.
+        HStack(spacing: 0) {
+            if !compact { ThreadsColumn(store: store) }
+            VStack(spacing: 0) {
+                head
                 main
             }
         }
@@ -65,18 +67,23 @@ struct CalendarView: View {
                     }
                 }
                 .padding(.horizontal, 20)
-                .frame(minHeight: 60)
+                .padding(.vertical, Self.headPadding)
             }
         }
         .frame(maxWidth: .infinity)
         .overlay(alignment: .bottom) { Theme.line.frame(height: 1) }
     }
 
+    /// The room over and under the title row beside the Threads column.
+    static let headPadding: CGFloat = 16
+    /// The range's title.
+    static let titleStyle = TextStyle(typeface: .display, size: 24, weight: 500)
+
     private var titleRow: some View {
         let range = store.calendarState.range
         return HStack(spacing: 10) {
             Text(store.calendarTitle)
-                .textStyle(TextStyle(typeface: .display, size: 24, weight: 500))
+                .textStyle(Self.titleStyle)
                 .foregroundStyle(Theme.text)
                 .lineLimit(1)
                 .accessibilityIdentifier("calendar-title")
@@ -196,7 +203,7 @@ struct ThreadsColumn: View {
             column(scrolling: true)
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 14)
+        .padding(.bottom, 14)
         .frame(width: 200)
         .frame(maxHeight: .infinity, alignment: .top)
         .background(Theme.sidebar)
@@ -205,7 +212,7 @@ struct ThreadsColumn: View {
 
     @ViewBuilder private func column(scrolling: Bool) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            eyebrow("Threads")
+            threadsEyebrow
             // The threads and the calendars scroll together; Show stays under them.
             if scrolling {
                 MaybeScroll { lists }
@@ -304,6 +311,19 @@ struct ThreadsColumn: View {
         .help(on ? "Hide \(calendar.name)" : "Show \(calendar.name)")
         .accessibilityLabel(calendar.name)
         .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    /// The Threads eyebrow on the baseline of the calendar's title beside it: a line in the
+    /// title's style, unseen and padded as the head pads the title, carries it.
+    private var threadsEyebrow: some View {
+        Text("Threads")
+            .textStyle(CalendarView.titleStyle)
+            .lineLimit(1)
+            .hidden()
+            .accessibilityHidden(true)
+            .padding(.top, CalendarView.headPadding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: Alignment(horizontal: .leading, vertical: .firstTextBaseline)) { eyebrow("Threads") }
     }
 
     private func eyebrow(_ text: String) -> some View {

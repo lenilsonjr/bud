@@ -138,8 +138,28 @@ struct DaySidebar: View {
         }
     }
 
-    /// The mark and the search, clear of the window's controls, and the window's grip.
-    private var header: some View {
+    /// The mark and the search, clear of the window's controls, and the window's grip. On the
+    /// Mac the header is the page bar's height from the window's top edge, the window's controls
+    /// at its left and the mark's baseline on the bar's text.
+    @ViewBuilder private var header: some View {
+        #if os(macOS)
+        HStack(spacing: 0) {
+            // A line of the bar's text, unseen, centred as the bar centres its crumbs: the mark
+            // sits on its baseline.
+            Text("bud")
+                .textRole(.body)
+                .hidden()
+                .accessibilityHidden(true)
+                .overlay(alignment: Alignment(horizontal: .leading, vertical: .firstTextBaseline)) { mark.fixedSize() }
+            Spacer()
+            headerButton("Go anywhere", glyph: "magnifyingglass", action: goAnywhere)
+        }
+        .padding(.leading, Self.controlsWidth)
+        .padding(.trailing, 12)
+        .frame(height: PageBar<EmptyView>.height)
+        .padding(.bottom, 14)
+        .background(WindowDragArea())
+        #else
         HStack(alignment: .firstTextBaseline, spacing: 2) {
             Text("bud")
                 .textRole(.heading)
@@ -156,12 +176,28 @@ struct DaySidebar: View {
         }
         .padding(.leading, 18)
         .padding(.trailing, 12)
-        .padding(.top, topInset)
+        .padding(.top, 16)
         .padding(.bottom, 14)
-        #if os(macOS)
-        .background(WindowDragArea())
         #endif
     }
+
+    #if os(macOS)
+    /// The mark: the word and its dot.
+    private var mark: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 2) {
+            Text("bud")
+                .textRole(.heading)
+                .foregroundStyle(Theme.hubInk)
+            Circle()
+                .fill(Theme.hubAccent)
+                .frame(width: 5, height: 5)
+        }
+    }
+
+    /// Room at the header's left for the window's close, minimise and zoom buttons, which sit
+    /// inside the page bar's height; the mark starts after them.
+    static let controlsWidth: CGFloat = 84
+    #endif
 
     /// A glyph button in the sidebar's colours; `ground` gives it a soft square under it, as the
     /// gear at the Archive row's end has.
@@ -185,15 +221,6 @@ struct DaySidebar: View {
         openSettingsWindow()
         #else
         store.openSettings()
-        #endif
-    }
-
-    /// Room for the window's controls above the mark, on the Mac.
-    private var topInset: CGFloat {
-        #if os(macOS)
-        return 40
-        #else
-        return 16
         #endif
     }
 
