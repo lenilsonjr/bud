@@ -32,6 +32,22 @@ enum ClickUpReplies {
     }
 }
 
+/// Answers by the whole address, path and query, for requests sent at once.
+final class AddressedHTTP: HTTP, @unchecked Sendable {
+    private let lock = NSLock()
+    private let answer: (URL) -> (String, Int)
+    private(set) var asked: [URL] = []
+
+    init(_ answer: @escaping (URL) -> (String, Int)) { self.answer = answer }
+
+    func exchange(_ request: URLRequest) async throws -> HTTPReply {
+        let url = request.url!
+        lock.withLock { asked.append(url) }
+        let (body, status) = answer(url)
+        return HTTPReply(body: Data(body.utf8), status: status)
+    }
+}
+
 final class ClickUpTasksTests: XCTestCase {
     private typealias R = ClickUpReplies
 
@@ -71,6 +87,7 @@ final class ClickUpTasksTests: XCTestCase {
         XCTAssertEqual(first["include_closed"], "false")
         XCTAssertEqual(first["subtasks"], "true")
         XCTAssertEqual(first["order_by"], "updated")
+        XCTAssertEqual(first["reverse"], "true", "newest first, as the changes are asked")
     }
 
     func testAHugeWorkspaceStopsAtThreePages() async throws {
@@ -85,7 +102,7 @@ final class ClickUpTasksTests: XCTestCase {
         let item = try XCTUnwrap(ClickUpTasks.item(json(R.task("86a", "Order the sticker run", due: due, priority: "high"))))
         XCTAssertEqual(item.title, "Order the sticker run")
         XCTAssertEqual(item.detail, "Launch · Newsletter · In progress")
-        XCTAssertEqual(item.date, Calendar.current.startOfDay(for: Date(timeIntervalSince1970: 1_794_268_800)))
+        XCTAssertEqual(item.date, ClickUpTasks.day(Date(timeIntervalSince1970: 1_794_268_800)))
         XCTAssertEqual(item.priority, 2)
         XCTAssertTrue(item.todo)
         XCTAssertFalse(item.cancelled)
@@ -96,6 +113,17 @@ final class ClickUpTasksTests: XCTestCase {
         XCTAssertNil(hidden.priority)
         let named = try XCTUnwrap(ClickUpTasks.item(json(R.task("86a", ""))))
         XCTAssertEqual(named.title, "86a")
+    }
+
+    func testADueDateIsTheDayItWasSetForWhereverItIsRead() throws {
+        var losAngeles = Calendar(identifier: .gregorian)
+        losAngeles.timeZone = try XCTUnwrap(TimeZone(identifier: "America/Los_Angeles"))
+        // Friday 18 December, set in Lisbon (04:00 UTC) and in Tokyo (04:00 there, Thursday 19:00 UTC).
+        for ms in [1_797_566_400_000.0, 1_797_534_000_000] {
+            let day = ClickUpTasks.day(Date(timeIntervalSince1970: ms / 1000), in: losAngeles)
+            let parts = losAngeles.dateComponents([.year, .month, .day, .hour, .minute], from: day)
+            XCTAssertEqual([parts.year, parts.month, parts.day, parts.hour, parts.minute], [2026, 12, 18, 0, 0], "\(ms)")
+        }
     }
 
     func testPrioritiesRunFromUrgentToLow() {
@@ -140,30 +168,53 @@ final class ClickUpTasksTests: XCTestCase {
         let newest = try await ClickUpTasks(token: "k", http: moved).changed(since: since)
         XCTAssertEqual(newest, Date(timeIntervalSince1970: 1_793_000_900))
 
+        let more = ScriptedHTTP([(R.user, 200), (R.teams("1"), 200), (R.page(R.task("86a", "x", updated: "1793000600000"), last: false), 200)])
+        let partial = try await ClickUpTasks(token: "k", http: more).changed(since: since)
+        XCTAssertEqual(partial, since, "more than a page changed: the window is read and sets the cursor")
+
         let garbled = ScriptedHTTP([(R.user, 200), (R.teams("1"), 200), ("{\"err\": 1}", 200)])
         let unread = try await ClickUpTasks(token: "k", http: garbled).changed(since: since)
         XCTAssertEqual(unread, since, "a reply that cannot be read counts as an update")
     }
 
-    func testTasksAreLookedUpOneByOneAndA404IsMissing() async throws {
-        let http = ScriptedHTTP([
-            (R.teams("1", "2"), 200),
-            ("{\"err\": \"Task not found\"}", 404),
-            (R.task("86a", "Pick the date", custom: "PRJ-12", type: "closed"), 200),
-            (R.task("86b", "Renamed since planting"), 200),
-            ("{\"err\": \"Task not found\"}", 404),
-        ])
+    func testTasksAreLookedUpAtOnceAndA404IsMissing() async throws {
+        let http = AddressedHTTP { url in
+            let query = url.query ?? ""
+            switch url.path {
+            case "/api/v2/team": return (R.teams("1", "2"), 200)
+            case "/api/v2/task/PRJ-12" where query.contains("team_id=2") && query.contains("custom_task_ids=true"):
+                return (R.task("86a", "Pick the date", custom: "PRJ-12", type: "closed"), 200)
+            case "/api/v2/task/86b" where query.isEmpty: return (R.task("86b", "Renamed since planting"), 200)
+            default: return ("{\"err\": \"Task not found\"}", 404)
+            }
+        }
         let answer = try await ClickUpTasks(token: "k", http: http).tasks(["PRJ-12", "86b", "86gone"])
         XCTAssertEqual(answer.found.map(\.id), ["PRJ-12", "86b"])
         XCTAssertFalse(answer.found[0].todo)
         XCTAssertEqual(answer.missing, ["86gone"])
-        XCTAssertEqual(http.asked.map { $0.url!.path }, [
-            "/api/v2/team", "/api/v2/task/PRJ-12", "/api/v2/task/PRJ-12", "/api/v2/task/86b", "/api/v2/task/86gone",
-        ])
-        XCTAssertEqual(query(http.asked[1])["team_id"], "1")
-        XCTAssertEqual(query(http.asked[2])["team_id"], "2")
-        XCTAssertEqual(query(http.asked[2])["custom_task_ids"], "true")
-        XCTAssertNil(query(http.asked[3])["custom_task_ids"])
+        XCTAssertEqual(http.asked.filter { $0.path == "/api/v2/task/PRJ-12" }.count, 2, "a custom id is asked of each workspace until one answers")
+    }
+
+    func testATaskOutsideTheTokensWorkspacesIsNeitherFoundNorMissing() async throws {
+        let http = AddressedHTTP { url in
+            switch url.path {
+            case "/api/v2/task/86a": return (R.task("86a", "Open one"), 200)
+            case "/api/v2/task/86b": return ("{\"err\": \"Team not authorized\", \"ECODE\": \"OAUTH_027\"}", 401)
+            default: return ("{\"err\": \"Task not found\"}", 404)
+            }
+        }
+        let answer = try await ClickUpTasks(token: "k", http: http).tasks(["86a", "86b", "86gone"])
+        XCTAssertEqual(answer.found.map(\.id), ["86a"])
+        XCTAssertEqual(answer.missing, ["86gone"])
+    }
+
+    func testACustomIdWithNoWorkspaceToAskIsNoAnswer() async {
+        do {
+            _ = try await ClickUpTasks(token: "k", http: ScriptedHTTP([(R.teams(), 200)])).tasks(["PRJ-12"])
+            XCTFail("Expected no answer")
+        } catch {
+            XCTAssertEqual(error as? SourceError, .unreadable("teams"))
+        }
     }
 
     func testARefusedTokenIsUnauthorizedAndOtherFailuresSaySo() async {
@@ -208,7 +259,7 @@ final class ClickUpSourceTests: XCTestCase {
             (R.user, 200), (R.teams("1"), 200), (R.page(R.task("86a", "Order the sticker run", priority: "low"), R.task("86b", "Book the photographer", priority: "urgent")), 200),
             (R.user, 200), (R.teams("1"), 200), (R.page(), 200),
             (R.user, 200), (R.teams("1"), 200), (R.page(R.task("86a", "x", type: "closed", updated: "1793000900000")), 200),
-            (R.user, 200), (R.teams("1"), 200), (R.page(R.task("86b", "Book the photographer", priority: "urgent")), 200),
+            (R.page(R.task("86b", "Book the photographer", priority: "urgent")), 200),
         ])
         let store = store(http)
         var now = Date(timeIntervalSince1970: 1_793_001_000)
@@ -226,7 +277,7 @@ final class ClickUpSourceTests: XCTestCase {
 
         now += 600
         await store.refresh()
-        XCTAssertEqual(http.asked.count, 12, "a change reads the window again")
+        XCTAssertEqual(http.asked.count, 10, "a change reads the window again, with the same user and workspaces")
         XCTAssertEqual(store.accounts[0].items.map(\.id), ["86b"])
         XCTAssertNil(store.problems[config.id])
     }

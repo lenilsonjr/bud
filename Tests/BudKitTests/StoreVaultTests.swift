@@ -731,7 +731,7 @@ final class StoreVaultTests: XCTestCase {
 
     func testAPlantedClickUpTaskCarriesItsDueDateAndListAndIsTickedWhenClosed() async throws {
         let (store, vault) = await loaded()
-        let due = Calendar.current.startOfDay(for: Date(timeIntervalSince1970: 1_794_268_800))
+        let due = ClickUpTasks.day(Date(timeIntervalSince1970: 1_794_268_800))
         let clickup = SourceAccount(id: "cu", kind: .clickup, name: "Work")
         let task = SourceItem(id: "86a", title: "Order the sticker run", detail: "Merch · In progress", date: due, priority: 3, todo: true)
         let bud = store.plant(task, from: clickup, at: .inbox)

@@ -126,11 +126,10 @@ public final class SourceStore: ObservableObject {
     /// How far ahead the soil's calendar items reach from the start of today; the calendar views
     /// read the whole span.
     static let upcomingDays = 14
-    /// Each Linear account's newest update and when it was last read in full; read again after an
-    /// hour anyway, since an issue taken off you no longer counts as an update to your issues.
-    private var linearSeen: [String: (updated: Date?, at: Date)] = [:]
-    /// The same for each ClickUp account.
-    private var clickupSeen: [String: (updated: Date?, at: Date)] = [:]
+    /// Each Linear or ClickUp account's newest update and when it was last read in full; read
+    /// again after an hour anyway, since an item taken off you no longer counts as an update to
+    /// yours.
+    private var trackedSeen: [String: (updated: Date?, at: Date)] = [:]
     /// Each GitHub search's ETag and the items it last gave, by account and search, so a search
     /// that answers nothing changed keeps them.
     private var githubTags: [String: String] = [:]
@@ -515,8 +514,7 @@ public final class SourceStore: ObservableObject {
         forgetCalendars(of: id)
         calendarListRead.remove(id)
         spanWaiting.remove(id)
-        linearSeen[id] = nil
-        clickupSeen[id] = nil
+        trackedSeen[id] = nil
         forgetGitHub(of: id)
         problems[id] = nil
         removed.insert(id)
@@ -622,31 +620,9 @@ public final class SourceStore: ObservableObject {
                 var ids = Set<String>()
                 items[config.id] = all.filter { ids.insert($0.id).inserted }
             case .linear:
-                let linear = LinearIssues(token: token, http: http)
-                let now = clock()
-                var newest = linearSeen[config.id]?.updated
-                if let last = linearSeen[config.id], let since = last.updated, now.timeIntervalSince(last.at) < 3600 {
-                    guard let update = try await linear.changed(since: since) else { break }
-                    newest = update
-                }
-                let window = try await linear.window()
-                items[config.id] = window.items
-                // The later of the two: a closed issue's update is newer than any open one's.
-                let updated = [newest, window.updated].compactMap { $0 }.max()
-                linearSeen[config.id] = (updated, now)
+                try await readTracked(LinearIssues(token: token, http: http), config.id)
             case .clickup:
-                // As Linear: a task taken off you is no update to your tasks, so an hour reads all.
-                let clickup = ClickUpTasks(token: token, http: http)
-                let now = clock()
-                var newest = clickupSeen[config.id]?.updated
-                if let last = clickupSeen[config.id], let since = last.updated, now.timeIntervalSince(last.at) < 3600 {
-                    guard let update = try await clickup.changed(since: since) else { break }
-                    newest = update
-                }
-                let window = try await clickup.window()
-                items[config.id] = window.items
-                let updated = [newest, window.updated].compactMap { $0 }.max()
-                clickupSeen[config.id] = (updated, now)
+                try await readTracked(ClickUpTasks(token: token, http: http), config.id)
             case .github:
                 let github = GitHubItems(token: token, http: http)
                 var all: [SourceItem] = []
@@ -668,13 +644,28 @@ public final class SourceStore: ObservableObject {
             problems[config.id] = "The token was refused. Sign in again on this device."
             seen[config.id] = nil
             forgetCalendars(of: config.id)
-            linearSeen[config.id] = nil
-            clickupSeen[config.id] = nil
+            trackedSeen[config.id] = nil
             forgetGitHub(of: config.id)
         } catch {
             problems[config.id] = "Couldn't reach \(config.name). Bud will try again."
         }
         publish()
+    }
+
+    /// Reads a Linear or ClickUp account: within the hour, only when something changed since its
+    /// newest update; otherwise the whole window.
+    private func readTracked<Source: TrackedSource>(_ source: Source, _ id: String) async throws {
+        let now = clock()
+        let session = try await source.session()
+        var newest = trackedSeen[id]?.updated
+        if let last = trackedSeen[id], let since = last.updated, now.timeIntervalSince(last.at) < 3600 {
+            guard let update = try await source.changed(since: since, in: session) else { return }
+            newest = update
+        }
+        let window = try await source.window(in: session)
+        items[id] = window.items
+        // The later of the two: a closed item's update is newer than any open one's.
+        trackedSeen[id] = ([newest, window.updated].compactMap { $0 }.max(), now)
     }
 
     // MARK: the span the calendars are read over

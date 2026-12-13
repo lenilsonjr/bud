@@ -30,6 +30,24 @@ public struct ClickUpTasks: Sendable {
         return (id, name)
     }
 
+    /// What one read asks with: the user the task filter names and the workspaces to ask in,
+    /// fetched once per read so a refresh that finds a change does not ask for them twice.
+    public struct Session: Sendable {
+        public let user: Int
+        public let teams: [String]
+
+        public init(user: Int, teams: [String]) {
+            self.user = user
+            self.teams = teams
+        }
+    }
+
+    /// The user and the workspaces, which also checks the token.
+    public func session() async throws -> Session {
+        let user = try await user()
+        return Session(user: user.id, teams: try await teams())
+    }
+
     /// The ids of the workspaces the token reaches.
     func teams() async throws -> [String] {
         let json = try await read("team")
@@ -40,41 +58,42 @@ public struct ClickUpTasks: Sendable {
     /// The open tasks assigned to you in every workspace, each once, and the newest update among
     /// them to ask for changes since.
     public func window() async throws -> (items: [SourceItem], updated: Date?) {
-        let user = try await user()
+        try await window(in: session())
+    }
+
+    public func window(in session: Session) async throws -> (items: [SourceItem], updated: Date?) {
         var items: [SourceItem] = []
         var ids = Set<String>()
         var updated: Date?
-        for team in try await teams() {
+        for team in session.teams {
             for page in 0..<pages {
-                let json = try await read("team/\(team)/task", [
-                    ("assignees[]", String(user.id)), ("subtasks", "true"), ("include_closed", "false"),
-                    ("order_by", "updated"), ("page", String(page)),
-                ])
+                let json = try await read("team/\(team)/task", Self.filter(session, closed: false) + [("page", String(page))])
                 guard let tasks = json["tasks"] as? [[String: Any]] else { throw SourceError.unreadable("tasks") }
                 for task in tasks {
                     if let date = Self.instant(task["date_updated"]) { updated = max(updated ?? date, date) }
                     guard let item = Self.item(task), ids.insert(item.id).inserted else { continue }
                     items.append(item)
                 }
-                if json["last_page"] as? Bool ?? (tasks.count < 100) { break }
+                if Self.last(json, tasks) { break }
             }
         }
         return (items, updated)
     }
 
     /// When the newest update after `since` to a task assigned to you was made, in any workspace,
-    /// closed ones included; nil when there was none. A reply Bud cannot read counts as an update
-    /// at `since`, so the window is read and this device's clock never stands in for ClickUp's.
+    /// closed ones included; nil when there was none. A reply Bud cannot read, or more changes
+    /// than one page holds, counts as an update at `since`, so the window is read and its own
+    /// newest update becomes the cursor; this device's clock never stands in for ClickUp's.
     public func changed(since: Date) async throws -> Date? {
-        let user = try await user()
+        try await changed(since: since, in: session())
+    }
+
+    public func changed(since: Date, in session: Session) async throws -> Date? {
         let after = String(Int64((since.timeIntervalSince1970 * 1000).rounded(.down)))
         var newest: Date?
-        for team in try await teams() {
-            let json = try await read("team/\(team)/task", [
-                ("assignees[]", String(user.id)), ("subtasks", "true"), ("include_closed", "true"),
-                ("date_updated_gt", after), ("order_by", "updated"), ("reverse", "true"), ("page", "0"),
-            ])
-            guard let tasks = json["tasks"] as? [[String: Any]] else { return since }
+        for team in session.teams {
+            let json = try await read("team/\(team)/task", Self.filter(session, closed: true) + [("date_updated_gt", after), ("page", "0")])
+            guard let tasks = json["tasks"] as? [[String: Any]], Self.last(json, tasks) else { return since }
             for task in tasks {
                 let date = Self.instant(task["date_updated"]) ?? since
                 newest = max(newest ?? date, date)
@@ -83,30 +102,58 @@ public struct ClickUpTasks: Sendable {
         return newest
     }
 
+    /// The tasks assigned to the session's user, newest update first. The window and the changes
+    /// ask with the same order; were ClickUp's order the other way, the full read every hour
+    /// corrects whatever the cap or the cursor missed.
+    private static func filter(_ session: Session, closed: Bool) -> [(String, String)] {
+        [
+            ("assignees[]", String(session.user)), ("subtasks", "true"), ("include_closed", closed ? "true" : "false"),
+            ("order_by", "updated"), ("reverse", "true"),
+        ]
+    }
+
+    /// Whether a page of tasks is the last: as ClickUp says, or a page short of a hundred.
+    private static func last(_ json: [String: Any], _ tasks: [[String: Any]]) -> Bool {
+        json["last_page"] as? Bool ?? (tasks.count < 100)
+    }
+
     /// Particular tasks by the id a planted bud carries, whatever their state or assignee now: the
     /// ones found, under the id they were asked by, and the ids no workspace of this token has.
-    /// A custom id is asked of each workspace in turn until one answers. One ClickUp could not
-    /// answer for is in neither list.
-    public func tasks(_ ids: [String]) async throws -> (found: [SourceItem], missing: [String]) {
-        let teams = ids.contains(where: Self.custom) ? try await teams() : []
-        var found: [SourceItem] = []
-        var missing: [String] = []
-        for id in ids {
-            let asks: [[(String, String)]] = Self.custom(id) ? teams.map { [("custom_task_ids", "true"), ("team_id", $0)] } : [[]]
-            var gone = true
-            for query in asks {
-                let reply = try await get("task/\(id)", query)
-                if reply.status == 404 { continue }
-                gone = false
-                guard (200..<300).contains(reply.status) else { break }
-                guard let json = Self.json(reply.body), var item = Self.item(json) else { throw SourceError.unreadable("task") }
-                item.id = id
-                found.append(item)
-                break
-            }
-            if gone { missing.append(id) }
+    /// A custom id is asked of each workspace in turn until one answers. One ClickUp would not
+    /// answer for, refused or failed, is in neither list: a task in a workspace the token does
+    /// not reach answers 401, and only `user()` says whether the token itself is refused. They
+    /// are read at once, in the order asked.
+    public func tasks(_ ids: [String], teams known: [String]? = nil) async throws -> (found: [SourceItem], missing: [String]) {
+        var teams: [String] = []
+        if ids.contains(where: Self.custom) {
+            if let known { teams = known } else { teams = try await self.teams() }
+            // No workspace to ask in is no answer at all, not every task gone.
+            guard !teams.isEmpty else { throw SourceError.unreadable("teams") }
         }
-        return (found, missing)
+        let answers = try await withThrowingTaskGroup(of: (Int, SourceItem?, Bool).self) { group in
+            for (i, id) in ids.enumerated() {
+                let asks: [[(String, String)]] = Self.custom(id) ? teams.map { [("custom_task_ids", "true"), ("team_id", $0)] } : [[]]
+                group.addTask {
+                    var gone = true
+                    for query in asks {
+                        let reply = try await get("task/\(id)", query, refused: [])
+                        switch reply.status {
+                        case 404, 410: continue
+                        case 200..<300:
+                            guard let json = Self.json(reply.body), var item = Self.item(json) else { throw SourceError.unreadable("task") }
+                            item.id = id
+                            return (i, item, false)
+                        default: gone = false
+                        }
+                    }
+                    return (i, nil, gone)
+                }
+            }
+            var answers: [(Int, SourceItem?, Bool)] = []
+            for try await answer in group { answers.append(answer) }
+            return answers.sorted { $0.0 < $1.0 }
+        }
+        return (answers.compactMap(\.1), answers.filter(\.2).map { ids[$0.0] })
     }
 
     /// One task as a soil item: its name, the folder, list and status, due day and priority; a
@@ -126,11 +173,23 @@ public struct ClickUpTasks: Sendable {
         let closed = type == "closed" || type == "done" || (task["archived"] as? Bool ?? false)
         return SourceItem(
             id: id, title: title, detail: detail.isEmpty ? nil : detail,
-            date: instant(task["due_date"]).map { Calendar.current.startOfDay(for: $0) },
+            date: instant(task["due_date"]).map { day($0) },
             priority: priority((task["priority"] as? [String: Any])?["priority"] as? String),
             todo: !closed, cancelled: false,
             url: (task["url"] as? String).flatMap(URL.init(string:))
         )
+    }
+
+    /// The day a due date falls on, midnight here. ClickUp keeps a due date with no time at
+    /// 04:00 in the zone of whoever set it, so the instant alone can fall on the day before
+    /// where this device is. The day is the UTC calendar day of the instant eight hours on, which
+    /// is the day that was set for every setter from UTC-11 to UTC+12; then midnight of that day
+    /// in this device's zone.
+    static func day(_ instant: Date, in calendar: Calendar = .current) -> Date {
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(identifier: "UTC")!
+        let parts = utc.dateComponents([.year, .month, .day], from: instant.addingTimeInterval(8 * 3600))
+        return calendar.date(from: DateComponents(year: parts.year, month: parts.month, day: parts.day)) ?? calendar.startOfDay(for: instant)
     }
 
     /// Urgent 1 to low 4, as Linear numbers them; nil for none.
@@ -176,9 +235,9 @@ public struct ClickUpTasks: Sendable {
         return json
     }
 
-    /// Asks one address with the token. A refused token is unauthorized; any other status is the
-    /// caller's to read.
-    private func get(_ path: String, _ query: [(String, String)]) async throws -> HTTPReply {
+    /// Asks one address with the token. A refused token is unauthorized; `refused` says which
+    /// statuses mean that. Any other status is the caller's to read.
+    private func get(_ path: String, _ query: [(String, String)], refused: Set<Int> = [401, 403]) async throws -> HTTPReply {
         var parts = URLComponents(url: endpoint.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
         if !query.isEmpty { parts.queryItems = query.map { URLQueryItem(name: $0.0, value: $0.1) } }
         var request = URLRequest(url: parts.url!)
@@ -186,7 +245,7 @@ public struct ClickUpTasks: Sendable {
         request.setValue(token, forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         let reply = try await http.exchange(request)
-        if reply.status == 401 || reply.status == 403 { throw SourceError.unauthorized }
+        if refused.contains(reply.status) { throw SourceError.unauthorized }
         return reply
     }
 }
