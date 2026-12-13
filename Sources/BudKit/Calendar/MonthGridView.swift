@@ -27,10 +27,8 @@ struct MonthGridView: View {
     /// An event let go on another day, drawn there until the calendar has the move.
     @State private var settling: (event: String, ends: EventEnds)? = nil
     @GestureState private var holding = false
-    @Environment(\.newTodoOpener) private var opener
-    @Environment(\.newEventOffered) private var events
     /// The days a drag across empty cells spans while it moves, lit as a landing is.
-    @State private var drawing: ClosedRange<Date>? = nil
+    @GestureState private var drawing: ClosedRange<Date>? = nil
 
     /// The board's measures: the number's circle, the lane a bar takes, the bar itself.
     static let numberSize: CGFloat = 22
@@ -141,7 +139,7 @@ struct MonthGridView: View {
         let day = grid.month.weeks[row][column]
         let quiet = !day.inMonth || day.isWeekend
         let target = (moving.flatMap { grid.landing($0) }.map { grid.month.calendar.startOfDay(for: $0.day) }
-            ?? eventTarget) == day.date || drawing?.contains(grid.month.calendar.startOfDay(for: day.date)) == true
+            ?? eventTarget) == day.date || drawing?.contains(day.date) == true
         let room = min(grid.lanes[row], fits)
         let (items, events, more) = grid.contents(row: row, column: column, fitting: fits)
         // The bud in hand as an item here, when this cell is a new place for it.
@@ -193,45 +191,19 @@ struct MonthGridView: View {
         }
         .padding(Self.cellPadding)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        // The cell's empty room offers New to-do here; its items keep their own menu.
+        // The cell's empty room offers New to-do here, and a drag from it across the days; its
+        // items keep their own menu.
         .background {
             (target ? Theme.leafFill : quiet ? Theme.sidebar : .clear)
-                .newTodoSpot(NewTodoHere(day: day.date))
-                #if os(macOS)
-                .gesture(drawSpan(size: size))
-                #endif
+                .newTodoSpot(NewTodoHere(day: day.date), days: DaySpanDrag(
+                    space: Self.space, day: { [month = grid.month] in month.day(under: $0, in: size, clamped: true) }, drawing: $drawing
+                ))
         }
         .overlay(alignment: .trailing) { Theme.line.frame(width: 1) }
         .overlay(alignment: .bottom) { Theme.line.frame(height: 1) }
         .overlay { if target { Rectangle().strokeBorder(Theme.leafLine, lineWidth: 1) } }
         .clipped()
     }
-
-    #if os(macOS)
-    /// The press and drag across empty cells: the days it spans light while it moves; letting
-    /// go over another day opens the event sheet all day across them, or the to-do sheet on the
-    /// first with no calendar account. A drag that stays on its day opens nothing.
-    private func drawSpan(size: CGSize) -> some Gesture {
-        let month = grid.month
-        func span(_ value: DragGesture.Value) -> ClosedRange<Date>? {
-            guard let press = month.day(under: value.startLocation, in: size),
-                  let now = month.day(under: value.location, in: size) else { return nil }
-            return DragCreate.days(from: press, to: now, calendar: month.calendar)
-        }
-        return DragGesture(minimumDistance: DragCreate.threshold, coordinateSpace: .named(Self.space))
-            .onChanged { value in
-                guard opener != nil, month.day(under: value.location, in: size) != nil else { return }
-                let days = span(value)
-                if drawing != days { drawing = days }
-            }
-            .onEnded { value in
-                let days = month.day(under: value.location, in: size) == nil ? drawing : span(value)
-                drawing = nil
-                guard let opener, let days else { return }
-                opener.open(DragCreate.here(days), as: events ? .event : .todo)
-            }
-    }
-    #endif
 
     /// One item in a cell: its thread's dot and its title. Lifted, it is the bud in hand where
     /// it would land, on the leaf fill.

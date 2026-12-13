@@ -91,15 +91,40 @@ extension MonthGrid {
     }
 }
 
+/// The cell under a point in a grid of `rows` by `columns` over `size`, the rows `gap` points
+/// apart. Off the grid: nil, or with `clamped` the nearest cell on its edge, as a drag that
+/// leaves the grid keeps to it.
+func gridCell(under point: CGPoint, in size: CGSize, rows: Int, columns: Int, gap: CGFloat = 0, clamped: Bool) -> (row: Int, column: Int)? {
+    guard size.width > 0, size.height > 0, rows > 0, columns > 0 else { return nil }
+    if !clamped, point.x < 0 || point.y < 0 || point.x >= size.width || point.y >= size.height { return nil }
+    let pitch = (size.height + gap) / CGFloat(rows)
+    let column = min(columns - 1, max(0, Int((point.x / (size.width / CGFloat(columns))).rounded(.down))))
+    let row = min(rows - 1, max(0, Int((point.y / pitch).rounded(.down))))
+    return (row, column)
+}
+
 extension CalendarMonth {
     /// The day under a point in the grid of `size`: six rows of seven cells, each the same
-    /// size. Nil outside the grid.
-    public func day(under point: CGPoint, in size: CGSize) -> Date? {
-        guard size.width > 0, size.height > 0, point.x >= 0, point.y >= 0, point.x < size.width, point.y < size.height else { return nil }
-        let column = Int(point.x / (size.width / CGFloat(Self.columns)))
-        let row = Int(point.y / (size.height / CGFloat(Self.rows)))
-        guard weeks.indices.contains(row), weeks[row].indices.contains(column) else { return nil }
-        return weeks[row][column].date
+    /// size. Nil outside the grid; with `clamped`, the nearest day on its edge.
+    public func day(under point: CGPoint, in size: CGSize, clamped: Bool = false) -> Date? {
+        guard let cell = gridCell(under: point, in: size, rows: Self.rows, columns: Self.columns, clamped: clamped),
+              weeks.indices.contains(cell.row), weeks[cell.row].indices.contains(cell.column) else { return nil }
+        return weeks[cell.row][cell.column].date
+    }
+}
+
+extension SmallMonth {
+    /// The day under a point in the month's rows of days over `size`, the rows `gap` points
+    /// apart. Nil outside them; with `clamped`, the nearest day on their edge. A blank cell
+    /// before the month reads as its first day with `clamped`, one after it as its last.
+    public func day(under point: CGPoint, in size: CGSize, gap: CGFloat = 0, clamped: Bool = false) -> Date? {
+        guard let cell = gridCell(
+            under: point, in: size, rows: weeks.count, columns: weeks.first?.count ?? 7, gap: gap, clamped: clamped
+        ), weeks[cell.row].indices.contains(cell.column) else { return nil }
+        if let day = weeks[cell.row][cell.column] { return day.date }
+        guard clamped else { return nil }
+        let before = weeks[cell.row][cell.column...].contains { $0 != nil } && cell.row == weeks.firstIndex { $0.contains { $0 != nil } }
+        return (before ? days.first : days.last)?.date
     }
 }
 
