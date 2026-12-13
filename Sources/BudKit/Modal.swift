@@ -26,6 +26,7 @@ enum Modal: Hashable, Identifiable {
     case calendars(account: String)
     case connectLinear
     case connectGitHub
+    case connectClickUp
     /// The keyboard shortcuts sheet: every command and its key, from the help button or its key.
     case shortcuts
     /// The bud menu's Move to…, Tag… and Choose an emoji…: one presenter for every row that
@@ -47,6 +48,7 @@ enum Modal: Hashable, Identifiable {
     static let connectLinearID = UUID(uuidString: "00000000-0000-0000-0000-0000000000C3")!
     static let calendarsID = UUID(uuidString: "00000000-0000-0000-0000-0000000000C4")!
     static let connectGitHubID = UUID(uuidString: "00000000-0000-0000-0000-0000000000C5")!
+    static let connectClickUpID = UUID(uuidString: "00000000-0000-0000-0000-0000000000C6")!
     static let shortcutsID = UUID(uuidString: "00000000-0000-0000-0000-0000000000A1")!
 
     var id: UUID {
@@ -67,6 +69,7 @@ enum Modal: Hashable, Identifiable {
         case .calendars: return Self.calendarsID
         case .connectLinear: return Self.connectLinearID
         case .connectGitHub: return Self.connectGitHubID
+        case .connectClickUp: return Self.connectClickUpID
         case .shortcuts: return Self.shortcutsID
         case .moveTo(let id), .tag(let id), .emoji(let id): return id
         }
@@ -210,6 +213,8 @@ struct ModalHost: View {
                 ConnectTokenSheet(sources: .shared, kind: .linear, close: { store.modal = .settings })
             case .connectGitHub:
                 ConnectTokenSheet(sources: .shared, kind: .github, close: { store.modal = .settings })
+            case .connectClickUp:
+                ConnectTokenSheet(sources: .shared, kind: .clickup, close: { store.modal = .settings })
             case .shortcuts: ShortcutSheet(layout: store.keys, close: { store.modal = nil }, dayFace: store.dayFace)
             case .moveTo(let id):
                 if let bud = store.tree.bud(id) {

@@ -74,6 +74,7 @@ public struct SettingsView: View {
                 case let .calendars(account): ConnectCalendarSheet(sources: .shared, account: account, close: { local = nil })
                 case .connectLinear: ConnectTokenSheet(sources: .shared, kind: .linear, close: { local = nil })
                 case .connectGitHub: ConnectTokenSheet(sources: .shared, kind: .github, close: { local = nil })
+                case .connectClickUp: ConnectTokenSheet(sources: .shared, kind: .clickup, close: { local = nil })
                 default: EmptyView()
                 }
             }

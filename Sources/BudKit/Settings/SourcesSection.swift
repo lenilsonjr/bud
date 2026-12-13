@@ -15,23 +15,25 @@ struct SourcesSection: View {
             ForEach(sources.accounts) { account in
                 row(account)
             }
-            // One row where the card is wide, two rows of two on a phone, one a row where even
-            // two do not fit, so no label is cut short.
+            // One row where the card is wide, three then two where it is not, one a row where
+            // even those do not fit, so no label is cut short.
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) {
                     mailButton
                     calendarButton
                     linearButton
                     gitHubButton
+                    clickUpButton
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 8) {
                         mailButton
                         calendarButton
+                        linearButton
                     }
                     HStack(spacing: 8) {
-                        linearButton
                         gitHubButton
+                        clickUpButton
                     }
                 }
                 VStack(alignment: .leading, spacing: 8) {
@@ -39,6 +41,7 @@ struct SourcesSection: View {
                     calendarButton
                     linearButton
                     gitHubButton
+                    clickUpButton
                 }
             }
             .buttonStyle(.budSecondary)
@@ -66,6 +69,12 @@ struct SourcesSection: View {
     private var gitHubButton: some View {
         Button { present(.connectGitHub) } label: {
             BudButtonLabel(title: "Connect GitHub…", systemImage: SoilView.symbol(.github))
+        }
+    }
+
+    private var clickUpButton: some View {
+        Button { present(.connectClickUp) } label: {
+            BudButtonLabel(title: "Connect ClickUp…", systemImage: SoilView.symbol(.clickup))
         }
     }
 
@@ -328,7 +337,7 @@ struct ConnectCalendarSheet: View {
     }
 }
 
-/// Connect an account a token alone reads, Linear or GitHub: a name and the token, checked
+/// Connect an account a token alone reads, Linear, GitHub or ClickUp: a name and the token, checked
 /// before the account is added.
 struct ConnectTokenSheet: View {
     @ObservedObject var sources: SourceStore
@@ -397,13 +406,17 @@ public enum SourcesText {
     public static let calendarBody = "Bud reads the calendars you pick over CalDAV. Use an app password, not your account password."
     public static let linearBody = "Bud shows the open issues assigned to you. Make a personal API key in Linear under Settings › Security & access."
     public static let githubBody = "Bud shows pull requests waiting for your review, issues assigned to you and your open pull requests. Make a fine-grained personal access token on GitHub under Settings › Developer settings, with read access to issues and pull requests."
+    public static let clickupBody = "Bud shows the open tasks assigned to you. Make a personal API token in ClickUp under Settings › Apps."
     public static let noCalendars = "No calendar with events was found there."
 
     /// The words of the sheet that connects an account with a token alone.
     public static func tokenSheet(_ kind: SourceKind) -> (title: String, body: String, field: String) {
         switch kind {
         case .github: return ("Connect GitHub", githubBody, "Personal access token")
-        default: return ("Connect Linear", linearBody, "Personal API key")
+        case .linear: return ("Connect Linear", linearBody, "Personal API key")
+        case .clickup: return ("Connect ClickUp", clickupBody, "Personal API token")
+        // Mail and calendars ask for more than a token and have sheets of their own.
+        case .mail, .calendar: return ("Connect \(kind.name)", "", "Token")
         }
     }
     /// The servers most people use, ready to pick.
