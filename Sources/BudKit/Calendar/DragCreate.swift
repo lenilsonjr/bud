@@ -47,45 +47,30 @@ public enum DragCreate {
             top + CGFloat(minutes - firstHour * 60) * perMinute
         }
 
-        /// The slot the ghost draws while the pointer is at `current`, pressed at `press`: on the
-        /// column the press was in, from the earlier of the two minutes snapped to the quarter
-        /// hour to the later rounded up to the next quarter, never under one step. Dragging up
-        /// past the press moves the start, the end staying where the press was. Nil with no days
-        /// or before the pointer has moved `threshold` up or down.
-        public func drawing(from press: CGPoint, to current: CGPoint) -> HourSlot? {
+        /// The slot a drag pressed at `press` spans with the pointer at `current`: on the column
+        /// the press was in, from the earlier of the two minutes snapped to the quarter hour to
+        /// the later rounded up to the next quarter, kept inside the hours drawn. Dragging up past
+        /// the press moves the start, the end staying where the press was. What the ghost draws
+        /// and what letting go makes are this one slot. Nil with no days, before the pointer has
+        /// moved `threshold` up or down, or while the span snaps to under one step.
+        public func slot(from press: CGPoint, to current: CGPoint) -> HourSlot? {
             guard let column = column(atX: press.x), perMinute > 0 else { return nil }
             guard abs(current.y - press.y) >= DragCreate.threshold else { return nil }
             let (pressed, now) = (minutes(atY: press.y), minutes(atY: current.y))
             let (low, high) = (min(pressed, now), max(pressed, now))
-            let start = min(max(0, HourSlot.snapped(low)), 24 * 60 - HourSlot.step)
-            let up = (high + HourSlot.step - 1) / HourSlot.step * HourSlot.step
-            let end = min(24 * 60, max(start + HourSlot.step, up))
+            let last = min(24, lastHour) * 60
+            let start = max(firstHour * 60, min(HourSlot.snapped(low), last - HourSlot.step))
+            let end = min(last, (high + HourSlot.step - 1) / HourSlot.step * HourSlot.step)
+            guard end - start >= HourSlot.step else { return nil }
             return HourSlot(day: days[column], start: start, length: end - start)
         }
-
-        /// The slot a drag makes when it lets go at `current`: the one it drew, or nil when the
-        /// pointer travelled less than one step of minutes, which opens nothing.
-        public func made(from press: CGPoint, to current: CGPoint) -> HourSlot? {
-            guard abs(minutes(atY: current.y) - minutes(atY: press.y)) >= HourSlot.step else { return nil }
-            return drawing(from: press, to: current)
-        }
     }
 
-    /// The days a drag over a grid spans, pressed on `press` and now on `current`: first to
-    /// last, whichever way it went, as midnights. Nil while it stays on one day.
-    public static func days(from press: Date, to current: Date, calendar: Calendar) -> ClosedRange<Date>? {
-        let (a, b) = (calendar.startOfDay(for: press), calendar.startOfDay(for: current))
-        guard a != b else { return nil }
-        return min(a, b)...max(a, b)
-    }
-
-    /// The cell under `point` in rows of `columns` cells across `width`, each row `pitch` points
-    /// below the last, kept to the `rows` drawn.
-    public static func cell(at point: CGPoint, width: CGFloat, columns: Int, pitch: CGFloat, rows: Int) -> (row: Int, column: Int)? {
-        guard width > 0, pitch > 0, columns > 0, rows > 0 else { return nil }
-        let column = min(columns - 1, max(0, Int(point.x / (width / CGFloat(columns)))))
-        let row = min(rows - 1, max(0, Int(point.y / pitch)))
-        return (row, column)
+    /// The days a drag over a grid spans, pressed on `press` and now on `current`, each a
+    /// cell's own midnight: first to last, whichever way it went. Nil while it stays on one day.
+    public static func days(from press: Date, to current: Date) -> ClosedRange<Date>? {
+        guard press != current else { return nil }
+        return min(press, current)...max(press, current)
     }
 
     /// The spot a span of days opens on: its first day through its last.

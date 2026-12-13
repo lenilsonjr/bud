@@ -237,7 +237,7 @@ struct DayColumnView: View {
     /// The slot a to-do over the hours would land in.
     @State private var hovering: HourSlot? = nil
     /// The slot a drag across the empty hours spans while it moves.
-    @State private var making: HourSlot? = nil
+    @GestureState private var making: HourSlot? = nil
     /// Told while a block is in hand, so the calendar does not page under it; nil on the rail.
     @Environment(\.calendarCarry) private var carryMark
     /// Whether a block is in hand; it resets when the carry ends or is cancelled.
@@ -324,7 +324,7 @@ struct DayColumnView: View {
                 }
                 if let slot = making {
                     let top = y(slot.start, span: span)
-                    GhostSlot(slot: slot, line: DragCreate.line(slot))
+                    GhostSlot(slot: slot)
                         .frame(width: max(10, width - 2), height: max(16, y(slot.start + slot.length, span: span) - top - 2))
                         .offset(x: gutter, y: top + 1)
                         .allowsHitTesting(false)
@@ -546,14 +546,13 @@ private struct RailHourDrop: ViewModifier {
 }
 
 /// The slot a to-do over the hours would land in, or a drag across them would make: a leaf
-/// outline with the time it would take. `line` writes the time instead of the hyphened range.
+/// outline with the time range it would take, "10:00–11:30".
 struct GhostSlot: View {
     let slot: HourSlot
-    var line: String? = nil
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Radius.chip, style: .continuous)
-        Text(line ?? "\(CalendarDays.time(slot.start))-\(CalendarDays.time(slot.start + slot.length))")
+        Text(DragCreate.line(slot))
             .textStyle(TextStyle(typeface: .mono, size: 11, weight: 500))
             .foregroundStyle(Theme.leaf)
             .padding(.leading, 10)

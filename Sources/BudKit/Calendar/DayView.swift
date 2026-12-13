@@ -129,7 +129,7 @@ struct HoursView: View {
     /// Whether a block is in hand; it resets when the carry ends or is cancelled.
     @GestureState private var holding = false
     /// The slot a drag across the empty hours spans while it moves.
-    @State private var making: HourSlot? = nil
+    @GestureState private var making: HourSlot? = nil
 
     static let topInset: CGFloat = 10
     static let minHourHeight: CGFloat = 44
@@ -227,7 +227,7 @@ struct HoursView: View {
             if let making, let column = plan.days.firstIndex(where: { plan.calendar.isDate($0.date, inSameDayAs: making.day) }) {
                 let room = min(columnWidth, blockWidth ?? columnWidth) - 2 * Self.blockInset
                 let top = y(making.start)
-                GhostSlot(slot: making, line: DragCreate.line(making))
+                GhostSlot(slot: making)
                     .frame(width: max(10, room - 2), height: max(14, y(making.start + making.length) - top - 2))
                     .offset(x: gutter + CGFloat(column) * columnWidth + Self.blockInset, y: top + 1)
                     .allowsHitTesting(false)

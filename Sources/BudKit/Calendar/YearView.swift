@@ -38,12 +38,8 @@ struct YearView: View {
 struct SmallMonthView: View {
     let month: SmallMonth
     let weekdays: [String]
-    @Environment(\.newTodoOpener) private var opener
-    @Environment(\.newEventOffered) private var events
     /// The days a drag across the month spans while it moves, lit as a landing is.
-    @State private var drawing: ClosedRange<Date>? = nil
-    /// How wide the rows of days are, for a drag to read the day under it.
-    @State private var rowsWidth: CGFloat = 0
+    @GestureState private var drawing: ClosedRange<Date>? = nil
 
     /// The board's measures: the row, the number's pill and the dot under it.
     static let rowHeight: CGFloat = 24
@@ -69,38 +65,41 @@ struct SmallMonthView: View {
                 }
             }
             .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: Self.rowGap) {
-                ForEach(Array(month.weeks.enumerated()), id: \.offset) { _, week in
-                    HStack(spacing: 0) {
-                        ForEach(Array(week.enumerated()), id: \.offset) { _, day in
-                            if let day {
-                                cell(day)
-                            } else {
-                                Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
+            GeometryReader { geo in
+                VStack(alignment: .leading, spacing: Self.rowGap) {
+                    ForEach(Array(month.weeks.enumerated()), id: \.offset) { _, week in
+                        HStack(spacing: 0) {
+                            ForEach(Array(week.enumerated()), id: \.offset) { _, day in
+                                if let day {
+                                    cell(day, size: geo.size)
+                                } else {
+                                    Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
+                                }
                             }
                         }
+                        .frame(height: Self.rowHeight)
                     }
-                    .frame(height: Self.rowHeight)
                 }
+                .frame(width: geo.size.width, alignment: .topLeading)
+                .coordinateSpace(name: Self.space)
             }
-            #if os(macOS)
-            .background {
-                GeometryReader { geo in
-                    Color.clear
-                        .onAppear { rowsWidth = geo.size.width }
-                        .onChange(of: geo.size.width) { _, width in rowsWidth = width }
-                }
-            }
-            .coordinateSpace(name: Self.space)
-            #endif
+            .frame(height: Self.rowsHeight(month.weeks.count))
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(month.title)
     }
 
-    private func cell(_ day: SmallMonth.Day) -> some View {
-        VStack(spacing: 1) {
+    /// How tall `rows` rows of days stand with the room between them.
+    static func rowsHeight(_ rows: Int) -> CGFloat {
+        CGFloat(rows) * rowHeight + CGFloat(max(0, rows - 1)) * rowGap
+    }
+
+    /// A day: its number over its dot, shaded where a long bud crosses it, lit while a drag
+    /// spans it. `size` is the rows of days a drag from it reads.
+    private func cell(_ day: SmallMonth.Day, size: CGSize) -> some View {
+        let lit = drawing?.contains(day.date) == true
+        return VStack(spacing: 1) {
             Text("\(day.number)")
                 .textStyle(TextStyle(typeface: .text, size: 10, weight: day.isToday ? 700 : 500))
                 .foregroundStyle(day.isToday ? Theme.onLeaf : day.isPast ? Theme.text3 : Theme.text)
@@ -111,52 +110,14 @@ struct SmallMonthView: View {
                 .frame(width: Self.dotSize, height: Self.dotSize)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(lit(day) ? Theme.leafFill : day.shade.map { Color($0.soft) } ?? .clear)
-        .overlay { if lit(day) { Rectangle().strokeBorder(Theme.leafLine, lineWidth: 1) } }
-        .newTodoSpot(NewTodoHere(day: day.date))
-        #if os(macOS)
-        .gesture(drawSpan)
-        #endif
+        .background(lit ? Theme.leafFill : day.shade.map { Color($0.soft) } ?? .clear)
+        .overlay { if lit { Rectangle().strokeBorder(Theme.leafLine, lineWidth: 1) } }
+        .newTodoSpot(NewTodoHere(day: day.date), days: DaySpanDrag(
+            space: Self.space, day: { [month = month] in month.day(under: $0, in: size, gap: Self.rowGap, clamped: true) }, drawing: $drawing
+        ))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label(day))
     }
-
-    /// Whether the day is inside the span a drag is drawing.
-    private func lit(_ day: SmallMonth.Day) -> Bool {
-        drawing?.contains(day.date) == true
-    }
-
-    #if os(macOS)
-    /// The press and drag across the month's days: the days it spans light while it moves;
-    /// letting go over another day opens the event sheet all day across them, or the to-do
-    /// sheet on the first with no calendar account. It stays inside the month it began in; a
-    /// drag that stays on its day opens nothing.
-    private var drawSpan: some Gesture {
-        let (weeks, width, calendar) = (month.weeks, rowsWidth, opener?.calendar ?? .current)
-        func day(at point: CGPoint) -> Date? {
-            guard let cell = DragCreate.cell(
-                at: point, width: width, columns: weeks.first?.count ?? 7, pitch: Self.rowHeight + Self.rowGap, rows: weeks.count
-            ), weeks[cell.row].indices.contains(cell.column) else { return nil }
-            return weeks[cell.row][cell.column]?.date
-        }
-        func span(_ value: DragGesture.Value) -> ClosedRange<Date>? {
-            guard let press = day(at: value.startLocation), let now = day(at: value.location) else { return drawing }
-            return DragCreate.days(from: press, to: now, calendar: calendar)
-        }
-        return DragGesture(minimumDistance: DragCreate.threshold, coordinateSpace: .named(Self.space))
-            .onChanged { value in
-                guard opener != nil else { return }
-                let days = span(value)
-                if drawing != days { drawing = days }
-            }
-            .onEnded { value in
-                let days = span(value)
-                drawing = nil
-                guard let opener, let days else { return }
-                opener.open(DragCreate.here(days), as: events ? .event : .todo)
-            }
-    }
-    #endif
 
     /// "3, today, a bud", as a reader hears a day.
     private func label(_ day: SmallMonth.Day) -> String {
