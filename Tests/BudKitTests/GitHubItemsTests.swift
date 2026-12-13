@@ -144,6 +144,9 @@ final class GitHubItemsTests: XCTestCase {
         XCTAssertEqual(SourcesText.tokenSheet(.github).field, "Personal access token")
         XCTAssertEqual(SourcesText.tokenSheet(.linear).title, "Connect Linear")
         XCTAssertEqual(SourcesText.tokenSheet(.linear).field, "Personal API key")
+        XCTAssertEqual(SourcesText.tokenSheet(.clickup).title, "Connect ClickUp")
+        XCTAssertEqual(SourcesText.tokenSheet(.clickup).body, SourcesText.clickupBody)
+        XCTAssertEqual(SourcesText.tokenSheet(.clickup).field, "Personal API token")
     }
 
     func testARefusedTokenSaysSo() async {
