@@ -15,8 +15,9 @@ struct SourcesSection: View {
             ForEach(sources.accounts) { account in
                 row(account)
             }
-            // One row where the card is wide, three then two where it is not, one a row where
-            // even those do not fit, so no label is cut short.
+            // One row where the card is wide, three then two where it is not, then two a row as
+            // on the Settings card and a phone, one a row where even two do not fit, so no label
+            // is cut short.
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) {
                     mailButton
@@ -35,6 +36,17 @@ struct SourcesSection: View {
                         gitHubButton
                         clickUpButton
                     }
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        mailButton
+                        calendarButton
+                    }
+                    HStack(spacing: 8) {
+                        linearButton
+                        gitHubButton
+                    }
+                    clickUpButton
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     mailButton
