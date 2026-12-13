@@ -333,8 +333,10 @@ struct NewTodoHost: ViewModifier {
 /// to-do here, and New event here when a calendar account is read; an option-click on a Mac
 /// opens the to-do sheet at once, an option-shift-click the event sheet. A day cell names its one
 /// spot; a stretch of hours or days reads the spot under the point with `read`, nil where there
-/// is none. Blocks drawn over the stretch keep their own menu. Nothing outside a host, or in a
-/// still picture.
+/// is none. On a Mac a stretch of `hours` also takes a press and drag: `making` holds the slot
+/// it spans while it moves, and letting go opens the event sheet on it, or the to-do sheet with
+/// no calendar account. Blocks drawn over the stretch keep their own menu and gestures. Nothing
+/// outside a host, or in a still picture.
 struct NewTodoSpot: ViewModifier {
     @Environment(\.newTodoOpener) private var opener
     @Environment(\.stillPicture) private var still
@@ -342,6 +344,10 @@ struct NewTodoSpot: ViewModifier {
     /// The cell's one spot; nil for a stretch read by the point.
     var fixed: NewTodoHere? = nil
     var read: ((CGPoint) -> NewTodoHere?)? = nil
+    /// The hours a drag across the stretch reads its slot from; nil takes no drag.
+    var hours: DragCreate.Hours? = nil
+    /// The slot a drag spans while it moves, for the view to draw.
+    var making: Binding<HourSlot?>? = nil
     #if os(macOS)
     /// Where the pointer last was, for the menu to read when it is chosen. A class, so the
     /// pointer moving draws nothing again.
@@ -399,6 +405,25 @@ struct NewTodoSpot: ViewModifier {
             .gesture(SpatialTapGesture().modifiers([.option, .shift]).onEnded { value in
                 if events, let here = read(value.location) { opener.open(here, as: .event) }
             })
+            .gesture(drawing(read: read, opener: opener), including: hours == nil ? .subviews : .all)
+    }
+
+    /// The press and drag that draws a slot across empty hours and opens the sheet on it.
+    private func drawing(read: @escaping (CGPoint) -> NewTodoHere?, opener: NewTodoOpener) -> some Gesture {
+        let (hours, making, events) = (hours, making, events)
+        return DragGesture(minimumDistance: DragCreate.threshold)
+            .onChanged { value in
+                guard let hours, read(value.startLocation) != nil else { return }
+                let slot = hours.drawing(from: value.startLocation, to: value.location)
+                if making?.wrappedValue != slot { making?.wrappedValue = slot }
+            }
+            .onEnded { value in
+                making?.wrappedValue = nil
+                guard let hours, read(value.startLocation) != nil, let slot = hours.made(from: value.startLocation, to: value.location) else {
+                    return
+                }
+                opener.open(NewTodoHere(slot), as: events ? .event : .todo)
+            }
     }
     #else
     private func stretch(_ content: Content, read: @escaping (CGPoint) -> NewTodoHere?, opener: NewTodoOpener) -> some View {
@@ -500,6 +525,15 @@ extension View {
 
     /// Makes this an empty stretch whose spots offer New to-do here, read from the point.
     func newTodoSpot(_ read: @escaping (CGPoint) -> NewTodoHere?) -> some View { modifier(NewTodoSpot(read: read)) }
+
+    /// Makes this an empty stretch of `hours` whose spots offer New to-do here, read from the
+    /// point, and on a Mac a press and drag across it makes the slot it spans, held in `making`
+    /// while it moves.
+    func newTodoSpot(
+        hours: DragCreate.Hours, making: Binding<HourSlot?>, _ read: @escaping (CGPoint) -> NewTodoHere?
+    ) -> some View {
+        modifier(NewTodoSpot(read: read, hours: hours, making: making))
+    }
 
     /// Makes this an empty day cell that offers New to-do here on its day.
     func newTodoSpot(_ here: NewTodoHere) -> some View { modifier(NewTodoSpot(fixed: here)) }

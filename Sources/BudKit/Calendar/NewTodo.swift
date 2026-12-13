@@ -148,22 +148,29 @@ public struct NewTodoHere: Equatable, Sendable {
     public let day: Date
     /// Minutes from midnight for a spot in the hours; nil for a day cell with no hours.
     public let start: Int?
+    /// Minutes, for a span drawn across the hours; nil takes the hour a spot offers.
+    public let length: Int?
+    /// The last day of a span drawn across days, a midnight after `day`; nil for one day.
+    public let lastDay: Date?
 
-    public init(day: Date, start: Int? = nil) {
+    public init(day: Date, start: Int? = nil, length: Int? = nil, lastDay: Date? = nil) {
         self.day = day
         self.start = start
+        self.length = length
+        self.lastDay = lastDay
     }
 
-    /// The spot a drop slot names: its day and its start.
+    /// The spot a slot names: its day, its start and its length.
     public init(_ slot: HourSlot) {
-        self.init(day: slot.day, start: slot.start)
+        self.init(day: slot.day, start: slot.start, length: slot.length)
     }
 
-    /// The draft the sheet opens with: an hour from the spot's start, kept inside the day as a
-    /// drop is; a day cell with no hours reads as New to-do does on that day.
+    /// The draft the sheet opens with: from the spot's start for its length, or an hour when it
+    /// has none, kept inside the day as a drop is; a day cell with no hours reads as New to-do
+    /// does on that day.
     public func draft(now: Date, calendar: Calendar) -> NewTodoDraft {
         guard let start else { return .on(day, now: now, calendar: calendar) }
-        return NewTodoDraft(slot: .drop(on: day, at: start, length: HourSlot.defaultLength, calendar: calendar))
+        return NewTodoDraft(slot: .drop(on: day, at: start, length: length ?? HourSlot.defaultLength, calendar: calendar))
     }
 
     /// The spot as the menu's preview writes it: "Tue 3 Nov 14:00", or "Tue 3 Nov" with no

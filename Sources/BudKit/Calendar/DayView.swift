@@ -128,6 +128,8 @@ struct HoursView: View {
     @Environment(\.calendarCarry) private var carryMark
     /// Whether a block is in hand; it resets when the carry ends or is cancelled.
     @GestureState private var holding = false
+    /// The slot a drag across the empty hours spans while it moves.
+    @State private var making: HourSlot? = nil
 
     static let topInset: CGFloat = 10
     static let minHourHeight: CGFloat = 44
@@ -171,11 +173,14 @@ struct HoursView: View {
             ForEach(1..<max(1, plan.days.count), id: \.self) { index in
                 Theme.line.frame(width: 1, height: height).offset(x: gutter + CGFloat(index) * columnWidth)
             }
-            // The empty hours offer New to-do here at the slot a drop there would take; the
-            // blocks over them keep their own menu.
+            // The empty hours offer New to-do here at the slot a drop there would take, and a
+            // drag across them makes the slot it spans; the blocks over them keep their own menu.
             Color.clear
                 .frame(width: max(0, width - gutter), height: height)
-                .newTodoSpot { point in
+                .newTodoSpot(hours: DragCreate.Hours(
+                    days: plan.days.map(\.date), width: max(0, width - gutter), top: Self.topInset,
+                    perMinute: HourSlot.perMinute(span: span, hours: plan.hourCount), firstHour: plan.firstHour, lastHour: plan.lastHour
+                ), making: $making) { point in
                     plan.slot(
                         atX: point.x, width: width - gutter, fraction: Double((point.y - Self.topInset) / span), length: HourSlot.defaultLength
                     ).map { NewTodoHere($0) }
@@ -216,6 +221,14 @@ struct HoursView: View {
                 HourBlock(block: block, tall: tall)
                     .overlay(RoundedRectangle(cornerRadius: Radius.chip, style: .continuous).stroke(Theme.leaf, lineWidth: 1.5))
                     .frame(width: max(10, room - 2), height: tall)
+                    .offset(x: gutter + CGFloat(column) * columnWidth + Self.blockInset, y: top + 1)
+                    .allowsHitTesting(false)
+            }
+            if let making, let column = plan.days.firstIndex(where: { plan.calendar.isDate($0.date, inSameDayAs: making.day) }) {
+                let room = min(columnWidth, blockWidth ?? columnWidth) - 2 * Self.blockInset
+                let top = y(making.start)
+                GhostSlot(slot: making, line: DragCreate.line(making))
+                    .frame(width: max(10, room - 2), height: max(14, y(making.start + making.length) - top - 2))
                     .offset(x: gutter + CGFloat(column) * columnWidth + Self.blockInset, y: top + 1)
                     .allowsHitTesting(false)
             }

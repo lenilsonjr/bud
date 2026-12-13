@@ -46,10 +46,17 @@ public struct NewEventDraft: Equatable, Sendable {
         notes = event.notes ?? ""
     }
 
-    /// A fresh draft at a spot: the slot New to-do here would take there, an hour long, in the
-    /// first of the calendars, the one last written to.
+    /// A fresh draft at a spot: the slot New to-do here would take there, the spot's length or
+    /// an hour, in the first of the calendars, the one last written to. A spot that spans days
+    /// is all day, from its day through its last.
     public static func at(_ here: NewTodoHere, calendars: [SourceStore.EventCalendar], now: Date, calendar: Calendar) -> NewEventDraft {
-        NewEventDraft(calendar: calendars.first?.id, slot: here.draft(now: now, calendar: calendar).slot)
+        var draft = NewEventDraft(calendar: calendars.first?.id, slot: here.draft(now: now, calendar: calendar).slot)
+        if let last = here.lastDay {
+            draft.allDay = true
+            draft.setDay(here.day, calendar: calendar)
+            draft.lastDay = max(draft.slot.day, calendar.startOfDay(for: last))
+        }
+        return draft
     }
 
     /// The title as it is written.
