@@ -65,6 +65,29 @@ final class LiveRulesTests: XCTestCase {
         XCTAssertNil(SourceMark(fromState: nil))
         XCTAssertNil(SourceMark(fromState: " "))
     }
+
+    func testAClickUpTaskClosesTheToDoAndReopensIt() {
+        let open = SourceItem(id: "86a", title: "Order the sticker run", detail: "Merch · In progress", todo: true)
+        var closed = open
+        closed.detail = "Merch · Complete"
+        closed.todo = false
+        let bud = Bud(text: "Order the sticker run", state: .open, body: "Merch · In progress", from: "clickup:86a")
+        let shut = LiveRules.changes(for: bud, kind: .clickup, sighting: .seen(closed), last: SourceSnapshot(open, kind: .clickup), now: now)
+        XCTAssertEqual(shut.changes, [.body("Merch · Complete"), .state(.done), .mark("closed \(stamp)")])
+        let done = Bud(text: "Order the sticker run", state: .done, body: "Merch · Complete", from: "clickup:86a", fromState: "closed")
+        let back = LiveRules.changes(for: done, kind: .clickup, sighting: .seen(open), last: shut.seen, now: now)
+        XCTAssertEqual(back.changes, [.body("Merch · In progress"), .state(.open), .mark("reopened \(stamp)")])
+    }
+
+    func testAClickUpTaskMovesItsDueDate() {
+        let day = Date(timeIntervalSince1970: 1_800_000_000)
+        let task = SourceItem(id: "86a", title: "Order the sticker run", date: day, todo: true)
+        var moved = task
+        moved.date = day.addingTimeInterval(86_400)
+        let bud = Bud(text: "Order the sticker run", state: .open, from: "clickup:86a")
+        let result = LiveRules.changes(for: bud, kind: .clickup, sighting: .seen(moved), last: SourceSnapshot(task, kind: .clickup), now: now)
+        XCTAssertEqual(result.changes, [.due(moved.date), .mark("moved \(stamp)")])
+    }
 }
 
 final class LiveRulesCatchUpTests: XCTestCase {

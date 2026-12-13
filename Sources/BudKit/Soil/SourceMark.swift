@@ -45,7 +45,7 @@ public enum SourceRowText {
         return (SourceKind(rawValue: String(from[..<colon])), String(from[from.index(after: colon)...]))
     }
 
-    /// The source's name: Mail, Calendar, GitHub, Linear, or the key's own prefix.
+    /// The source's name: Mail, Calendar, GitHub, Linear, ClickUp, or the key's own prefix.
     public static func name(_ from: String) -> String {
         if let kind = origin(from).kind { return kind.name }
         return from.split(separator: ":").first.map(String.init) ?? from
@@ -90,14 +90,14 @@ public enum SourceRowText {
     public static func open(from: String) -> String { "Open in \(name(from))" }
 
     /// The page fields a source owns, which carry "from <source>": the title always, then
-    /// State for mail, GitHub and Linear, When for a calendar, Due for Linear.
+    /// State for mail, GitHub, Linear and ClickUp, When for a calendar, Due for Linear and ClickUp.
     public static func owns(_ field: Field, from: String) -> Bool {
         guard let kind = origin(from).kind else { return false }
         switch field {
         case .title: return true
         case .state: return kind != .calendar
         case .when: return kind == .calendar
-        case .due: return kind == .linear
+        case .due: return kind == .linear || kind == .clickup
         }
     }
 

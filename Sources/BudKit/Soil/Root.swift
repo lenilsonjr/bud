@@ -34,7 +34,8 @@ public struct Root: Hashable, Sendable, Identifiable {
 
     /// Soonest first. Mail: unread, then newest. Calendar: the next event, then what has passed,
     /// latest first. GitHub: review requests, then assigned issues, then your own pull requests,
-    /// newest first in each. Linear: due date, then priority, undated and unprioritized last.
+    /// newest first in each. Linear and ClickUp: due date, then priority, undated and unprioritized
+    /// last.
     public static func order(_ items: [SourceItem], kind: SourceKind, now: Date) -> [SourceItem] {
         let distant = Date.distantPast
         return items.sorted { a, b in
@@ -52,7 +53,7 @@ public struct Root: Hashable, Sendable, Identifiable {
                 let ra = a.role ?? .mine, rb = b.role ?? .mine
                 if ra != rb { return ra < rb }
                 if a.date != b.date { return (a.date ?? distant) > (b.date ?? distant) }
-            case .linear:
+            case .linear, .clickup:
                 if a.date != b.date {
                     guard let da = a.date else { return false }
                     guard let db = b.date else { return true }
@@ -80,7 +81,7 @@ public struct Root: Hashable, Sendable, Identifiable {
             guard let date = item.date else { return false }
             return date >= now && date.timeIntervalSince(now) <= 3600
         case .github: return item.role == .reviewRequest
-        case .linear:
+        case .linear, .clickup:
             if item.priority == 1 { return true }
             guard let date = item.date else { return false }
             return date.timeIntervalSince(now) <= 86_400

@@ -23,6 +23,10 @@ extension SourceAccount {
                 SourceItem(id: "PRJ-12", title: "Pick the launch date", date: ahead(20 * 60), priority: 2, todo: true),
                 SourceItem(id: "PRJ-18", title: "Write the welcome email", priority: 3, todo: true),
             ]),
+            SourceAccount(id: "sample-clickup", kind: .clickup, name: "ClickUp", items: [
+                SourceItem(id: "86abc1de2", title: "Order the sticker run", detail: "Merch · In progress", date: ahead(3 * 24 * 60), priority: 3, todo: true),
+                SourceItem(id: "86abc1de7", title: "Book the launch photographer", detail: "Launch · To do", priority: 1, todo: true),
+            ]),
         ]
     }
 }
