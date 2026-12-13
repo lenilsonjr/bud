@@ -19,6 +19,27 @@ public enum SourceKind: String, CaseIterable, Codable, Sendable {
     public func key(_ id: String) -> String { "\(rawValue):\(id)" }
 }
 
+/// A source that reads the items assigned to you as a window and can say whether anything
+/// changed since an update, as Linear and ClickUp do. A session is what one read asks with,
+/// fetched once for both.
+protocol TrackedSource: Sendable {
+    associatedtype Session: Sendable
+    func session() async throws -> Session
+    func changed(since: Date, in session: Session) async throws -> Date?
+    func window(in session: Session) async throws -> (items: [SourceItem], updated: Date?)
+}
+
+extension ClickUpTasks: TrackedSource {}
+
+extension LinearIssues: TrackedSource {
+    /// Linear's queries need nothing first.
+    struct Session: Sendable {}
+
+    func session() async throws -> Session { Session() }
+    func changed(since: Date, in _: Session) async throws -> Date? { try await changed(since: since) }
+    func window(in _: Session) async throws -> (items: [SourceItem], updated: Date?) { try await window() }
+}
+
 /// Instants as sources write them, read with formatters made once.
 public enum SourceDates {
     private static let fractional: ISO8601DateFormatter = {
