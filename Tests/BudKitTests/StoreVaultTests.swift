@@ -505,7 +505,7 @@ final class StoreVaultTests: XCTestCase {
         let (store, vault) = await loaded()
         let before = try await vault.snapshot()
         store.sources = SourceAccount.samples()
-        XCTAssertEqual(store.roots().count, 4)
+        XCTAssertEqual(store.roots().count, 5)
         await store.reload()
         await store.settle()
         let after = try await vault.snapshot()
@@ -727,6 +727,32 @@ final class StoreVaultTests: XCTestCase {
         XCTAssertTrue(now.fromState?.hasPrefix("closed ") ?? false)
         record = try await vault.snapshot().first { $0.from == "linear:ENG-41" }
         XCTAssertEqual(record?.state, .done)
+    }
+
+    func testAPlantedClickUpTaskCarriesItsDueDateAndListAndIsTickedWhenClosed() async throws {
+        let (store, vault) = await loaded()
+        let due = Calendar.current.startOfDay(for: Date(timeIntervalSince1970: 1_794_268_800))
+        let clickup = SourceAccount(id: "cu", kind: .clickup, name: "Work")
+        let task = SourceItem(id: "86a", title: "Order the sticker run", detail: "Merch · In progress", date: due, priority: 3, todo: true)
+        let bud = store.plant(task, from: clickup, at: .inbox)
+        await store.settle()
+        let record = try await vault.snapshot().first { $0.from == "clickup:86a" }
+        XCTAssertEqual(record?.kind, .todo)
+        XCTAssertEqual(store.tree.bud(bud.id)?.due, due)
+        XCTAssertEqual(record?.body.trimmingCharacters(in: .whitespacesAndNewlines), "Merch · In progress")
+
+        // The task was closed: it left the window and is looked up by its id.
+        let soil = SourceStore(
+            defaults: UserDefaults(suiteName: "live-\(UUID().uuidString)")!, tokens: MemoryTokens(),
+            http: ScriptedHTTP([(ClickUpReplies.user, 200), (ClickUpReplies.teams("1"), 200), (ClickUpReplies.page(), 200)], routes: [
+                "/api/v2/task/86a": (ClickUpReplies.task("86a", "Order the sticker run", status: "complete", type: "closed", due: "1794268800000"), 200),
+            ]))
+        await soil.connect(.clickup, name: "Work", token: "k")
+        await store.keepLive(soil)
+        await store.settle()
+        let now = try XCTUnwrap(store.tree.bud(bud.id))
+        XCTAssertTrue(now.isDone)
+        XCTAssertTrue(now.fromState?.hasPrefix("closed ") ?? false)
     }
 
     /// Waits for an undo's hop to the main actor and the write it queued.

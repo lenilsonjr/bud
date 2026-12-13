@@ -1086,10 +1086,10 @@ public final class BudStore: ObservableObject {
         }
         // A calendar owns the event's day: the bud starts with it.
         if account.kind == .calendar, let date = item.date { setWhen(id, date) }
-        // Linear and GitHub own the body: the team and state, or the repository and kind. Linear
-        // owns the issue's due date too.
-        if account.kind == .linear || account.kind == .github {
-            if account.kind == .linear, let date = item.date { setDue(id, date) }
+        // Linear, GitHub and ClickUp own the body: the team or list and state, or the repository
+        // and kind. Linear and ClickUp own the due date too.
+        if account.kind == .linear || account.kind == .github || account.kind == .clickup {
+            if account.kind == .linear || account.kind == .clickup, let date = item.date { setDue(id, date) }
             if let detail = item.detail { setBody(id, detail) }
         }
         lastSeen[key] = SourceSnapshot(item, kind: account.kind, at: now)

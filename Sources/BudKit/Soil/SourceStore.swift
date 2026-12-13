@@ -129,6 +129,8 @@ public final class SourceStore: ObservableObject {
     /// Each Linear account's newest update and when it was last read in full; read again after an
     /// hour anyway, since an issue taken off you no longer counts as an update to your issues.
     private var linearSeen: [String: (updated: Date?, at: Date)] = [:]
+    /// The same for each ClickUp account.
+    private var clickupSeen: [String: (updated: Date?, at: Date)] = [:]
     /// Each GitHub search's ETag and the items it last gave, by account and search, so a search
     /// that answers nothing changed keeps them.
     private var githubTags: [String: String] = [:]
@@ -467,11 +469,12 @@ public final class SourceStore: ObservableObject {
     // MARK: connecting with a token alone
 
     /// Checks a token of an account that needs nothing else, and hands back what it reads: the
-    /// Linear workspace, the GitHub login. Mail and calendars ask for more and have their own.
+    /// Linear workspace, the GitHub login, the ClickUp user. Mail and calendars ask for more and have their own.
     public func check(_ kind: SourceKind, token: String) async throws -> String {
         switch kind {
         case .linear: return try await LinearIssues(token: token, http: http).workspace()
         case .github: return try await GitHubItems(token: token, http: http).user()
+        case .clickup: return try await ClickUpTasks(token: token, http: http).user().name
         case .mail, .calendar: throw SourceError.unreadable("kind")
         }
     }
@@ -513,6 +516,7 @@ public final class SourceStore: ObservableObject {
         calendarListRead.remove(id)
         spanWaiting.remove(id)
         linearSeen[id] = nil
+        clickupSeen[id] = nil
         forgetGitHub(of: id)
         problems[id] = nil
         removed.insert(id)
@@ -630,6 +634,19 @@ public final class SourceStore: ObservableObject {
                 // The later of the two: a closed issue's update is newer than any open one's.
                 let updated = [newest, window.updated].compactMap { $0 }.max()
                 linearSeen[config.id] = (updated, now)
+            case .clickup:
+                // As Linear: a task taken off you is no update to your tasks, so an hour reads all.
+                let clickup = ClickUpTasks(token: token, http: http)
+                let now = clock()
+                var newest = clickupSeen[config.id]?.updated
+                if let last = clickupSeen[config.id], let since = last.updated, now.timeIntervalSince(last.at) < 3600 {
+                    guard let update = try await clickup.changed(since: since) else { break }
+                    newest = update
+                }
+                let window = try await clickup.window()
+                items[config.id] = window.items
+                let updated = [newest, window.updated].compactMap { $0 }.max()
+                clickupSeen[config.id] = (updated, now)
             case .github:
                 let github = GitHubItems(token: token, http: http)
                 var all: [SourceItem] = []
@@ -652,6 +669,7 @@ public final class SourceStore: ObservableObject {
             seen[config.id] = nil
             forgetCalendars(of: config.id)
             linearSeen[config.id] = nil
+            clickupSeen[config.id] = nil
             forgetGitHub(of: config.id)
         } catch {
             problems[config.id] = "Couldn't reach \(config.name). Bud will try again."
@@ -788,6 +806,11 @@ public final class SourceStore: ObservableObject {
                 // A closed issue or merged pull request leaves the searches but is still there to read.
                 await lookUp(left, of: kind, readable: readable, everyone: everyone, into: &found) { token, ids in
                     try await GitHubItems(token: token, http: http).issues(ids)
+                }
+            case .clickup:
+                // A closed or reassigned task leaves the window but is still there to read.
+                await lookUp(left, of: kind, readable: readable, everyone: everyone, into: &found) { token, ids in
+                    try await ClickUpTasks(token: token, http: http).tasks(ids)
                 }
             }
         }

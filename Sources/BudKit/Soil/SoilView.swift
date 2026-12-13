@@ -185,6 +185,8 @@ struct SoilView: View {
         case .calendar: return "calendar"
         case .github: return "chevron.left.forwardslash.chevron.right"
         case .linear: return "checklist"
+        // A placeholder until ClickUp has a glyph of its own.
+        case .clickup: return "c.square"
         }
     }
 }

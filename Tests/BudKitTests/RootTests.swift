@@ -89,7 +89,7 @@ final class RootTests: XCTestCase {
 
     func testTheSamplesAreReadyForPictures() {
         let roots = SourceAccount.samples(now: now).map { Root($0, now: now) }
-        XCTAssertEqual(roots.map(\.account.kind), [.mail, .calendar, .github, .linear])
+        XCTAssertEqual(roots.map(\.account.kind), [.mail, .calendar, .github, .linear, .clickup])
         XCTAssertEqual(roots[0].more, 2)
         XCTAssertTrue(roots[2].account.locked)
     }

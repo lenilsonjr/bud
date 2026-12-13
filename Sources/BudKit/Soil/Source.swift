@@ -2,7 +2,7 @@ import Foundation
 
 /// The kinds of source Bud reads. The raw value starts the `from` key a planted bud carries.
 public enum SourceKind: String, CaseIterable, Codable, Sendable {
-    case mail, calendar, github, linear
+    case mail, calendar, github, linear, clickup
 
     /// The name the soil shows when the account has none of its own.
     public var name: String {
@@ -11,6 +11,7 @@ public enum SourceKind: String, CaseIterable, Codable, Sendable {
         case .calendar: return "Calendar"
         case .github: return "GitHub"
         case .linear: return "Linear"
+        case .clickup: return "ClickUp"
         }
     }
 
@@ -46,7 +47,7 @@ public struct SourceItem: Hashable, Codable, Sendable, Identifiable {
     public var title: String
     /// The second line: a sender, a time, a repository.
     public var detail: String?
-    /// Mail: when it came. Calendar: when it starts. Linear: when it is due. GitHub: last update.
+    /// Mail: when it came. Calendar: when it starts. Linear and ClickUp: when it is due. GitHub: last update.
     public var date: Date?
     /// Calendar: when it ends.
     public var end: Date?
@@ -54,7 +55,7 @@ public struct SourceItem: Hashable, Codable, Sendable, Identifiable {
     public var unread: Bool
     /// GitHub only.
     public var role: Role?
-    /// Linear only: 1 urgent to 4 low; nil for none.
+    /// Linear and ClickUp only: 1 urgent to 4 low; nil for none.
     public var priority: Int?
     /// Whether it plants as a to-do: flagged mail, issues, pull requests.
     public var todo: Bool

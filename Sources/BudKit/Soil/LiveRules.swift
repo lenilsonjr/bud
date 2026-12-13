@@ -5,7 +5,7 @@ import Foundation
 /// next change at the source.
 public struct SourceSnapshot: Codable, Hashable, Sendable {
     public var title: String
-    /// Linear: the team and state the bud's body says.
+    /// Linear and ClickUp: the team or list and the state the bud's body says.
     public var detail: String?
     /// Not for GitHub: its last update moves with every comment, and no rule reads it.
     public var date: Date?
@@ -40,12 +40,12 @@ public enum Sighting: Equatable, Sendable {
 public enum LiveChange: Equatable, Sendable {
     case rename(String)
     case when(Date?)
-    /// Linear: the issue's due date.
+    /// Linear and ClickUp: the issue's or task's due date.
     case due(Date?)
-    /// Linear: the body that says the issue's team and state.
+    /// Linear and ClickUp: the body that says the issue's team, or the task's list, and state.
     case body(String)
-    /// Mail: flagged is an open to-do, unflagged after that is done. Linear and GitHub: completed,
-    /// merged or cancelled is done, reopened is open again.
+    /// Mail: flagged is an open to-do, unflagged after that is done. Linear, GitHub and ClickUp:
+    /// completed, merged, closed or cancelled is done, reopened is open again.
     case state(BudState)
     /// The bud's `from-state`; nil clears it.
     case mark(String?)
@@ -83,7 +83,7 @@ public enum LiveRules {
             changes.append(.when(item.date))
             mark = .some("moved \(stamp)")
         }
-        if kind == .linear, item.date != last.date {
+        if kind == .linear || kind == .clickup, item.date != last.date {
             changes.append(.due(item.date))
             mark = .some("moved \(stamp)")
         }
@@ -91,7 +91,7 @@ public enum LiveRules {
             changes.append(.state(item.todo ? .open : .done))
             mark = .some("\(item.todo ? "flagged" : "unflagged") \(stamp)")
         }
-        let tracked = kind == .linear || kind == .github
+        let tracked = kind == .linear || kind == .github || kind == .clickup
         if item.cancelled != last.cancelled {
             // An issue that went from cancelled to done is closed, not live.
             mark = .some(item.cancelled ? "cancelled" : tracked && !item.todo ? "closed \(stamp)" : nil)

@@ -34,6 +34,10 @@ final class SourceRowTextTests: XCTestCase {
         XCTAssertFalse(SourceRowText.owns(.state, from: "calendar:E-1"))
         XCTAssertTrue(SourceRowText.owns(.due, from: "linear:PRJ-1"))
         XCTAssertTrue(SourceRowText.owns(.state, from: "linear:PRJ-1"))
+        XCTAssertTrue(SourceRowText.owns(.due, from: "clickup:86abc1de2"))
+        XCTAssertTrue(SourceRowText.owns(.state, from: "clickup:86abc1de2"))
+        XCTAssertEqual(SourceRowText.title(from: "clickup:PRJ-12"), "From ClickUp · PRJ-12")
+        XCTAssertEqual(SourceRowText.open(from: "clickup:PRJ-12"), "Open in ClickUp")
         XCTAssertFalse(SourceRowText.owns(.due, from: "mail:M-1"))
         XCTAssertFalse(SourceRowText.owns(.title, from: "elsewhere:1"))
     }
