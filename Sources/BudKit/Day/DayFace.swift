@@ -152,7 +152,9 @@ struct DaySidebar: View {
             row("Today", glyph: "sun.max", item: item)
                 .budDropTarget { store.land($0, on: .today) }
         case .inbox:
+            // A bud dropped here moves into the Inbox, its day taken off.
             row("Inbox", glyph: "tray", item: item, count: SidebarItem.count(of: item, in: store.tree))
+                .budDropTarget { store.fileInInbox($0) }
         case .calendar: row("Calendar", glyph: "calendar", item: item)
         case .projects:
             // The gap between the views and the areas.

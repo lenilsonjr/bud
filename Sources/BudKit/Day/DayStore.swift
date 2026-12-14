@@ -100,12 +100,7 @@ extension BudStore {
     /// it stays on that page, holding `link` when it is a linked item.
     @discardableResult
     public func addToInbox(_ text: String, link: URL? = nil) -> Bud? {
-        guard let bud = add(text, todo: true, under: inboxID, link: link) else { return nil }
-        let id = bud.id
-        toasts.show(Undoable(message: "Added to the Inbox") { [weak self] in
-            Task { @MainActor in self?.remove(id) }
-        })
-        return bud
+        add(text, todo: true, under: inboxID, link: link, message: "Added to the Inbox")
     }
 
     /// What the Inbox page lists and its row counts, `Tree.inboxWaiting`. The children's index

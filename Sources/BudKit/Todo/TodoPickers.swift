@@ -26,11 +26,12 @@ extension BudStore {
         if body != bud.body { setBody(id, body) }
     }
 
-    /// A to-do typed in "Add a to-do", holding `link` when it is a linked item. The link is
-    /// only written to the to-do; nothing is asked of the service it points at.
+    /// A to-do typed in "Add a to-do", holding `link` when it is a linked item, its toast saying
+    /// `message` when given. The link is only written to the to-do; nothing is asked of the
+    /// service it points at.
     @discardableResult
-    public func add(_ title: String, todo: Bool, under parent: UUID, link: URL?) -> Bud? {
-        guard let bud = add(title, todo: todo, under: parent) else { return nil }
+    public func add(_ title: String, todo: Bool, under parent: UUID, link: URL?, message: String? = nil) -> Bud? {
+        guard let bud = add(title, todo: todo, under: parent, message: message) else { return nil }
         if let link { setLink(bud.id, link) }
         return tree.bud(bud.id)
     }

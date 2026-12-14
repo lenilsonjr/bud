@@ -12,14 +12,11 @@ struct DayPage: View {
     @ObservedObject var store: BudStore
     @Environment(\.compact) private var compact
     @StateObject private var focus = TodoFocus()
-    @State private var addLine = LinkLine()
     @State private var newLine = ""
     @State private var filing: Bud?
     /// Whether a bud hovers over the list, or over the page around it.
     @State private var overList = false
     @State private var overPage = false
-    /// Whether the add line has the keyboard: ⌘N puts it there.
-    @FocusState private var adding: Bool
     @Environment(\.keys) private var keys
     /// Whether the page itself has the keyboard, as on a past day, whose list takes none.
     @FocusState private var pageKeys: Bool
@@ -97,7 +94,6 @@ struct DayPage: View {
                 wantsAddLine = true
             }
         }
-        .onChange(of: adding) { _, now in if now { wantsAddLine = false } }
         // ← and → step the day and T comes back to today, from whichever part of the page has
         // the keyboard, never from a text field. A past day's list takes no keys, so the page
         // holds them there.
@@ -291,27 +287,11 @@ struct DayPage: View {
     /// shown. A future day says under it what Return does and where else a to-do comes from.
     private func addRow(_ prompt: String, plan: DayPlan) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 10) {
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .strokeBorder(Theme.lineStrong, lineWidth: 1.5)
-                    .frame(width: 18, height: 18)
-                LinkLineField(line: $addLine, placeholder: prompt, focus: $adding, id: "day-add-line")
-                    // Esc hands the keyboard back to the list.
-                    #if os(macOS)
-                    .onExitCommand(perform: leaveAddLine)
-                    #else
-                    .onKeyPress(.escape) {
-                        leaveAddLine()
-                        return .handled
-                    }
-                    #endif
-                    .onSubmit {
-                        submitAddLine()
-                        // A link waiting for its title, or the next to-do: the line keeps the keyboard.
-                        DispatchQueue.main.async { adding = true }
-                    }
-                    // ⌘N's ask, kept until the line, maybe just come in, has the keyboard.
-                    .background { if wantsAddLine { Color.clear.takesKeyboard($adding) } }
+            TodoAddLine(
+                placeholder: prompt, id: "day-add-line", wantsKeys: $wantsAddLine, refuses: refusesAdding,
+                onLeave: { focus.askKeys() }
+            ) { title, link in
+                store.addOnShownDay(title, link: link)
             }
             if let hint = plan.addHint {
                 Text(hint)
@@ -322,23 +302,12 @@ struct DayPage: View {
         .padding(.vertical, 6)
     }
 
-    private func leaveAddLine() {
-        adding = false
-        focus.askKeys()
-    }
-
-    /// Return on the add line: a pasted known link waits for its title, anything else plants on
-    /// the shown day with the link it carries.
-    private func submitAddLine() {
-        guard addLine.hasText else { return }
-        // The day is read as Return is pressed: today's page moves on at midnight. A past day
-        // takes nothing, not even a link to wait.
-        guard store.shownKind != .past else {
-            store.toasts.show(Undoable(message: "Not added: that day has passed", systemImage: "exclamationmark.triangle"))
-            return
-        }
-        guard let typed = addLine.take() else { return }
-        if store.addOnShownDay(typed.title, link: typed.link) != nil { addLine.planted() }
+    /// The day is read as Return is pressed: today's page moves on at midnight. A past day
+    /// takes nothing, not even a link to wait.
+    private func refusesAdding() -> Bool {
+        guard store.shownKind == .past else { return false }
+        store.toasts.show(Undoable(message: "Not added: that day has passed", systemImage: "exclamationmark.triangle"))
+        return true
     }
 
     /// The journal: today's lines with their times, then a line to write the next one at the time
