@@ -366,6 +366,9 @@ public final class BudStore: ObservableObject {
     /// A recorded key changes what every view binds and what the menu bar lists, and they all
     /// read the store, so the layout's changes go out as the store's.
     private var keyFeed: AnyCancellable?
+    /// The day's hours change what the day and week grids draw, so the flags' changes go out
+    /// as the store's too.
+    private var flagFeed: AnyCancellable?
     private var soilFeed: AnyCancellable?
 
     private var liveFeed: AnyCancellable?
@@ -592,6 +595,9 @@ public final class BudStore: ObservableObject {
     /// The keys this store's window answers to: the app's layout, or one of a test's own, so a
     /// picture of the sheet shows the table's defaults whatever the process's defaults hold.
     public let keys: KeyLayout
+    /// The person's choices the store reads, the day's hours among them: the app's, or a test's
+    /// own, so a picture of the whole day leaves the process's defaults alone.
+    public let flags: Flags
 
     private let vault: Vault
     /// The last vault write queued; the next one waits for it, so writes land in order.
@@ -627,12 +633,14 @@ public final class BudStore: ObservableObject {
     /// A store over a vault. It shows `tree` at once and loads the vault's snapshot over it; the
     /// vault's `watch` reloads it again whenever the vault changes under it. `defaults` is where
     /// this device's own choices go; `agentApps` is what the agent picker finds installed;
-    /// `keys` is the layout the window and its sheet read, the app's unless a test brings one.
-    public init(vault: Vault, tree: Tree = Tree(), devices: DeviceStore? = nil, defaults: UserDefaults = .standard, agentApps: AgentApps = AgentApps(), keys: KeyLayout = Keys.layout) {
+    /// `keys` is the layout the window and its sheet read, the app's unless a test brings one;
+    /// `flags` the person's choices, the app's unless a test brings its own.
+    public init(vault: Vault, tree: Tree = Tree(), devices: DeviceStore? = nil, defaults: UserDefaults = .standard, agentApps: AgentApps = AgentApps(), keys: KeyLayout = Keys.layout, flags: Flags? = nil) {
         self.vault = vault
         self.devices = devices ?? .shared
         self.today = DayPlan.today(self.devices.now(), calendar: self.devices.calendar)
         self.keys = keys
+        self.flags = flags ?? .shared
         self.defaults = defaults
         self.agentApps = agentApps
         self.agentChoice = AgentChoice.read(from: defaults, in: agentApps)
@@ -647,6 +655,7 @@ public final class BudStore: ObservableObject {
         self.center = rootID
         self.layout = LayoutEngine.layout(of: tree, center: rootID)
         keyFeed = keys.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+        flagFeed = self.flags.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         self.devices.onSyncFinished = { [weak self] summary in
             // A sync writes the files itself, which the vault's watch does not report.
             Task { @MainActor in
@@ -678,13 +687,15 @@ public final class BudStore: ObservableObject {
     /// The store the apps use for now: a memory vault that reads and writes the JSON file, and
     /// starts from the seed world when there is none, told from the device store's clock, so a
     /// picture on a fixed clock shows the same today on every run.
-    public convenience init(fileURL: URL? = BudStore.defaultFile, devices: DeviceStore? = nil, defaults: UserDefaults = .standard, keys: KeyLayout = Keys.layout) {
+    public convenience init(
+        fileURL: URL? = BudStore.defaultFile, devices: DeviceStore? = nil, defaults: UserDefaults = .standard, keys: KeyLayout = Keys.layout, flags: Flags? = nil
+    ) {
         var loaded: Tree? = nil
         if let url = fileURL, let data = try? Data(contentsOf: url) {
             loaded = try? JSONDecoder().decode(Tree.self, from: data)
         }
         let tree = loaded ?? Tree.seed(now: (devices ?? .shared).now())
-        self.init(vault: MemoryVault(tree: tree, fileURL: fileURL), tree: tree, devices: devices, defaults: defaults, keys: keys)
+        self.init(vault: MemoryVault(tree: tree, fileURL: fileURL), tree: tree, devices: devices, defaults: defaults, keys: keys, flags: flags)
     }
 
     /// The tree as a vault would hand it back, so a first picture and a reload agree.

@@ -175,6 +175,13 @@ enum Catalog {
                 store.toasts.dismiss()
                 store.openArchive()
             },
+            // The Calendar's Day view with the whole day chosen in Settings, opened at the now
+            // line's hour.
+            Screen(surface: "calendar", state: "day.whole", shots: Shot.both([.mac])) { store in
+                store.flags.dayHours = DayHours(DayHours.whole)
+                store.surface = .calendar
+                store.calendarState = CalendarState(range: .day)
+            },
             Screen(surface: "modal", state: "capture", shots: Shot.both([.mac]) + Shot.light([.phone])) { store in
                 store.modal = .capture
             },
