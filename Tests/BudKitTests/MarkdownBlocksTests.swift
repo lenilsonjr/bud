@@ -131,6 +131,38 @@ final class MarkdownBlocksTests: XCTestCase {
         XCTAssertEqual(MarkdownBlocks.parse("--"), [.paragraph("--")])
     }
 
+    func testSetextUnderlinesMakeHeadingsUnderOneParagraphLine() {
+        XCTAssertEqual(MarkdownBlocks.parse("Issue plan\n===\nSeeds first\n---\nbody"), [
+            .heading(level: 1, text: "Issue plan"),
+            .heading(level: 2, text: "Seeds first"),
+            .paragraph("body"),
+        ])
+        XCTAssertEqual(MarkdownBlocks.parse("one\ntwo\n---"), [.paragraph("one\ntwo"), .rule], "Only a single line becomes a heading")
+        XCTAssertEqual(MarkdownBlocks.parse("===\n\nalone\n-"), [.paragraph("==="), .paragraph("alone\n-")])
+    }
+
+    func testTrailingPipesInsideCodeOrLinksStayInTheCell() {
+        XCTAssertEqual(MarkdownBlocks.parse("| a | b |\n|---|---|\n| a | [[x|\n| a | `x|`|\n| ``a`|`b`` | c |"), [
+            .table(header: ["a", "b"], aligns: [.left, .left], rows: [
+                ["a", "[[x"],
+                ["a", "`x|`"],
+                ["``a`|`b``", "c"],
+            ]),
+        ])
+    }
+
+    func testATabAfterTheTaskMark() {
+        XCTAssertEqual(MarkdownBlocks.parse("- [ ]\tSave\n- [x]\tSent"), [
+            .list(items: [Item(text: "Save", task: .open, line: 0), Item(text: "Sent", task: .done, line: 1)], ordered: false),
+        ])
+    }
+
+    func testFlattenReadsItemsInOrder() {
+        guard case .list(let items, _)? = MarkdownBlocks.parse("- a\n  - b\n    - c\n- d").first else { return XCTFail("No list") }
+        XCTAssertEqual(MarkdownBlocks.flatten(items).map(\.text), ["a", "b", "c", "d"])
+        XCTAssertEqual(MarkdownBlocks.flatten(items).map(\.depth), [0, 1, 2, 0])
+    }
+
     func testTogglingATaskChangesOnlyItsMark() {
         let source = "# Plan\r\n\n- [ ] Save\n  - [x] Nested\n> - [X] Quoted\n- not a task\n"
         XCTAssertEqual(MarkdownBlocks.toggleTask(in: source, line: 2), "# Plan\r\n\n- [x] Save\n  - [x] Nested\n> - [X] Quoted\n- not a task\n")

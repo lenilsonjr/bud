@@ -56,7 +56,7 @@ public enum BudLinks {
 
     /// Each code span, backticks included, as spaces. A run of backticks without a closing run
     /// of exactly as many is plain text.
-    private static func blankingCode(_ line: [Character]) -> [Character] {
+    static func blankingCode(_ line: [Character]) -> [Character] {
         var out = line
         func runLength(at i: Int) -> Int { line[i...].prefix { $0 == "`" }.count }
         var i = 0

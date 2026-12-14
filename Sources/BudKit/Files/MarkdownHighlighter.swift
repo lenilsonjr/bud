@@ -257,36 +257,54 @@ private struct Scanner {
         inline(i, end)
     }
 
-    /// Whether `from..<end` is a table's divider: dashes, colons, pipes and blanks, with at least
-    /// one pipe and one dash.
+    /// Whether `from..<end` is a table's divider: cells between pipes, each of dashes with an
+    /// optional colon at either end, at least one pipe, and at least one cell of three dashes
+    /// or more, so a list line such as `- | -` keeps its colours.
     func isDivider(_ from: Int, _ end: Int) -> Bool {
-        var pipe = false, dash = false
+        var pipes = 0, cells = 0, long = false
+        var cellStart = from
         var i = from
-        while i < end {
-            switch u[i] {
-            case .pipe: pipe = true
-            case .dash: dash = true
-            case .colon, .space, .tab: break
-            default: return false
+        while i <= end {
+            if i < end, u[i] != .pipe { i += 1; continue }
+            // One cell, from the last pipe (or the start) to here.
+            var a = cellStart, b = i
+            cellStart = i + 1
+            while a < b, u[a].isBlank { a += 1 }
+            while b > a, u[b - 1].isBlank { b -= 1 }
+            if a < b {
+                if u[a] == .colon { a += 1 }
+                if b > a, u[b - 1] == .colon { b -= 1 }
+                guard b > a else { return false }
+                var k = a
+                while k < b { if u[k] != .dash { return false }; k += 1 }
+                if b - a >= 3 { long = true }
+                cells += 1
             }
+            if i < end { pipes += 1 }
             i += 1
         }
-        return pipe && dash
+        return pipes > 0 && cells > 0 && long
     }
 
     /// The pipes between `from` and `end` that split cells: not escaped, and not inside code
-    /// or a wiki link already found on the line.
+    /// or a wiki link already found on the line. The spans arrive in order, so the line's own
+    /// are the last ones.
     mutating func pipes(_ from: Int, _ end: Int) {
-        let inside = found.filter {
-            switch $0.kind {
-            case .code, .wikiLink, .linkTarget: return true
-            default: return false
+        var inside: [Range<Int>] = []
+        for span in found.reversed() {
+            if span.range.lowerBound < from { break }
+            switch span.kind {
+            case .code, .wikiLink, .linkTarget: inside.append(span.range)
+            default: break
             }
-        }.map(\.range)
+        }
+        inside.sort { $0.lowerBound < $1.lowerBound }
+        var next = 0
         var i = from
         while i < end {
             if u[i] == .backslash { i += 2; continue }
-            if u[i] == .pipe, !inside.contains(where: { $0.contains(i) }) { add(i, i + 1, .tableMark) }
+            while next < inside.count, inside[next].upperBound <= i { next += 1 }
+            if u[i] == .pipe, next == inside.count || !inside[next].contains(i) { add(i, i + 1, .tableMark) }
             i += 1
         }
     }

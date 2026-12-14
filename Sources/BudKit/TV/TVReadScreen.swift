@@ -149,7 +149,7 @@ struct TVReadScreen: View {
                         .padding(.top, 8)
                 case .list(let items, _):
                     VStack(alignment: .leading, spacing: 10) {
-                        ForEach(Array(Self.flatten(items).enumerated()), id: \.offset) { _, item in
+                        ForEach(Array(MarkdownBlocks.flatten(items).enumerated()), id: \.offset) { _, item in
                             HStack(alignment: .firstTextBaseline, spacing: 16) {
                                 Circle()
                                     .fill(Theme.leaf)
@@ -162,7 +162,13 @@ struct TVReadScreen: View {
                     }
                 case .paragraph(let text):
                     paragraph(text)
-                case .table, .code, .quote, .rule:
+                case .code(_, let lines):
+                    // Code as written, never read as Markdown.
+                    Text(verbatim: lines.joined(separator: "\n"))
+                        .textStyle(Self.paragraph)
+                        .foregroundStyle(Theme.text2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                case .table, .quote, .rule:
                     // The room reads these as their words, line by line.
                     let words = Self.words(block)
                     if !words.isEmpty { paragraph(words) }
@@ -233,16 +239,12 @@ struct TVReadScreen: View {
         return text
     }
 
-    private static func flatten(_ items: [MarkdownBlocks.Item]) -> [MarkdownBlocks.Item] {
-        items.flatMap { [$0] + flatten($0.children) }
-    }
-
     /// A block as plain lines: a table's rows with their cells apart, code as written, a quote's
     /// blocks in turn, nothing for a rule.
     private static func words(_ block: MarkdownBlocks.Block) -> String {
         switch block {
         case .heading(_, let text), .paragraph(let text): return text
-        case .list(let items, _): return flatten(items).map(\.text).joined(separator: "\n")
+        case .list(let items, _): return MarkdownBlocks.flatten(items).map(\.text).joined(separator: "\n")
         case .table(let header, _, let rows): return ([header] + rows).map { $0.joined(separator: "  ·  ") }.joined(separator: "\n")
         case .code(_, let lines): return lines.joined(separator: "\n")
         case .quote(let inner): return inner.map(words).filter { !$0.isEmpty }.joined(separator: "\n")

@@ -98,6 +98,16 @@ public enum MarkdownBlocks {
         }
         func flush() { flushParagraph(); flushList() }
 
+        // Each line's table cells, read once: a line is a header candidate and the divider
+        // candidate of the line before.
+        var read: [Int: [String]?] = [:]
+        func cellsOf(_ at: Int) -> [String]? {
+            if let known = read[at] { return known }
+            let found = cells(lines[at].text.trimmingCharacters(in: .whitespaces))
+            read[at] = found
+            return found
+        }
+
         var index = 0
         while index < lines.count {
             let raw = lines[index].text
@@ -141,14 +151,21 @@ public enum MarkdownBlocks {
                 index += 1
                 continue
             }
-            if index + 1 < lines.count, let header = cells(line),
-               let aligns = divider(lines[index + 1].text.trimmingCharacters(in: .whitespaces)), aligns.count == header.count {
+            // A line of `=` or `-` under a single paragraph line makes that line a heading.
+            if paragraph.count == 1, let level = setext(line) {
+                let text = paragraph[0]
+                paragraph = []
+                blocks.append(.heading(level: level, text: text))
+                index += 1
+                continue
+            }
+            if index + 1 < lines.count, let header = cellsOf(index),
+               let aligns = cellsOf(index + 1).flatMap(divider), aligns.count == header.count {
                 flush()
                 var rows: [[String]] = []
                 index += 2
                 while index < lines.count {
-                    let row = lines[index].text.trimmingCharacters(in: .whitespaces)
-                    guard !row.isEmpty, let found = cells(row) else { break }
+                    guard let found = cellsOf(index) else { break }
                     rows.append(Array((found + Array(repeating: "", count: max(0, header.count - found.count))).prefix(header.count)))
                     index += 1
                 }
@@ -197,6 +214,14 @@ public enum MarkdownBlocks {
         return (mark, count, info.isEmpty ? nil : info)
     }
 
+    /// The level a setext underline sets: 1 for `=`, 2 for `-` (two or more, so a lone `-`
+    /// stays text), nothing else on the line.
+    private static func setext(_ line: String) -> Int? {
+        if line.allSatisfy({ $0 == "=" }) { return 1 }
+        if line.count >= 2, line.allSatisfy({ $0 == "-" }) { return 2 }
+        return nil
+    }
+
     /// Three or more of one of `-`, `*` or `_`, spaces allowed between, and nothing else.
     private static func isRule(_ line: String) -> Bool {
         let marks = line.filter { $0 != " " && $0 != "\t" }
@@ -231,7 +256,7 @@ public enum MarkdownBlocks {
         let number = "-*+".contains(chars[i]) ? nil : Int(String(chars[i..<(after - 2)]))
         var text = String(chars[after...]).trimmingCharacters(in: .whitespaces)
         var task: Task?
-        for (mark, kind) in [("[ ]", Task.open), ("[x]", .done), ("[X]", .done)] where text == mark || text.hasPrefix(mark + " ") {
+        for (mark, kind) in [("[ ]", Task.open), ("[x]", .done), ("[X]", .done)] where text == mark || text.hasPrefix(mark + " ") || text.hasPrefix(mark + "\t") {
             task = kind
             text = String(text.dropFirst(mark.count)).trimmingCharacters(in: .whitespaces)
             break
@@ -239,6 +264,11 @@ public enum MarkdownBlocks {
         // A mark with nothing after it is not an item: `-` alone reads as it was written.
         guard task != nil || !text.isEmpty else { return nil }
         return (Item(text: text, task: task, line: line, number: number), indent)
+    }
+
+    /// The items in reading order: each one, then the items under it.
+    public static func flatten(_ items: [Item]) -> [Item] {
+        items.flatMap { [$0] + flatten($0.children) }
     }
 
     /// Flat items into a tree: an item indented past the one before goes under it, one level
@@ -270,45 +300,49 @@ public enum MarkdownBlocks {
     // MARK: tables
 
     /// The cells of a table line, or nil for a line with no pipe outside code and wiki links.
-    /// The outer pipes are optional and `\|` is a pipe in the cell.
+    /// Code spans are read as links read them; the outer pipes are optional and `\|` is a pipe
+    /// in the cell.
     private static func cells(_ line: String) -> [String]? {
         let chars = Array(line)
-        var cells: [String] = []
-        var cell = ""
-        var piped = false
+        let blank = BudLinks.blankingCode(chars)
+        var separators: [Int] = []
         var i = 0
-        var inCode = false
-        var inLink = false
-        while i < chars.count {
-            let c = chars[i]
-            if c == "\\", i + 1 < chars.count, chars[i + 1] == "|" {
-                cell.append("|")
-                i += 2
+        while i < blank.count {
+            let c = blank[i]
+            if c == "\\" { i += 2; continue }
+            // A closed wiki link keeps its pipe: `[[Note|label]]`.
+            if c == "[", i + 1 < blank.count, blank[i + 1] == "[", let close = wikiEnd(blank, from: i + 2) {
+                i = close
                 continue
             }
-            if c == "`" { inCode.toggle() }
-            if !inCode, c == "[", i + 1 < chars.count, chars[i + 1] == "[" { inLink = true }
-            if !inCode, c == "]", i + 1 < chars.count, chars[i + 1] == "]" { inLink = false }
-            if c == "|", !inCode, !inLink {
-                piped = true
-                cells.append(cell)
-                cell = ""
-            } else {
-                cell.append(c)
-            }
+            if c == "|" { separators.append(i) }
             i += 1
         }
-        cells.append(cell)
-        guard piped else { return nil }
-        if line.hasPrefix("|") { cells.removeFirst() }
-        if line.hasSuffix("|"), !line.hasSuffix("\\|"), !cells.isEmpty { cells.removeLast() }
-        return cells.map { $0.trimmingCharacters(in: .whitespaces) }
+        guard !separators.isEmpty else { return nil }
+        var bounds = [-1] + separators + [chars.count]
+        // An outer pipe opens or closes the row, not a cell.
+        if separators.first == 0 { bounds.removeFirst() }
+        if separators.last == chars.count - 1 { bounds.removeLast() }
+        return zip(bounds, bounds.dropFirst()).map { lower, upper in
+            String(chars[(lower + 1)..<upper]).replacingOccurrences(of: "\\|", with: "|").trimmingCharacters(in: .whitespaces)
+        }
     }
 
-    /// The alignments a divider line sets, or nil when it is not one: cells of dashes with an
-    /// optional colon at either end, and at least one pipe.
-    private static func divider(_ line: String) -> [Align]? {
-        guard let cells = cells(line), !cells.isEmpty else { return nil }
+    /// Just past the `]]` that closes a wiki link whose words start at `from`, if one does.
+    private static func wikiEnd(_ chars: [Character], from: Int) -> Int? {
+        var j = from
+        while j + 1 < chars.count {
+            if chars[j] == "[", chars[j + 1] == "[" { return nil }
+            if chars[j] == "]", chars[j + 1] == "]" { return j + 2 }
+            j += 1
+        }
+        return nil
+    }
+
+    /// The alignments a divider line's cells set, or nil when it is not one: cells of dashes
+    /// with an optional colon at either end.
+    private static func divider(_ cells: [String]) -> [Align]? {
+        guard !cells.isEmpty else { return nil }
         var aligns: [Align] = []
         for cell in cells {
             let left = cell.hasPrefix(":"), right = cell.hasSuffix(":")

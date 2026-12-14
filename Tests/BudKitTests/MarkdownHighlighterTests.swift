@@ -75,6 +75,11 @@ final class MarkdownHighlighterTests: XCTestCase {
         XCTAssertEqual(texts(.bold, in: text), ["Theme"], "Cells keep their inline marks")
         XCTAssertEqual(texts(.wikiLink, in: text), ["Pick a name|name"])
         XCTAssertTrue(texts(.tableMark, in: "---\n- a | b").isEmpty, "A rule and a list line are no table")
+        XCTAssertTrue(texts(.tableMark, in: "- | -").isEmpty, "A list line of short dashes keeps its colours")
+        XCTAssertEqual(texts(.listMark, in: "- | -"), ["- "])
+        XCTAssertEqual(texts(.tableMark, in: "| - | - |"), ["|", "|", "|"], "Short dashes after a pipe are cells, not a divider")
+        XCTAssertEqual(texts(.tableMark, in: "|:-:|---|"), ["|:-:|---|"])
+        XCTAssertEqual(texts(.tableMark, in: "| `a|b` | [[x|y]] | c \\| d |"), ["|", "|", "|", "|"])
     }
 
     func testLinksURLsWikiLinksAndTags() {
