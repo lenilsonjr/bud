@@ -50,7 +50,7 @@ struct SourceLook: Hashable, Sendable {
             ink = .amethyst
         case .wikiLink:
             ink = linksToBud ? .leaf : .text3
-        case .boldMark, .italicMark, .quoteMark, .listMark, .taskMark, .linkMark, .linkTarget, .wikiMark:
+        case .boldMark, .italicMark, .quoteMark, .listMark, .taskMark, .tableMark, .linkMark, .linkTarget, .wikiMark:
             ink = .text3
         }
     }

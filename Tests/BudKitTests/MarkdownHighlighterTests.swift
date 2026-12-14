@@ -62,6 +62,21 @@ final class MarkdownHighlighterTests: XCTestCase {
         XCTAssertEqual(texts(.taskMark(done: true), in: text), ["[x]"])
     }
 
+    func testTaskMarksAreMarksLikeListMarks() {
+        XCTAssertTrue(Kind.taskMark(done: false).isMark)
+        XCTAssertTrue(Kind.taskMark(done: true).isMark)
+        XCTAssertEqual(texts(.taskMark(done: true), in: "* [X] printed"), ["[X]"])
+    }
+
+    func testTablePipesAndDividersAreMarks() {
+        let text = "| Month | **Theme** |\n|:---|---:|\n| May | `a|b` [[Pick a name|name]] a\\|b |\n--- | ---\nno | pipes at the start\n---"
+        XCTAssertTrue(Kind.tableMark.isMark)
+        XCTAssertEqual(texts(.tableMark, in: text), ["|", "|", "|", "|:---|---:|", "|", "|", "|", "--- | ---"])
+        XCTAssertEqual(texts(.bold, in: text), ["Theme"], "Cells keep their inline marks")
+        XCTAssertEqual(texts(.wikiLink, in: text), ["Pick a name|name"])
+        XCTAssertTrue(texts(.tableMark, in: "---\n- a | b").isEmpty, "A rule and a list line are no table")
+    }
+
     func testLinksURLsWikiLinksAndTags() {
         let text = "see [the club](https://example.org/club), https://example.org/issues. and [[Pick a name|the name]] #brand #2024 #q4-plans"
         XCTAssertEqual(texts(.linkMark, in: text), ["[", "](", ")"])
