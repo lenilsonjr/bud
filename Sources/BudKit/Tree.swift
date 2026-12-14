@@ -455,11 +455,12 @@ public struct Tree: Codable, Equatable, Sendable {
         return other
     }
 
-    /// Capture: one line, no place in mind. It lands in the Inbox as a note, after the last.
+    /// Capture: one line, no place in mind. It lands in the Inbox after the last, a note, or an
+    /// open to-do when `todo`.
     @discardableResult
-    public mutating func capture(_ line: String, source: String, created: Date = Date(), id: UUID = UUID()) -> Bud {
+    public mutating func capture(_ line: String, source: String, todo: Bool = false, created: Date = Date(), id: UUID = UUID()) -> Bud {
         let last = children(of: inboxID).last?.order ?? 0
-        let bud = Bud(id: id, text: line, parent: inboxID, order: last + 1, created: created, source: source)
+        let bud = Bud(id: id, text: line, state: todo ? .open : nil, parent: inboxID, order: last + 1, created: created, source: source)
         buds.append(bud)
         return bud
     }
