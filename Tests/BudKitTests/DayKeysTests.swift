@@ -5,16 +5,18 @@ final class DayKeysTests: XCTestCase {
     private let seed = Tree.seed(now: Tree.stillNow)
     private let keys = KeyLayout(defaults: UserDefaults(suiteName: "day-keys-\(UUID())")!, desktop: false)
 
-    func testANumberOpensTodayCalendarProjectsThenTheAreasInOrderUpToNine() throws {
+    func testANumberOpensTodayTheInboxCalendarProjectsThenTheAreasInOrderUpToNine() throws {
         let items = SidebarItem.items(in: seed)
         let areas = SidebarItem.areas(in: seed).map { SidebarItem.area($0.id) }
         XCTAssertGreaterThan(areas.count, 1)
         XCTAssertEqual(DayKeys.row(number: 1, in: items), .today)
-        XCTAssertEqual(DayKeys.row(number: 2, in: items), .calendar)
-        XCTAssertEqual(DayKeys.row(number: 3, in: items), .projects)
-        XCTAssertEqual(DayKeys.row(number: 4, in: items), areas[0])
-        XCTAssertEqual(DayKeys.row(number: 5, in: items), areas[1])
-        XCTAssertNil(DayKeys.row(number: 4 + areas.count, in: items), "Past the last area")
+        XCTAssertEqual(DayKeys.row(number: 2, in: items), .inbox)
+        XCTAssertEqual(DayKeys.row(number: 3, in: items), .calendar)
+        XCTAssertEqual(DayKeys.row(number: 4, in: items), .projects)
+        XCTAssertEqual(DayKeys.firstAreaNumber, 5)
+        XCTAssertEqual(DayKeys.row(number: 5, in: items), areas[0])
+        XCTAssertEqual(DayKeys.row(number: 6, in: items), areas[1])
+        XCTAssertNil(DayKeys.row(number: 5 + areas.count, in: items), "Past the last area")
         XCTAssertNil(DayKeys.row(number: 0, in: items))
         XCTAssertNil(DayKeys.row(number: 10, in: items), "No ⌘10")
     }
@@ -29,8 +31,9 @@ final class DayKeysTests: XCTestCase {
 
     func testOptionArrowsStepThroughTheSidebarHeldAtEitherEnd() {
         let items = SidebarItem.items(in: seed)
-        XCTAssertEqual(DayKeys.step(.today, by: 1, in: items), .calendar)
-        XCTAssertEqual(DayKeys.step(.calendar, by: -1, in: items), .today)
+        XCTAssertEqual(DayKeys.step(.today, by: 1, in: items), .inbox)
+        XCTAssertEqual(DayKeys.step(.inbox, by: 1, in: items), .calendar)
+        XCTAssertEqual(DayKeys.step(.inbox, by: -1, in: items), .today)
         XCTAssertEqual(DayKeys.step(.today, by: -1, in: items), .today)
         XCTAssertEqual(DayKeys.step(.archive, by: 1, in: items), .archive)
         XCTAssertEqual(DayKeys.step(nil, by: 1, in: items), .today, "From a page with no row, down is the first row")
@@ -40,6 +43,8 @@ final class DayKeysTests: XCTestCase {
     func testCommandNMakesAToDoWhereTheWindowIs() {
         let area = UUID(), folder = UUID(), project = UUID()
         XCTAssertEqual(DayKeys.newTarget(opened: .today, project: nil, editingProject: false, page: nil, listsPage: false), .today)
+        XCTAssertEqual(DayKeys.newTarget(opened: .inbox, project: nil, editingProject: false, page: nil, listsPage: false), .inboxLine, "The Inbox page's add line")
+        XCTAssertNil(DayKeys.NewTarget.inboxLine.page)
         XCTAssertEqual(DayKeys.newTarget(opened: .area(area), project: nil, editingProject: false, page: area, listsPage: true), .area(area))
         XCTAssertEqual(DayKeys.newTarget(opened: .area(area), project: nil, editingProject: false, page: folder, listsPage: true), .area(folder))
         XCTAssertEqual(DayKeys.newTarget(opened: .area(area), project: nil, editingProject: false, page: folder, listsPage: false), .inbox, "A document has no list")
@@ -141,7 +146,8 @@ final class DayKeysTests: XCTestCase {
     func testTheSidebarsKeysNeverClashWithTheClassicOnes() {
         let layout = KeyLayout(defaults: UserDefaults(suiteName: "day-keys-\(UUID())")!, desktop: false)
         XCTAssertNil(layout.holder(of: Key("1", .command), besides: .today), "⌘1 is the canvas's on the other face only")
-        XCTAssertNil(layout.holder(of: Key("4", .command), besides: .firstArea))
+        XCTAssertNil(layout.holder(of: Key("2", .command), besides: .inbox), "⌘2 is Files's on the other face only")
+        XCTAssertNil(layout.holder(of: Key("5", .command), besides: .firstArea))
         XCTAssertEqual(layout.holder(of: Key("k", .command), besides: .today), .goAnywhere, "A key both faces answer still clashes")
     }
 
@@ -427,15 +433,18 @@ final class DayKeysStoreTests: XCTestCase {
     func testTheNumbersOpenTheSidebarsRowsAndTheClassicViewsStayAway() throws {
         let store = sidebarStore()
         let areas = SidebarItem.areas(in: store.tree)
+        XCTAssertTrue(store.perform(.inbox))
+        XCTAssertEqual(store.opened, .inbox)
+        XCTAssertNil(store.page, "The Inbox draws no bud's page")
         XCTAssertTrue(store.perform(.dayCalendar))
         XCTAssertEqual(store.opened, .calendar)
         XCTAssertTrue(store.perform(.projects))
         XCTAssertEqual(store.opened, .projects)
         XCTAssertTrue(store.perform(.firstArea))
         XCTAssertEqual(store.opened, .area(try XCTUnwrap(areas.first).id))
-        XCTAssertTrue(store.showRow(number: 5))
+        XCTAssertTrue(store.showRow(number: 6))
         XCTAssertEqual(store.opened, .area(areas[1].id))
-        XCTAssertFalse(store.showRow(number: 4 + areas.count))
+        XCTAssertFalse(store.showRow(number: 5 + areas.count))
         XCTAssertTrue(store.perform(.today))
         XCTAssertEqual(store.opened, .today)
         for id in [Command.ID.canvas, .files, .board, .calendar, .newUnderThis] {
@@ -451,7 +460,7 @@ final class DayKeysStoreTests: XCTestCase {
         store.show(.today)
         XCTAssertFalse(store.perform(.nextSidebarRow), "The day face's key handler steps, not a menu key")
         XCTAssertTrue(store.stepSidebar(by: 1))
-        XCTAssertEqual(store.opened, .calendar)
+        XCTAssertEqual(store.opened, .inbox)
         XCTAssertTrue(store.stepSidebar(by: -1))
         XCTAssertEqual(store.opened, .today)
     }
@@ -490,6 +499,11 @@ final class DayKeysStoreTests: XCTestCase {
         XCTAssertEqual(store.lastCommand?.bud, project)
         store.closeProject()
         XCTAssertNil(store.project)
+        store.show(.inbox)
+        XCTAssertEqual(store.newTodoTarget, .inboxLine)
+        XCTAssertTrue(store.perform(.newTodo))
+        XCTAssertNil(store.lastCommand?.bud, "The Inbox page's add line takes it")
+        XCTAssertNil(store.modal)
         store.show(.calendar)
         XCTAssertTrue(store.perform(.newTodo))
         XCTAssertEqual(store.modal, .capture, "Nowhere to add: the Inbox")

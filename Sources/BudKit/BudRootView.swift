@@ -91,11 +91,11 @@ public struct BudRootView: View {
                         Button("") { store.perform(id) }
                             .keyboardShortcut(windowKey(id))
                     }
-                    // ⌘4 and the digits after it open the areas in order.
+                    // ⌘5 and the digits after it open the areas in order.
                     let count = store.tree.children(of: rootID).filter { !$0.isDone }.count
                     let areas = DayKeys.areaKeys(first: store.keys.key(for: .firstArea), count: count)
                     ForEach(Array(areas.enumerated()), id: \.offset) { index, key in
-                        Button("") { store.showRow(number: 4 + index) }
+                        Button("") { store.showRow(number: DayKeys.firstAreaNumber + index) }
                             .keyboardShortcut(store.keys.recording == nil ? key.shortcut : nil)
                     }
                 }
@@ -159,7 +159,7 @@ public struct BudRootView: View {
     /// The sidebar's window keys: New to-do, the views, and on the iPad Capture, which the Mac
     /// registers system-wide instead. ⌥↑ and ⌥↓ are the day face's own, so a text field keeps them.
     private static var dayKeys: [Command.ID] {
-        var ids: [Command.ID] = [.newTodo, .today, .dayCalendar, .projects]
+        var ids: [Command.ID] = [.newTodo, .today, .inbox, .dayCalendar, .projects]
         #if os(iOS)
         ids.append(.capture)
         #endif
