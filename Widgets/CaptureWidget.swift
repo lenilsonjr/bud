@@ -8,7 +8,7 @@ struct CaptureWidget: Widget {
         StaticConfiguration(kind: "capture", provider: StillProvider()) { _ in
             CaptureWidgetFace(size: .small)
                 .widgetURL(DeepLink.inboxAdd.url)
-                .budWidgetBackground()
+                .budCaptureBackground()
         }
         .configurationDisplayName("Capture")
         .supportedFamilies([.systemSmall])

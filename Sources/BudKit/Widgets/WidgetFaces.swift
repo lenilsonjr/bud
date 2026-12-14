@@ -5,8 +5,10 @@ import AppIntents
 import WidgetKit
 #endif
 
-/// The face of the Today or the Inbox widget at a Home Screen size. A row opens its bud and its
-/// box checks it; a note has no box, as on the Inbox page. Empty, only the title line.
+/// The face of the Today or the Inbox widget at a Home Screen size: the mark and the title, the
+/// number, the rows that fit and "and 3 more" under them. A row opens its bud and its box checks
+/// it; a note has no box, as on the Inbox page. Empty, only the title line. Today counts and
+/// lists the day's own lines, never Left from.
 public struct ListWidgetFace: View {
     let list: WidgetList
     let snapshot: WidgetSnapshot
@@ -24,6 +26,8 @@ public struct ListWidgetFace: View {
 
     private var lines: WidgetLines { WidgetLines(list, snapshot, at: date, size: size, calendar: calendar) }
 
+    private var empty: Bool { lines.rows.isEmpty && lines.count == 0 }
+
     public var body: some View {
         let lines = lines
         Group {
@@ -32,83 +36,100 @@ public struct ListWidgetFace: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
-    /// The number on its own line under the mark, and the first two titles.
+    /// The mark and the title in the display face.
+    private var titleLine: some View {
+        HStack(spacing: 8) {
+            Image(systemName: list.glyph)
+                .textRole(.heading)
+                .foregroundStyle(Theme.leaf)
+            Text(list.title)
+                .textRole(.title)
+                .foregroundStyle(Theme.text)
+                .lineLimit(1)
+        }
+        .widgetAccent()
+    }
+
+    /// The title line, the number large under it, two titles and "and 11 more".
     private func small(_ lines: WidgetLines) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
-                Image(systemName: list == .today ? "leaf.fill" : list.glyph)
-                    .foregroundStyle(Theme.leaf)
-                Text(list.title)
-                    .foregroundStyle(Theme.text2)
-            }
-            .textRole(.label)
-            if !lines.rows.isEmpty || lines.count > 0 {
+            titleLine
+            if !empty {
                 Text("\(lines.count)")
                     .textRole(.display)
-                    .foregroundStyle(Theme.text)
-                    .padding(.top, 4)
-                Spacer(minLength: 4)
-                VStack(alignment: .leading, spacing: 3) {
-                    ForEach(lines.rows) { row in
-                        Text(row.title)
-                            .textRole(.label)
-                            .foregroundStyle(row.done ? Theme.text3 : Theme.text)
-                            .lineLimit(1)
-                    }
+                    .foregroundStyle(Theme.leaf)
+                    .widgetAccent()
+                ForEach(lines.rows) { row in
+                    Text(row.title)
+                        .textRole(.body)
+                        .foregroundStyle(row.done ? Theme.text3 : Theme.text)
+                        .lineLimit(1)
+                }
+                if let more = lines.moreLine {
+                    Text(more)
+                        .textRole(.label)
+                        .foregroundStyle(Theme.text3)
+                        .padding(.top, 3)
                 }
             }
         }
     }
 
-    /// The title line with the number, then a row per line and "and 3 more" when they do not all fit.
+    /// The title line with the number at its right, a row per line, hairlines between them on
+    /// the large size, and "and 3 more" under them.
     private func listed(_ lines: WidgetLines) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
-                Image(systemName: list.glyph)
-                    .foregroundStyle(Theme.leaf)
-                Text(list.title)
-                    .foregroundStyle(Theme.text)
+        let hairlines = size == .large
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                titleLine
                 Spacer(minLength: 8)
-                if lines.count > 0 {
+                if !empty {
                     Text("\(lines.count)")
-                        .foregroundStyle(Theme.text3)
+                        .textRole(.title)
+                        .foregroundStyle(Theme.leaf)
+                        .widgetAccent()
                 }
             }
-            .textRole(.heading)
-            .padding(.bottom, 6)
-            ForEach(lines.rows) { row in
-                WidgetRow(row: row)
+            .padding(.bottom, hairlines ? 8 : 2)
+            ForEach(Array(lines.rows.enumerated()), id: \.element.id) { index, row in
+                WidgetRow(row: row, room: hairlines ? 4 : 1)
+                if hairlines, index < lines.rows.count - 1 {
+                    Theme.line.frame(height: 1).padding(.leading, WidgetRow.boxRoom)
+                }
             }
             if let more = lines.moreLine {
                 Text(more)
-                    .textRole(.caption)
+                    .textRole(.label)
                     .foregroundStyle(Theme.text3)
                     .padding(.leading, WidgetRow.boxRoom)
-                    .padding(.top, 4)
+                    .padding(.top, hairlines ? 8 : 3)
             }
         }
     }
 }
 
-/// One row: the box, the title and "2 of 5" after it when the to-do has to-dos inside.
+/// One row: the box, the title and "2 of 5" after it when the to-do has to-dos inside. Checked,
+/// the box fills and the title goes quiet.
 struct WidgetRow: View {
     let row: WidgetSnapshot.Row
+    /// The room above and below the row.
+    var room: CGFloat = 2
 
-    /// The box and the gap after it, which a note keeps empty and the last line lines up with.
+    /// The box and the gap after it, which a note keeps empty and the "more" line lines up with.
     static let boxRoom: CGFloat = 18 + 10
 
     var body: some View {
         HStack(spacing: 10) {
             box
             opens {
-                HStack(spacing: 6) {
+                HStack(spacing: 10) {
                     Text(row.title)
                         .textRole(.body)
                         .foregroundStyle(row.done ? Theme.text3 : Theme.text)
                         .lineLimit(1)
                     if let progress = row.progress {
                         Text(progress)
-                            .textRole(.mono)
+                            .textRole(.label)
                             .foregroundStyle(Theme.text3)
                             .fixedSize()
                     }
@@ -116,7 +137,7 @@ struct WidgetRow: View {
                 }
             }
         }
-        .padding(.vertical, 3)
+        .padding(.vertical, room)
     }
 
     @ViewBuilder private var box: some View {
@@ -147,7 +168,7 @@ struct WidgetRow: View {
     }
 }
 
-/// The round-cornered box of a to-do as the list draws it, filled when done.
+/// The round-cornered box of a to-do as the list draws it, filled with the check when done.
 struct WidgetBox: View {
     let done: Bool
 
@@ -169,8 +190,8 @@ struct WidgetBox: View {
     }
 }
 
-/// The Capture widget: one button that opens the Inbox's add line, or on the Lock Screen the
-/// plus alone.
+/// The Capture widget: a leaf-green card with the plus in its middle and the word under it, or
+/// on the Lock Screen the plus alone. It opens the Inbox with the add line taking the keyboard.
 public struct CaptureWidgetFace: View {
     let size: WidgetSize
 
@@ -180,17 +201,16 @@ public struct CaptureWidgetFace: View {
 
     public var body: some View {
         if size == .small {
-            VStack(alignment: .leading, spacing: 0) {
+            VStack(spacing: 8) {
                 Image(systemName: "plus")
-                    .textRole(.title)
-                Spacer(minLength: 8)
+                    .textRole(.display)
                 Text("Capture")
                     .textRole(.heading)
             }
             .foregroundStyle(Theme.onLeaf)
-            .padding(14)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(Theme.leafFill, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+            .widgetAccent()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Theme.leafFill)
             .accessibilityElement(children: .combine)
         } else {
             Image(systemName: "plus")
@@ -201,8 +221,8 @@ public struct CaptureWidgetFace: View {
     }
 }
 
-/// Today on the Lock Screen: the number in a ring, the title and the first two titles, or one
-/// line of text.
+/// Today on the Lock Screen: the number in a ring, the leaf and "Today" with the first two
+/// titles, or the leaf and "3 for today" on one line.
 public struct LockTodayFace: View {
     let snapshot: WidgetSnapshot
     let size: WidgetSize
@@ -223,7 +243,7 @@ public struct LockTodayFace: View {
         switch size {
         case .circular:
             ZStack {
-                Circle().strokeBorder(Theme.text3, lineWidth: 2)
+                Circle().strokeBorder(Theme.text, lineWidth: 2)
                 Text("\(lines.count)")
                     .textRole(.title)
                     .foregroundStyle(Theme.text)
@@ -231,14 +251,21 @@ public struct LockTodayFace: View {
             }
             .accessibilityLabel(lines.inline)
         case .inline:
-            Text(lines.inline)
+            Label {
+                Text(lines.inline)
+            } icon: {
+                Image(systemName: WidgetList.today.glyph)
+            }
         default:
             VStack(alignment: .leading, spacing: 1) {
-                Text(WidgetList.today.title)
-                    .textRole(.heading)
+                HStack(spacing: 5) {
+                    Image(systemName: WidgetList.today.glyph)
+                    Text(WidgetList.today.title)
+                }
+                .textRole(.heading)
                 ForEach(lines.rows) { row in
                     Text(row.title)
-                        .textRole(.label)
+                        .textRole(.body)
                         .lineLimit(1)
                         .foregroundStyle(row.done ? Theme.text3 : Theme.text)
                 }
@@ -247,7 +274,6 @@ public struct LockTodayFace: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
     }
-
 }
 
 /// What the widgets' extension needs of the package beyond the faces.
@@ -258,11 +284,29 @@ public enum WidgetFaces {
     }
 }
 
+extension View {
+    /// Marks a part the system tints when the Home Screen draws widgets tinted: the mark, the
+    /// title and the number. Elsewhere it changes nothing.
+    @ViewBuilder func widgetAccent() -> some View {
+        #if canImport(WidgetKit) && os(iOS)
+        widgetAccentable()
+        #else
+        self
+        #endif
+    }
+}
+
 #if canImport(WidgetKit) && os(iOS)
 extension View {
-    /// The widget's ground: the window's colour, as the app's pages sit on.
+    /// A list widget's ground: white cards in light, the Theme's surface in dark. The system
+    /// takes it away when it tints the Home Screen.
     public func budWidgetBackground() -> some View {
-        containerBackground(Theme.window, for: .widget)
+        containerBackground(Theme.surface, for: .widget)
+    }
+
+    /// The Capture widget's ground: the leaf green it is drawn on.
+    public func budCaptureBackground() -> some View {
+        containerBackground(Theme.leafFill, for: .widget)
     }
 }
 #endif
