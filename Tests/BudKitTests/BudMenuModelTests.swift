@@ -80,6 +80,27 @@ final class BudMenuModelTests: XCTestCase {
         XCTAssertNil(BudMenuModel.command(for: .trash, dayFace: false), "the classic face's lists have no such key")
     }
 
+    func testARowOfAListWithTheRingsKeysHasALineForEachKey() {
+        let ring = BudMenuPlace(dayFace: true, renamesInPlace: true, template: false, ringKeys: true)
+        XCTAssertEqual(
+            items(draft, kind: .document, at: ring),
+            [.open, .rename, .close, .today, .when, .deadline, .addAfter, .addTodoInside, .moveTo, .tag, .archive, .trash],
+            "When, Deadline, a to-do after and one inside, in place of Add inside…")
+        XCTAssertFalse(items(issues, kind: .folder, at: ring).contains(.when), "a note has no When")
+        XCTAssertTrue(items(issues, kind: .folder, at: ring).contains(.addInside), "a note keeps Add inside…")
+        let keyed: [BudMenuItem: Command.ID] = [
+            .open: .choose, .rename: .renameLine, .close: .check, .reopen: .check, .today: .planToday, .when: .pickWhen,
+            .deadline: .pickDeadline, .addAfter: .newTodo, .addTodoInside: .addTodoInside, .moveEarlier: .moveUp,
+            .moveLater: .moveDown, .moveTo: .moveTo, .trash: .trash,
+        ]
+        for (item, id) in keyed {
+            XCTAssertEqual(BudMenuModel.command(for: item, dayFace: true, ringKeys: true), id, "\(item)")
+        }
+        XCTAssertNil(BudMenuModel.command(for: .tag, dayFace: true, ringKeys: true))
+        XCTAssertNil(BudMenuModel.command(for: .today, dayFace: true), "only a list with the ring's keys shows them")
+        XCTAssertEqual(BudMenuItem.addTodoInside.label.title, "Add a to-do inside")
+    }
+
     func testSwipingARowOffersArchiveInADayListAndTodayInAnArea() {
         func swipe(_ bud: Bud, dayList: Bool) -> [BudMenuItem] {
             RowSwipe.actions(for: bud.id, in: tree(), dayList: dayList, today: today, calendar: utc)
@@ -151,12 +172,13 @@ final class BudMenuModelTests: XCTestCase {
 
     func testEveryBudGetsItsItemsInTheOneOrder() {
         let order: [BudMenuItem] = [
-            .open, .openAsFile, .rename, .chooseEmoji, .removeEmoji, .close, .reopen, .today, .unschedule, .moveToTomorrow, .makeTodo,
-            .addInside, .moveEarlier, .moveLater, .moveTo, .tag, .keepAsTemplate, .archive, .trash,
+            .open, .openAsFile, .rename, .chooseEmoji, .removeEmoji, .close, .reopen, .today, .when, .deadline, .unschedule,
+            .moveToTomorrow, .makeTodo, .addAfter, .addInside, .addTodoInside, .moveEarlier, .moveLater, .moveTo, .tag, .keepAsTemplate, .archive, .trash,
         ]
         let places = [
             day, BudMenuPlace(dayFace: false, inFiles: false, renamesInPlace: true, reorder: true),
             BudMenuPlace(dayFace: true, template: false, block: true),
+            BudMenuPlace(dayFace: true, renamesInPlace: true, reorder: true, template: false, ringKeys: true),
         ]
         for bud in tree().buds {
             for kind in [PageKind.area, .folder, .project, .document] {

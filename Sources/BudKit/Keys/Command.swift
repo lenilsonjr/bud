@@ -113,6 +113,7 @@ public struct Command: Hashable, Identifiable, Sendable {
         case closeOrReopen, read, linkAsTyped
         case newTodo, today, dayCalendar, projects, firstArea, nextSidebarRow, previousSidebarRow, toggleRail
         case check, trash, closeProject, reopenInArea, copyLink, moveTo
+        case addTodoInside, moveUp, moveDown, planToday, pickWhen, pickDeadline, renameLine
         case preview, openBelow, upALevel, nextCard, previousCard
         case previousRange, nextRange, calendarToday
         case previousDay, nextDay, backToToday
@@ -178,6 +179,13 @@ public struct Command: Hashable, Identifiable, Sendable {
         Command(id: .reopenInArea, name: "Reopen in its area", scope: .list, key: Key("r", [.command, .shift]), inPlace: true, face: .day),
         Command(id: .copyLink, name: "Copy link", scope: .list, key: Key("l", .command), inPlace: true, face: .day),
         Command(id: .moveTo, name: "Move to…", scope: .list, key: Key("m", [.command, .shift]), inPlace: true, face: .day),
+        Command(id: .addTodoInside, name: "Add a to-do inside", scope: .list, key: Key("n", [.command, .shift]), inPlace: true, face: .day),
+        Command(id: .moveUp, name: "Move up", scope: .list, key: Key(.upArrow, .command), inPlace: true, face: .day),
+        Command(id: .moveDown, name: "Move down", scope: .list, key: Key(.downArrow, .command), inPlace: true, face: .day),
+        Command(id: .planToday, name: "Today", scope: .list, key: Key("t", .command), inPlace: true, face: .day),
+        Command(id: .pickWhen, name: "When…", scope: .list, key: Key("s", .command), inPlace: true, face: .day),
+        Command(id: .pickDeadline, name: "Deadline…", scope: .list, key: Key("d", [.command, .shift]), inPlace: true, face: .day),
+        Command(id: .renameLine, name: "Rename", scope: .list, key: Key("e", .command), inPlace: true, face: .day),
         Command(id: .preview, name: "Quick Look", scope: .area, key: Key(.space), inPlace: true, face: .day),
         Command(id: .openBelow, name: "Open", scope: .area, key: Key(.downArrow, .command), inPlace: true, face: .day),
         Command(id: .upALevel, name: "Up a level", scope: .area, key: Key(.upArrow, .command), inPlace: true, face: .day),

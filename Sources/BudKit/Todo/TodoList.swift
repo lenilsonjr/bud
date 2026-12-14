@@ -156,12 +156,85 @@ public final class TodoFocus: ObservableObject {
     /// The to-do whose card is asked to open its title as a field, by Rename from the menu; the
     /// card clears it once the field shows.
     @Published public var renaming: UUID?
+    /// The line whose title is a field in its row, by ⌘E or a to-do just made by a key.
+    @Published public var editing: String?
+    /// A to-do just made by ⌘N or ⇧⌘N whose name is still the one it was made with: leaving
+    /// its field with Esc takes it away again.
+    @Published public var fresh: UUID?
+    /// The picker a key asked the open card to show, by ⌘S or ⇧⌘D; the card clears it.
+    @Published public var asking: PickerAsk?
+    /// Whether the list has the keyboard, so the page draws the ring on its Left from lines too.
+    @Published public var listHasKeys = false
+    /// How many times the page asked the list to take the keyboard back: a click on empty
+    /// room, Esc in the add line.
+    @Published public private(set) var keysAsked = 0
+
+    /// A picker asked for on a to-do's card.
+    public struct PickerAsk: Equatable, Sendable {
+        public var bud: UUID
+        public var kind: TodoCardPart.Kind
+    }
 
     public init() {}
 
     /// Moves the selection `by` lines through `lines`, as `DayKeys.step` does.
     public func step(_ offset: Int, in lines: [TodoLine]) {
-        selected = DayKeys.step(selected, by: offset, in: lines.map(\.id))
+        step(offset, through: lines.map(\.id))
+    }
+
+    /// Moves the selection `by` steps through the ring's whole order: Left from, then the list.
+    public func step(_ offset: Int, through order: [String]) {
+        selected = DayKeys.step(selected, by: offset, in: order)
+    }
+
+    /// Keeps the ring on its line as the tree reloads, and lets it go once the line is gone.
+    public func keep(in order: [String]) {
+        let kept = DayKeys.kept(selected, in: order)
+        if kept != selected { selected = kept }
+    }
+
+    /// Asks the list to take the keyboard.
+    public func askKeys() { keysAsked += 1 }
+
+    /// ⌘E: rings `line` and makes its title a field in the row, its card closed.
+    public func edit(_ line: TodoLine) {
+        if open == line.id { close() }
+        selected = line.id
+        editing = line.id
+    }
+
+    /// The field in the row is left.
+    public func endEditing() {
+        editing = nil
+        fresh = nil
+    }
+
+    /// ⌘S or ⇧⌘D: rings `line`, opens its card and asks for the picker `kind`.
+    public func ask(_ kind: TodoCardPart.Kind, on line: TodoLine) {
+        selected = line.id
+        if open != line.id || card != line.bud.id { (open, card) = (line.id, line.bud.id) }
+        asking = PickerAsk(bud: line.bud.id, kind: kind)
+    }
+
+    /// Rings and edits the to-do `bud` just made at `insertion` from the ringed `line`. Made
+    /// inside a line at the top, the line unfolds and the new one is its first line; made inside
+    /// one a level down, which never unfolds, its card opens on the new one with the title a
+    /// field.
+    public func made(_ bud: UUID, at insertion: DayKeys.Insertion, from line: TodoLine) {
+        fresh = bud
+        if insertion.holder == line.bud.id, line.depth > 0 {
+            selected = line.id
+            (open, card) = (line.id, bud)
+            renaming = bud
+            return
+        }
+        if insertion.holder == line.bud.id {
+            if open == line.id { close() }
+            unfolded.insert(line.id)
+        }
+        let id = DayKeys.lineID(of: bud, at: insertion, from: line)
+        selected = id
+        editing = id
     }
 
     /// The selected line among `lines`, if it is still one of them.

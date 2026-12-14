@@ -175,6 +175,187 @@ final class DayKeysTests: XCTestCase {
         XCTAssertFalse(DayKeys.listTakesKeys(.appearing, takesKeys: true, paused: true))
         XCTAssertFalse(DayKeys.listTakesKeys(.ringed(true), takesKeys: true, paused: true), "a sync that rings a line keeps off")
     }
+
+    // MARK: The ring on Today
+
+    /// An area with three to-dos, the first holding two of its own and linking a third from
+    /// elsewhere, as a list shows it with the first unfolded.
+    private func garden() -> (tree: Tree, top: [UUID], inside: [UUID], linked: UUID, lines: [TodoLine]) {
+        var tree = Tree()
+        let area = tree.add("Garden", todo: false, under: rootID)
+        let shed = tree.add("Shed", todo: false, under: rootID)
+        let top = ["Water", "Weed", "Sow"].map { tree.add($0, todo: true, under: area.id).id }
+        let inside = ["Fill the can", "Find the hose"].map { tree.add($0, todo: true, under: top[0]).id }
+        let linked = tree.add("Oil the hinges", todo: true, under: shed.id).id
+        tree.setBody(top[0], "- [[Oil the hinges]]")
+        let lines = TodoLine.lines(top, in: TodoLookup(tree), unfolded: [TodoLine.id(top[0], under: nil)])
+        return (tree, top, inside, linked, lines)
+    }
+
+    func testTheRingsKeysAnswerOnlyInAListThatTakesThem() {
+        let table: [(Key, DayKeys.ListAction)] = [
+            (Key("n", [.command, .shift]), .addInside),
+            (Key(.upArrow, .command), .move(-1)),
+            (Key(.downArrow, .command), .move(1)),
+            (Key("t", .command), .today),
+            (Key("s", .command), .when),
+            (Key("d", [.command, .shift]), .deadline),
+            (Key("m", [.command, .shift]), .moveTo),
+            (Key("e", .command), .rename),
+        ]
+        for (key, action) in table {
+            XCTAssertEqual(DayKeys.listAction(for: key, in: keys, ringKeys: true), action, key.label)
+            XCTAssertNil(DayKeys.listAction(for: key, in: keys), "\(key.label) is no key of another list")
+        }
+        for (key, action) in [(Key(.downArrow), DayKeys.ListAction.step(1)), (Key(.return), .open), (Key(.space), .check), (Key(.escape), .close)] {
+            XCTAssertEqual(DayKeys.listAction(for: key, in: keys, ringKeys: true), action, "\(key.label) keeps its action")
+        }
+        XCTAssertNil(DayKeys.listAction(for: Key("k", .command), in: keys, ringKeys: true), "⌘K stays Go anywhere's")
+        XCTAssertNil(DayKeys.listAction(for: Key("n", .command), in: keys, ringKeys: true), "⌘N comes through the menu")
+        XCTAssertTrue(DayKeys.ListAction.move(-1).repeats, "A held ⌘↑ keeps moving")
+        XCTAssertTrue(DayKeys.ListAction.step(1).repeats)
+        for action in [DayKeys.ListAction.addInside, .today, .when, .deadline, .moveTo, .rename] {
+            XCTAssertFalse(action.repeats, "\(action) runs once a press")
+        }
+    }
+
+    func testTheRingStepsUpFromTheListIntoLeftFromAndBack() {
+        let (_, top, _, _, lines) = garden()
+        let left = [UUID(), UUID()]
+        let order = DayKeys.ringOrder(leftFrom: left, lines: lines.map(\.id))
+        XCTAssertEqual(order.count, left.count + lines.count)
+        XCTAssertEqual(DayKeys.leftFrom(order[1]), left[1])
+        XCTAssertNil(DayKeys.leftFrom(lines[0].id), "A list's line is no Left from line")
+        XCTAssertNil(DayKeys.leftFrom(nil))
+        let focus = TodoFocus()
+        focus.selected = lines[0].id
+        focus.step(-1, through: order)
+        XCTAssertEqual(focus.selected, DayKeys.leftFromID(left[1]), "Up from the first line is the last Left from line")
+        focus.step(1, through: order)
+        XCTAssertEqual(focus.selectedLine(in: lines)?.bud.id, top[0])
+        focus.selected = nil
+        focus.step(1, through: order)
+        XCTAssertEqual(focus.selected, DayKeys.leftFromID(left[0]), "Down from none is the first line, Left from's")
+        focus.selected = nil
+        focus.step(-1, through: order)
+        XCTAssertEqual(focus.selected, lines.last?.id, "Up from none is the list's last line")
+    }
+
+    func testALeftFromLineAnswersTodayFileAndDropAndNothingElse() {
+        XCTAssertEqual(DayKeys.leftFromAction(for: .today), .today)
+        XCTAssertEqual(DayKeys.leftFromAction(for: .moveTo), .file)
+        XCTAssertEqual(DayKeys.leftFromAction(for: .trash), .drop)
+        for action in [DayKeys.ListAction.open, .check, .addInside, .move(1), .when, .deadline, .rename] {
+            XCTAssertNil(DayKeys.leftFromAction(for: action), "\(action)")
+        }
+    }
+
+    func testTheRingSurvivesAReloadWhileItsLineIsThere() {
+        let (_, _, _, _, lines) = garden()
+        let order = lines.map(\.id)
+        let focus = TodoFocus()
+        focus.selected = lines[2].id
+        focus.keep(in: order)
+        XCTAssertEqual(focus.selected, lines[2].id)
+        focus.keep(in: order.filter { $0 != lines[2].id })
+        XCTAssertNil(focus.selected, "Its line gone, the ring goes")
+        XCTAssertEqual(DayKeys.kept(nil, in: order), nil)
+    }
+
+    func testCommandNGoesAfterTheRingedLineOrToTheAddLine() {
+        let lines = ["/a", "/b"]
+        XCTAssertEqual(DayKeys.newPlace(ring: "/b", listHasKeys: true, lines: lines), .after("/b"))
+        XCTAssertEqual(DayKeys.newPlace(ring: "/b", listHasKeys: false, lines: lines), .addLine, "The add line or the journal has the keyboard")
+        XCTAssertEqual(DayKeys.newPlace(ring: nil, listHasKeys: true, lines: lines), .addLine)
+        XCTAssertEqual(DayKeys.newPlace(ring: DayKeys.leftFromID(UUID()), listHasKeys: true, lines: lines), .addLine, "A Left from line is no list line")
+    }
+
+    func testANewToDoGoesAfterTheRingedLineOrFirstInsideIt() {
+        let (tree, top, inside, linked, lines) = garden()
+        let first = lines[0], child = lines[1], link = lines[3]
+        XCTAssertEqual(lines.map(\.bud.id), [top[0]] + inside + [linked] + top.dropFirst())
+        XCTAssertEqual(DayKeys.insertion(after: first, parent: tree.bud(first.bud.id)?.parent), .after(top[0]))
+        XCTAssertEqual(DayKeys.insertion(after: child, parent: tree.bud(child.bud.id)?.parent), .after(inside[0]))
+        XCTAssertEqual(
+            DayKeys.insertion(after: link, parent: tree.bud(linked)?.parent), .last(inside: top[0]),
+            "A linked line has no place beside it under this to-do")
+        XCTAssertEqual(DayKeys.insertion(inside: first), .first(inside: top[0]))
+        let new = UUID()
+        XCTAssertEqual(DayKeys.lineID(of: new, at: .after(top[0]), from: first), TodoLine.id(new, under: nil))
+        XCTAssertEqual(DayKeys.lineID(of: new, at: .after(inside[0]), from: child), TodoLine.id(new, under: top[0]))
+        XCTAssertEqual(DayKeys.lineID(of: new, at: .first(inside: top[1]), from: lines[4]), TodoLine.id(new, under: top[1]))
+    }
+
+    func testAToDoMadeByAKeyIsRingedAndItsTitleAField() {
+        let (_, top, inside, _, lines) = garden()
+        let focus = TodoFocus()
+        let new = UUID()
+        focus.made(new, at: .first(inside: top[1]), from: lines[4])
+        XCTAssertTrue(focus.unfolded.contains(lines[4].id), "Made inside, the line unfolds")
+        XCTAssertEqual(focus.selected, TodoLine.id(new, under: top[1]))
+        XCTAssertEqual(focus.editing, focus.selected)
+        XCTAssertEqual(focus.fresh, new)
+        focus.endEditing()
+        XCTAssertNil(focus.editing)
+        XCTAssertNil(focus.fresh)
+
+        let deeper = UUID()
+        focus.made(deeper, at: .first(inside: inside[0]), from: lines[1])
+        XCTAssertEqual(focus.open, lines[1].id, "A line a level down never unfolds: its card opens on the new one")
+        XCTAssertEqual(focus.card, deeper)
+        XCTAssertEqual(focus.renaming, deeper)
+        XCTAssertEqual(focus.selected, lines[1].id)
+    }
+
+    func testCommandEEditsInTheRowAndCommandSOpensTheCardOnItsPicker() {
+        let (_, top, _, _, lines) = garden()
+        let focus = TodoFocus()
+        focus.toggleOpen(lines[4])
+        focus.edit(lines[4])
+        XCTAssertNil(focus.open, "The title is typed in the row, its card closed")
+        XCTAssertEqual(focus.editing, lines[4].id)
+        XCTAssertEqual(focus.selected, lines[4].id)
+        focus.ask(.deadline, on: lines[5])
+        XCTAssertEqual(focus.open, lines[5].id)
+        XCTAssertEqual(focus.card, top[2])
+        XCTAssertEqual(focus.asking, TodoFocus.PickerAsk(bud: top[2], kind: .deadline))
+    }
+
+    func testCommandArrowsMoveWithinTheLevelButNotThroughTodaysOwnOrder() throws {
+        var (tree, top, inside, linked, lines) = garden()
+        XCTAssertNil(DayKeys.level(of: lines[0].id, in: lines, sortedTop: true), "Today orders its own level")
+        XCTAssertEqual(DayKeys.level(of: lines[0].id, in: lines, sortedTop: false), top)
+        let level = try XCTUnwrap(DayKeys.level(of: lines[2].id, in: lines, sortedTop: true))
+        XCTAssertEqual(level, inside + [linked])
+        XCTAssertEqual(tree.partner(of: inside[1], by: -1, in: level), inside[0])
+        XCTAssertNil(tree.partner(of: inside[0], by: -1, in: level), "Held at the top")
+        XCTAssertNil(tree.partner(of: inside[1], by: 1, in: level), "A linked line lives elsewhere")
+        XCTAssertTrue(tree.swap(inside[1], inside[0]))
+        XCTAssertEqual(tree.todosInside(top[0]).map(\.id), [inside[1], inside[0], linked])
+        XCTAssertNil(DayKeys.level(of: "/nothing", in: lines, sortedTop: false))
+    }
+
+    func testATreePlacesANewSiblingRightAfterTheRingedOneOrFirst() throws {
+        var (tree, top, _, _, _) = garden()
+        let area = try XCTUnwrap(tree.bud(top[0])?.parent)
+        let after = tree.add("Mulch", todo: true, under: area)
+        XCTAssertEqual(tree.place(after.id, after: top[0]), [top[0], after.id, top[1], top[2]])
+        XCTAssertEqual(tree.children(of: area).map(\.id), [top[0], after.id, top[1], top[2]])
+        let first = tree.add("Plan the beds", todo: true, under: area)
+        tree.place(first.id, after: nil)
+        XCTAssertEqual(tree.children(of: area).first?.id, first.id)
+        XCTAssertNil(tree.place(UUID(), after: nil))
+    }
+
+    func testAListTakesTheKeyboardBackWhenThePageAsks() {
+        XCTAssertTrue(DayKeys.listTakesKeys(.asked, takesKeys: true, paused: false))
+        XCTAssertFalse(DayKeys.listTakesKeys(.asked, takesKeys: false, paused: false), "A past day's list takes none")
+        XCTAssertFalse(DayKeys.listTakesKeys(.asked, takesKeys: true, paused: true))
+        let focus = TodoFocus()
+        focus.askKeys()
+        focus.askKeys()
+        XCTAssertEqual(focus.keysAsked, 2)
+    }
 }
 
 #if canImport(SwiftUI)
