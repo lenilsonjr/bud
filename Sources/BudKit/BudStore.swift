@@ -1025,9 +1025,10 @@ public final class BudStore: ObservableObject {
         return nil
     }
 
-    /// Plants a bud under a parent and offers to take it back. A blank line plants nothing.
+    /// Plants a bud under a parent and offers to take it back, saying so with `message`, else
+    /// where it was planted. A blank line plants nothing.
     @discardableResult
-    public func add(_ text: String, todo: Bool, under parent: UUID) -> Bud? {
+    public func add(_ text: String, todo: Bool, under parent: UUID, message: String? = nil) -> Bud? {
         let line = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !line.isEmpty else { return nil }
         var planted: Bud?
@@ -1041,7 +1042,7 @@ public final class BudStore: ObservableObject {
             book.learn(id, at: path)
         }
         lastPlanted = Planted(id: id, at: now)
-        toasts.show(Undoable(message: "Planted under \(tree.title(of: parent))") { [weak self] in
+        toasts.show(Undoable(message: message ?? "Planted under \(tree.title(of: parent))") { [weak self] in
             Task { @MainActor in self?.remove(id) }
         })
         return planted
@@ -1304,6 +1305,33 @@ public final class BudStore: ObservableObject {
         journalEdits += 1
         guard let index, journalShows(date) else { return }
         journal.insert(line, at: min(index, journal.count))
+    }
+
+    /// A bud dropped on the Inbox's row: moved right into the Inbox and, a to-do, its `when`
+    /// taken off, so it lands on the Inbox's page; once the vault has taken the move, offers to
+    /// put both back. False when it is there already, or the tree refuses the move.
+    @discardableResult
+    public func fileInInbox(_ id: UUID) -> Bool {
+        guard let bud = tree.bud(id) else { return false }
+        let clears = bud.isTodo && bud.when != nil
+        guard bud.parent != inboxID || clears else { return false }
+        let (from, when) = (bud.parent, bud.when)
+        let offerBack: @MainActor () -> Void = { [self] in
+            toasts.show(Undoable(message: "Moved to the Inbox") { [weak self] in
+                Task { @MainActor in
+                    if from != inboxID { self?.put(id, under: from) }
+                    if clears { self?.setWhen(id, when) }
+                }
+            })
+        }
+        if from != inboxID {
+            guard put(id, under: inboxID, landed: offerBack) else { return false }
+            if clears { setWhen(id, nil) }
+        } else {
+            setWhen(id, nil)
+            offerBack()
+        }
+        return true
     }
 
     /// Gives a bud and its branch a new parent and, once the vault has taken the move, offers to
@@ -2459,7 +2487,9 @@ public final class BudStore: ObservableObject {
             let target = newTodoTarget
             if target == .inbox { modal = .capture }
             noted = target.page
-        case .today, .inbox, .dayCalendar, .projects, .firstArea: if !showRow(number: Self.rowNumbers[id] ?? 0) { return false }
+        case .today, .inbox, .dayCalendar, .projects, .firstArea:
+            guard let row = DayKeys.row(for: id, in: SidebarItem.items(in: tree)) else { return false }
+            show(row)
         case .canvas, .files, .board, .calendar: if let view = id.surface { surface = view }
         case .shortcuts: modal = modal == .shortcuts ? nil : .shortcuts
         case .newUnderThis: modal = .adding(under: bud ?? page ?? center)
@@ -2485,9 +2515,6 @@ public final class BudStore: ObservableObject {
     public func openGoAnywhere() {
         if !searching { perform(.goAnywhere) }
     }
-
-    /// The sidebar rows the view commands open, by the number `DayKeys.row` reads.
-    private static let rowNumbers: [Command.ID: Int] = [.today: 1, .inbox: 2, .dayCalendar: 3, .projects: 4, .firstArea: DayKeys.firstAreaNumber]
 
     /// Opens the sidebar row `by` steps from the open one, as ⌥↓ and ⌥↑ do.
     @discardableResult
