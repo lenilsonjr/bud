@@ -280,6 +280,71 @@ enum Catalog {
         The next issue goes out on the first Monday.
         """
 
+    // MARK: The widgets
+
+    /// One widget picture: its name after `widget.`, its size in points on the iPhone 15, and its
+    /// face over the snapshot of the sample day.
+    struct WidgetPicture {
+        let name: String
+        let size: CGSize
+        /// The Home Screen's widgets keep a margin inside their ground; the Lock Screen's none.
+        let margin: CGFloat
+        let face: @MainActor (WidgetSnapshot, Date, Calendar) -> AnyView
+
+        /// The picture's file name without the extension, `widget.today.small-light`.
+        func name(_ scheme: ColorScheme) -> String { "widget.\(name)-\(scheme == .dark ? "dark" : "light")" }
+
+        /// The face at its size on the widget's ground, as the Home Screen draws it.
+        @MainActor
+        func view(_ snapshot: WidgetSnapshot, at date: Date, calendar: Calendar) -> some View {
+            face(snapshot, date, calendar)
+                .padding(margin)
+                .frame(width: size.width, height: size.height)
+                .background(Theme.window)
+                .clipShape(RoundedRectangle(cornerRadius: margin > 0 ? Radius.xl : Radius.md, style: .continuous))
+        }
+    }
+
+    static let widgets: [WidgetPicture] = {
+        let small = CGSize(width: 170, height: 170), medium = CGSize(width: 364, height: 170)
+        let large = CGSize(width: 364, height: 382), rectangular = CGSize(width: 172, height: 76)
+        func list(_ list: WidgetList, _ name: String, _ size: CGSize, _ face: WidgetSize) -> WidgetPicture {
+            WidgetPicture(name: name, size: size, margin: 16) { snapshot, date, calendar in
+                AnyView(ListWidgetFace(list, snapshot: snapshot, size: face, date: date, calendar: calendar))
+            }
+        }
+        return [
+            list(.today, "today.small", small, .small),
+            list(.today, "today.medium", medium, .medium),
+            list(.today, "today.large", large, .large),
+            list(.inbox, "inbox.medium", medium, .medium),
+            WidgetPicture(name: "capture.small", size: small, margin: 0) { _, _, _ in
+                AnyView(CaptureWidgetFace(size: .small))
+            },
+            WidgetPicture(name: "lock.rectangular", size: rectangular, margin: 0) { snapshot, date, calendar in
+                AnyView(LockTodayFace(snapshot: snapshot, size: .rectangular, date: date, calendar: calendar).padding(8))
+            },
+        ]
+    }()
+
+    /// The sample vault's day for the widgets: the seed's walk and four more on Today, one done
+    /// and one with to-dos inside, so the medium widget runs out of room, and the Inbox as its
+    /// picture has it.
+    @MainActor
+    static func widgetDay(_ store: BudStore) throws -> WidgetSnapshot {
+        try inbox(store)
+        let walk = store.tree.walk(under: rootID)
+        for title in ["Pick a name", "Verify the address", "Ten minutes a day", "Review the onboarding flow"] {
+            let bud = try XCTUnwrap(walk.first { $0.text == title })
+            store.setWhen(bud.id, store.today)
+        }
+        store.toggle(try XCTUnwrap(walk.first { $0.text == "Ten minutes a day" }).id)
+        store.toasts.dismiss()
+        let snapshot = WidgetSnapshot.make(from: store.tree, on: store.now, calendar: store.calendar)
+        XCTAssertEqual(snapshot.today.count, 5)
+        return snapshot
+    }
+
     @MainActor
     static func newsletter(in store: BudStore) throws -> Bud {
         try XCTUnwrap(store.tree.children(of: rootID).first { $0.text == "Launch the newsletter" })

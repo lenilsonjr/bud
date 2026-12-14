@@ -79,6 +79,23 @@ final class CatalogTests: XCTestCase {
         }
     }
 
+    /// The widgets' faces, as `Catalog.widgets` says, over the sample day.
+    func testTheWidgetsMatchTheirReferences() throws {
+        let out = try pictureFolder("catalog")
+        let schemes: [ColorScheme] = [.light, .dark]
+        for picture in Catalog.widgets {
+            for scheme in schemes { try Catalog.note(picture.name(scheme), .planned, in: out) }
+        }
+        let store = stillStore()
+        let snapshot = try Catalog.widgetDay(store)
+        for picture in Catalog.widgets {
+            for scheme in schemes {
+                let image = try stillImage(picture.view(snapshot, at: store.now, calendar: store.calendar), scheme: scheme, scale: 1)
+                try check(image, surface: "widget", name: "\(picture.name)-\(scheme == .dark ? "dark" : "light")", into: out)
+            }
+        }
+    }
+
     // MARK: Comparing
 
     /// One picture against its reference. The picture as taken always lands in `out`. A
