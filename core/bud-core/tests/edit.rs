@@ -483,6 +483,30 @@ fn a_deleted_numbered_bud_leaves_no_name_behind_for_the_next_one() {
 }
 
 #[test]
+fn a_bud_under_a_numbered_parent_restores_under_the_name_the_parent_had() {
+    let (mut vault, dir, _index) = vault_with(&[
+        ("Inbox/Test.md", "first"),
+        ("Inbox/Test 2.md", "second"),
+        ("Inbox/Test 2/Child.md", "c"),
+    ]);
+    vault.trash("Inbox/Test.md").unwrap();
+    vault.rename("Inbox/Test 2.md", "Test").unwrap();
+    assert_eq!(
+        vault.trash("Inbox/Test.md").unwrap(),
+        ".trash/Inbox/Test 2.md"
+    );
+    assert!(dir.path().join(".trash/Inbox/Test 2/Child.md").is_file());
+    assert_eq!(
+        vault.restore(".trash/Inbox/Test 2/Child.md").unwrap(),
+        "Inbox/Test/Child.md"
+    );
+    assert_eq!(read(dir.path(), "Inbox/Test/Child.md"), "c");
+    assert!(!dir.path().join("Inbox/Test 2").exists());
+    assert!(dir.path().join(".trash/Inbox/Test 2.md").is_file());
+    assert_matches_rescan(&mut vault);
+}
+
+#[test]
 fn trash_and_restore_refuse_the_wrong_place() {
     let (mut vault, _dir, _index) = vault_with(&[("Note.md", "x"), (".trash/Old.md", "y")]);
     assert!(matches!(
