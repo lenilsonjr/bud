@@ -168,6 +168,15 @@ fn ensure_folders(root: &Path, conn: &Connection, dir: &str) -> Result<()> {
     Ok(())
 }
 
+/// What a relocation tells the trash's record of the names it gave numbers to.
+enum TrashNote<'a> {
+    Nothing,
+    /// The bud went to the trash, with the name it had when the trash gave it a number.
+    Trashed(Option<&'a str>),
+    /// The bud left the trash.
+    Restored,
+}
+
 impl Vault {
     /// Create `<parent folder>/<title>.md`: the root for none, `Inbox`, `Archive` or `Warehouse` for a place,
     /// else the folder beside the parent bud's file, made when it is not there yet. The file has
@@ -294,19 +303,11 @@ impl Vault {
         }
         let wanted = join(TRASH, dir_of(path));
         let free = self.free_dir(&wanted);
-        let trashed = self.relocate(path, &free)?;
-        let conn = lock(&self.conn);
-        conn.execute("DELETE FROM trash_names WHERE path = ?1", params![trashed])?;
-        if free != wanted {
-            let name = wanted
-                .rsplit_once('/')
-                .map_or(wanted.as_str(), |(_, leaf)| leaf);
-            conn.execute(
-                "INSERT INTO trash_names (path, name) VALUES (?1, ?2)",
-                params![trashed, name],
-            )?;
-        }
-        Ok(trashed)
+        let own = wanted
+            .rsplit_once('/')
+            .map_or(wanted.as_str(), |(_, leaf)| leaf);
+        let note = TrashNote::Trashed((free != wanted).then_some(own));
+        self.relocate_noting(path, &free, note)
     }
 
     /// Move a trashed bud and its folder back to where it was. A bud the trash gave a number goes
@@ -317,25 +318,41 @@ impl Vault {
         let Some(trashed_dir) = old_dir.strip_prefix(".trash/") else {
             return Err(Error::Invalid(format!("not in the trash: {path}")));
         };
-        let own: Option<String> = lock(&self.conn)
-            .query_row(
-                "SELECT name FROM trash_names WHERE path = ?1",
-                params![path],
-                |r| r.get(0),
-            )
-            .optional()?;
-        let own_dir = own.map(|name| match trashed_dir.rsplit_once('/') {
-            Some((parent, _)) => join(parent, &name),
-            None => name,
-        });
-        let new_dir = match own_dir {
-            Some(dir) if !self.taken(&dir) => dir,
-            _ => self.free_dir(trashed_dir),
+        let own_dir = self.own_names(trashed_dir)?;
+        let new_dir = if self.taken(&own_dir) {
+            // Under its own folders, with the name the trash gave it and the next free number.
+            let leaf = trashed_dir
+                .rsplit_once('/')
+                .map_or(trashed_dir, |(_, leaf)| leaf);
+            let parent = own_dir.rsplit_once('/').map_or("", |(parent, _)| parent);
+            self.free_dir(&join(parent, leaf))
+        } else {
+            own_dir
         };
-        let restored = self.relocate(path, &new_dir)?;
-        lock(&self.conn).execute("DELETE FROM trash_names WHERE path = ?1", params![path])?;
+        let restored = self.relocate_noting(path, &new_dir, TrashNote::Restored)?;
         self.prune_trash(old_dir)?;
         Ok(restored)
+    }
+
+    /// The folder a trashed bud's folder had before the trash, `trashed_dir` with no `.trash/`:
+    /// every step of it that the trash gave a number, the bud's own or a parent's, takes back
+    /// the name it had.
+    fn own_names(&self, trashed_dir: &str) -> Result<String> {
+        let conn = lock(&self.conn);
+        let mut at = TRASH.to_string();
+        let mut own = String::new();
+        for part in trashed_dir.split('/') {
+            at = join(&at, part);
+            let name: Option<String> = conn
+                .query_row(
+                    "SELECT name FROM trash_names WHERE path = ?1 OR path = ?2",
+                    params![format!("{at}.md"), at],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            own = join(&own, name.as_deref().unwrap_or(part));
+        }
+        Ok(own)
     }
 
     /// Remove a trashed bud for good: its file and its folder first, then its row and every row
@@ -603,6 +620,12 @@ impl Vault {
     /// Move a bud so its folder is `new_dir`. The files move first and the rows only once they
     /// have; a file that cannot move leaves every row as it was.
     fn relocate(&mut self, old: &str, new_dir: &str) -> Result<String> {
+        self.relocate_noting(old, new_dir, TrashNote::Nothing)
+    }
+
+    /// `relocate`, keeping the names the trash gave numbers to in the same transaction as the
+    /// rows, so a bud never sits numbered in the trash without the name it had.
+    fn relocate_noting(&mut self, old: &str, new_dir: &str, note: TrashNote) -> Result<String> {
         self.bud(old)?
             .ok_or_else(|| Error::NoSuchBud(old.to_string()))?;
         let is_file = old.ends_with(".md");
@@ -676,6 +699,21 @@ impl Vault {
         }
         // The pictures in the bud's folder moved with it.
         attachments::relocate(&tx, old_dir, new_dir)?;
+        match note {
+            TrashNote::Nothing => {}
+            TrashNote::Trashed(name) => {
+                tx.execute("DELETE FROM trash_names WHERE path = ?1", params![new_path])?;
+                if let Some(name) = name {
+                    tx.execute(
+                        "INSERT INTO trash_names (path, name) VALUES (?1, ?2)",
+                        params![new_path, name],
+                    )?;
+                }
+            }
+            TrashNote::Restored => {
+                tx.execute("DELETE FROM trash_names WHERE path = ?1", params![old])?;
+            }
+        }
         tx.commit()?;
         // A finished chapter names the area it left by path: it follows the area too.
         let chapters: Vec<(String, Option<String>, String)> = {
