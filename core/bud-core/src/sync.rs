@@ -1611,8 +1611,13 @@ impl Vault {
                 bud = self.bud(&path)?.ok_or(Error::NoSuchBud(path.clone()))?;
             }
             if let Some(name) = tree.name(node).filter(|name| *name != bud.title) {
-                // A title that makes the same file name leaves the file where it is.
-                let renamed = self.rename(&path, &name)?;
+                // A title that makes the same file name leaves the file where it is. A name another
+                // bud here already has, as when a restore found it taken, leaves the bud under the
+                // name the folder gave it.
+                let renamed = match self.rename(&path, &name) {
+                    Err(Error::Exists(_)) => path.clone(),
+                    done => done?,
+                };
                 if renamed != path {
                     path = renamed;
                     report.moved += 1;

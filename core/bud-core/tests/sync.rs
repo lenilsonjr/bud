@@ -278,6 +278,29 @@ fn trashing_and_restoring_travel_through_the_tree() {
 }
 
 #[test]
+fn a_restore_from_a_peer_onto_a_name_taken_here_keeps_the_number_and_the_sync_goes_on() {
+    let (mut a, mut b) = pair();
+    let trashed = trash_on_both(&mut a, &mut b, "Gift ideas.md");
+    let local = b
+        .vault
+        .create(None, "Gift ideas", bud_core::Kind::Note, None)
+        .unwrap();
+    assert_eq!(local, "Gift ideas.md");
+    b.vault.sync().unwrap();
+
+    a.vault.restore(&trashed).unwrap();
+    a.vault.sync().unwrap();
+    b.vault.merge_tree(&a.vault.tree_bytes().unwrap()).unwrap();
+    assert!(b.exists("Gift ideas.md"));
+    assert!(b.exists("Gift ideas 2.md"));
+    assert!(!b.exists(&trashed));
+    // The next pass finds nothing left to do and does not fail either.
+    b.vault.sync().unwrap();
+    b.vault.merge_tree(&a.vault.tree_bytes().unwrap()).unwrap();
+    assert!(b.exists("Gift ideas 2.md"));
+}
+
+#[test]
 fn merging_a_tree_that_matches_the_folder_writes_nothing() {
     let (a, mut b) = pair();
     let before = fingerprint(b.dir.path());
