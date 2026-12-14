@@ -249,7 +249,9 @@ private struct ViewGroups: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
-            ForEach(Array(groups.enumerated()), id: \.element) { index, group in
+            // Keyed by the area, so a group's list lives on as its to-dos change and keeps its ring
+            // and its keyboard.
+            ForEach(Array(groups.enumerated()), id: \.element.key) { index, group in
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
                         if let area = group.area { BudMarkView(mark: area.mark) }
@@ -275,10 +277,16 @@ private struct ViewGroups: View {
     /// ↑ or ↓ past a group's first or last line: the ring goes on through every group's lines,
     /// held at the first and the last.
     private func stepOut(_ offset: Int) -> Bool {
-        let order = groups.flatMap { TodoList.lines($0.todos, store: store, focus: focus).1.map(\.id) }
+        let lookup = TodoLookup(store.tree, places: store.vaultPlaces)
+        let order = groups.flatMap { TodoLine.lines($0.todos, in: lookup, unfolded: focus.unfolded, open: focus.open).map(\.id) }
         focus.step(offset, through: order)
         return true
     }
+}
+
+private extension ViewGroup {
+    /// What keeps a group the same group as its to-dos change: its area, or none.
+    var key: String { area?.id.uuidString ?? "none" }
 }
 
 /// One row of a saved view: the box, the crumb above the name, and the due chip at the right

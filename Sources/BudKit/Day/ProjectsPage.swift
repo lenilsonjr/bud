@@ -209,11 +209,10 @@ struct ProjectPage: View {
                         switch view {
                         case .page:
                             // While the title is typed the list takes no keys, so it cannot end the rename.
-                            // The ring's whole table of keys, as on Today; ⌘↑ and ⌘↓ move only the
-                            // lines under an unfolded to-do.
+                            // The ring's whole table of keys, as on Today; ⌘↑ and ⌘↓ move a line
+                            // through the project's own order.
                             TodoList(
-                                store: store, focus: focus, ids: parts.inside, takesKeys: true, paused: naming, ringKeys: true,
-                                sortedTop: true)
+                                store: store, focus: focus, ids: parts.inside, takesKeys: true, paused: naming, ringKeys: true)
                         case .board:
                             ProjectBoard(id: id, lookup: lookup, now: store.now, store: store, onCheck: { store.toggle($0) }) { bud, done in
                                 store.land(bud, on: .board(project: id, done: done))
@@ -264,13 +263,7 @@ struct ProjectPage: View {
     /// one at the foot of the project with its card open.
     private func newTodo(_ inside: [UUID]) {
         let lines = TodoList.lines(inside, store: store, focus: focus).1
-        let place = DayKeys.newPlace(
-            ring: focus.selected, listHasKeys: view == .page && (focus.listHasKeys || focus.editing != nil), lines: lines.map(\.id))
-        if case .after(let ring) = place, let line = lines.first(where: { $0.id == ring }) {
-            TodoList.add(after: line, store: store, focus: focus)
-        } else {
-            addTodo()
-        }
+        if !TodoList.addAfterRing(lines, store: store, focus: focus, listHasKeys: view == .page) { addTodo() }
     }
 
     /// Makes a to-do at the foot of the project, named as an area's New to-do is, its card open.

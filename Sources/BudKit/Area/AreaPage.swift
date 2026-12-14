@@ -67,11 +67,12 @@ struct AreaPage: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("To-dos").textRole(.label).foregroundStyle(Theme.text2)
                             // The ring's whole table of keys, as on Today; ↓ past the last to-do steps
-                            // on to the listing's first row. ⌘↑ and ⌘↓ move only the lines under an
-                            // unfolded to-do, as on Today, and ⌘↑ elsewhere goes up a level.
+                            // on to the listing's first row. ⌘↑ and ⌘↓ move a line through the
+                            // area's own order; where none moves, ⌘↑ goes up a level. A to-do
+                            // checked done leaves the list, so Space moves the ring on first.
                             TodoList(
                                 store: store, focus: focus, ids: model.todos, takesKeys: true,
-                                paused: naming || renamingFile != nil, ringKeys: true, sortedTop: true,
+                                paused: naming || renamingFile != nil, ringKeys: true, leavesWhenDone: true,
                                 onStepOut: { stepOut($0, rows: model.rows, todos: model.todos) })
                         }
                     }
@@ -102,7 +103,7 @@ struct AreaPage: View {
         // stay the page's.
         .onDayKeys({ key in
             guard !naming, renamingFile == nil else { return nil }
-            return DayKeys.areaAction(for: key, gallery: shown == .gallery, ringed: focus.selected != nil, in: keys)
+            return DayKeys.areaAction(for: key, gallery: shown == .gallery, ringed: ringed(model.todos), in: keys)
         }) { perform($0, rows: model.rows, todos: model.todos) }
         // One selection on the page: a ringed to-do clears the listing's row, a row the to-do's
         // ring. The to-dos' list takes the keys while it has the keyboard and leaves the rest
@@ -120,6 +121,13 @@ struct AreaPage: View {
         }
         // The list takes the keyboard as it shows; with no to-dos the page holds it for the rows.
         .onAppear { if model.todos.isEmpty { focused = true } }
+        // The list gone with its last to-do, by a check, a trash or a sync: its ring goes with
+        // it, and the page takes the keyboard for the rows.
+        .onChange(of: model.todos.isEmpty) { _, empty in
+            guard empty else { return }
+            focus.selected = nil
+            if !naming, renamingFile == nil { focused = true }
+        }
         .quickLookPreview($preview)
         #if os(macOS)
         .dropDestination(for: PageDrop.self, action: { items, _ in drop(items) }, isTargeted: { dropping = $0 })
@@ -572,28 +580,30 @@ struct AreaPage: View {
             }
     }
 
-    /// The lines the to-dos' list draws, as it reads them.
-    private func todoLines(_ todos: [UUID]) -> [TodoLine] {
-        TodoList.lines(todos, store: store, focus: focus).1
+    /// The ids of the lines the to-dos' list draws, as it reads them.
+    private func todoLineIDs(_ todos: [UUID]) -> [String] {
+        // With nothing unfolded the lines are the to-dos themselves, read with no lookup.
+        guard !focus.unfolded.isEmpty else { return todos.map { TodoLine.id($0, under: nil) } }
+        return TodoList.lines(todos, store: store, focus: focus).1.map(\.id)
+    }
+
+    /// Whether a to-do line the list shows is ringed: a ring left on a line that is gone holds
+    /// no key back from the rows.
+    private func ringed(_ todos: [UUID]) -> Bool {
+        guard let ring = focus.selected else { return false }
+        return todoLineIDs(todos).contains(ring)
     }
 
     /// ⌘N on the page: a to-do right after the ringed one while the list has the keyboard, in
     /// this area, else one at the foot with its card open.
     private func newTodo(_ todos: [UUID]) {
-        let lines = todoLines(todos)
-        let place = DayKeys.newPlace(
-            ring: focus.selected, listHasKeys: focus.listHasKeys || focus.editing != nil, lines: lines.map(\.id))
-        if case .after(let ring) = place, let line = lines.first(where: { $0.id == ring }) {
-            TodoList.add(after: line, store: store, focus: focus)
-        } else {
-            make(.todo)
-        }
+        if !TodoList.addAfterRing(TodoList.lines(todos, store: store, focus: focus).1, store: store, focus: focus) { make(.todo) }
     }
 
     /// Moves the selection `offset` steps through the to-dos then the rows, ringing a to-do or
     /// selecting a row; the page takes the keyboard for a row, the list for a ring.
     private func step(_ offset: Int, rows: [ListingRow], todos: [UUID]) {
-        switch DayKeys.areaStep(row: selected, ring: focus.selected, by: offset, todos: todoLines(todos).map(\.id), rows: rows.map(\.id)) {
+        switch DayKeys.areaStep(row: selected, ring: focus.selected, by: offset, todos: todoLineIDs(todos), rows: rows.map(\.id)) {
         case .ring(let line):
             selected = nil
             focus.selected = line

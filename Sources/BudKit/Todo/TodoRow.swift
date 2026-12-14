@@ -505,6 +505,9 @@ struct TodoList: View {
     /// Whether other lists on the page share this one's ring, as the To-dos view's groups do:
     /// only the list that holds the ringed line takes the keyboard then.
     var shared: Bool = false
+    /// Whether a to-do checked done leaves the list, as on an area's page: Space moves the ring
+    /// on first, as ⌘⌫ does.
+    var leavesWhenDone: Bool = false
     /// ↑ or ↓ on the list's last or first line, handed to the page to step on past the list;
     /// nil holds the ring there. Its result says whether the page used the key.
     var onStepOut: ((Int) -> Bool)? = nil
@@ -556,7 +559,7 @@ struct TodoList: View {
             perform($0, in: lines, order: order)
         }
         // As the list shows, and whenever the page asks for it back.
-        .task(id: focus.keysAsked) { await takeKeys(focus.keysAsked == 0 ? .appearing : .asked) }
+        .task(id: focus.keysAsked) { await takeKeys(focus.keysAsked == 0 ? .appearing : .asked, own: order) }
         // A line ringed from outside gives the list the keyboard; never while a title field of
         // its own has it or is coming, as for a to-do just made: the field hands it back.
         .onChange(of: focus.selected) { _, now in
@@ -577,8 +580,7 @@ struct TodoList: View {
     }
 
     /// Gives the list the keyboard for `cause`, unless one of its title fields has it.
-    private func takeKeys(_ cause: DayKeys.ListKeyCause) async {
-        let own = DayKeys.ringOrder(leftFrom: leftFrom, lines: Self.lines(ids, store: store, focus: focus).1.map(\.id))
+    private func takeKeys(_ cause: DayKeys.ListKeyCause, own: [String]) async {
         guard takes(cause, own: own) else { return }
         await takeKeyboard($hasKeys)
     }
@@ -627,6 +629,17 @@ struct TodoList: View {
     /// project never opens in place: it opens its page, as ↩ does.
     private func pick(_ kind: TodoCardPart.Kind, on line: TodoLine) {
         if store.isProject(line.bud.id) { store.openProject(line.bud.id) } else { focus.ask(kind, on: line) }
+    }
+
+    /// ⌘N on a page: a to-do right after the ringed one of `lines` while the list has the
+    /// keyboard (and `listHasKeys`, the page's own say, allows), as Today's does. False leaves
+    /// ⌘N to the page's own way: its add line, or a to-do at its foot.
+    static func addAfterRing(_ lines: [TodoLine], store: BudStore, focus: TodoFocus, listHasKeys: Bool = true) -> Bool {
+        let place = DayKeys.newPlace(
+            ring: focus.selected, listHasKeys: listHasKeys && (focus.listHasKeys || focus.editing != nil), lines: lines.map(\.id))
+        guard case .after(let ring) = place, let line = lines.first(where: { $0.id == ring }) else { return false }
+        add(after: line, store: store, focus: focus)
+        return true
     }
 
     /// ⌘N on a ringed line: a to-do right after it, ringed, its title a field.
@@ -696,6 +709,8 @@ struct TodoList: View {
         case .open:
             open(line)
         case .check:
+            // A list whose done lines leave it, as an area's does, rings the next line first.
+            if leavesWhenDone, line.depth == 0, line.bud.isTodo, !line.bud.isDone { focus.letGo(line, in: lines) }
             store.toggle(line.bud.id)
         case .trash:
             focus.letGo(line, in: lines)

@@ -85,14 +85,7 @@ struct DayPage: View {
                 return
             }
             // A ringed line in the list that has the keyboard: the new to-do goes right after it.
-            let lines = shownLines
-            let place = DayKeys.newPlace(
-                ring: focus.selected, listHasKeys: focus.listHasKeys || focus.editing != nil, lines: lines.map(\.id))
-            if case .after(let ring) = place, let line = lines.first(where: { $0.id == ring }) {
-                TodoList.add(after: line, store: store, focus: focus)
-            } else {
-                wantsAddLine = true
-            }
+            if !TodoList.addAfterRing(shownLines, store: store, focus: focus) { wantsAddLine = true }
         }
         // ← and → step the day and T comes back to today, from whichever part of the page has
         // the keyboard, never from a text field. A past day's list takes no keys, so the page
