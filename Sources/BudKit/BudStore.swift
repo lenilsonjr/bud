@@ -2134,6 +2134,10 @@ public final class BudStore: ObservableObject {
         }
     }
 
+    /// A to-do just made inside one that became a project by it, which the project's page rings
+    /// with its title a field as it opens; the page clears it.
+    public var editOnOpen: UUID?
+
     /// Opens the page of the to-do `id` with to-dos inside, over the row open now. Every list
     /// that opens such a to-do comes here; any other bud opens as its document. An area with
     /// to-dos inside is a project here too, as Projects lists it, though its own page is the

@@ -246,6 +246,9 @@ struct ProjectPage: View {
                 return true
             }
             .onChange(of: view) { _, now in if now == .board { pageKeys = true } }
+            // A to-do made inside this one from a list as it became a project: rung here, its
+            // title a field.
+            .onAppear { editMade(parts.inside) }
             .onChange(of: store.lastCommand) { _, now in
                 if now?.command == .newTodo, now?.bud == id { newTodo(parts.inside) }
             }
@@ -264,6 +267,15 @@ struct ProjectPage: View {
     private func newTodo(_ inside: [UUID]) {
         let lines = TodoList.lines(inside, store: store, focus: focus).1
         if !TodoList.addAfterRing(lines, store: store, focus: focus, listHasKeys: view == .page) { addTodo() }
+    }
+
+    /// Rings the to-do the store asked this page to edit as it opened, its title a field.
+    private func editMade(_ inside: [UUID]) {
+        guard let made = store.editOnOpen else { return }
+        store.editOnOpen = nil
+        guard inside.contains(made), let bud = store.tree.bud(made) else { return }
+        view = .page
+        focus.editMade(TodoLine(bud: bud, depth: 0, under: nil, unfolded: false))
     }
 
     /// Makes a to-do at the foot of the project, named as an area's New to-do is, its card open.

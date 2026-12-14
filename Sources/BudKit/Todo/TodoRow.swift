@@ -505,6 +505,10 @@ struct TodoList: View {
     /// Whether other lists on the page share this one's ring, as the To-dos view's groups do:
     /// only the list that holds the ringed line takes the keyboard then.
     var shared: Bool = false
+    /// Whether ⇧⌘N on a to-do at the top that has none inside opens it as its project's page,
+    /// the new one ringed there with its title a field, as an area's list does, where projects
+    /// are listed apart.
+    var opensNewProjects: Bool = false
     /// Whether a to-do checked done leaves the list, as on an area's page: Space moves the ring
     /// on first, as ⌘⌫ does.
     var leavesWhenDone: Bool = false
@@ -617,7 +621,7 @@ struct TodoList: View {
         let can = { (offset: Int) in level.map { store.tree.partner(of: line.bud.id, by: offset, in: $0) != nil } ?? false }
         return RingMenu(
             addAfter: { Self.add(after: line, store: store, focus: focus) },
-            addInside: { Self.add(inside: line, store: store, focus: focus) },
+            addInside: { addInside(line, in: lines) },
             pick: { pick($0, on: line) },
             moves: BudMenuPlace.RingMoves(earlier: can(-1), later: can(1)),
             move: { offset in
@@ -640,6 +644,18 @@ struct TodoList: View {
         guard case .after(let ring) = place, let line = lines.first(where: { $0.id == ring }) else { return false }
         add(after: line, store: store, focus: focus)
         return true
+    }
+
+    /// ⇧⌘N on `line`: a to-do first inside it, the line unfolded. A to-do that becomes a
+    /// project by it on a list that opens those leaves the list: its page opens, the new one
+    /// ringed there with its title a field.
+    private func addInside(_ line: TodoLine, in lines: [TodoLine]) {
+        let opens = DayKeys.insideOpensProject(depth: line.depth, wasProject: store.isProject(line.bud.id), listOpens: opensNewProjects)
+        guard opens else { return Self.add(inside: line, store: store, focus: focus) }
+        guard let made = store.addTodo(at: DayKeys.insertion(inside: line)) else { return }
+        focus.letGo(line, in: lines)
+        store.editOnOpen = made.id
+        store.openProject(line.bud.id)
     }
 
     /// ⌘N on a ringed line: a to-do right after it, ringed, its title a field.
@@ -716,7 +732,7 @@ struct TodoList: View {
             focus.letGo(line, in: lines)
             store.trash(line.bud.id)
         case .addInside:
-            Self.add(inside: line, store: store, focus: focus)
+            addInside(line, in: lines)
         case .move(let offset):
             guard let level = DayKeys.level(of: line.id, in: lines, sortedTop: sortedTop) else { return false }
             return store.moveLine(line.bud.id, by: offset, in: level)

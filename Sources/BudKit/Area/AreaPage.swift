@@ -72,7 +72,7 @@ struct AreaPage: View {
                             // checked done leaves the list, so Space moves the ring on first.
                             TodoList(
                                 store: store, focus: focus, ids: model.todos, takesKeys: true,
-                                paused: naming || renamingFile != nil, ringKeys: true, leavesWhenDone: true,
+                                paused: naming || renamingFile != nil, ringKeys: true, opensNewProjects: true, leavesWhenDone: true,
                                 onStepOut: { stepOut($0, rows: model.rows, todos: model.todos) })
                         }
                     }
