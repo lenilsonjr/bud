@@ -771,8 +771,9 @@ public final class BudStore: ObservableObject {
     }
 
     /// Runs a vault write after the ones before it, then reloads. `action` names the write, a
-    /// verb and what it acts on, for the toast a refusal shows: "Couldn't trash Test: …". The
-    /// reload that follows puts the view back to what the vault holds. `landed` runs once the
+    /// verb and what it acts on, for the toast a refusal shows: "Couldn't trash Test: …". After
+    /// a refusal the reload that follows builds the tree again, so the view shows what the
+    /// vault holds. `landed` runs once the
     /// vault took the write, before the reload: where a toast that offers to take it back goes.
     private func write(
         _ action: String, landed: (@MainActor () -> Void)? = nil, _ operation: @escaping @MainActor (Vault) async throws -> Void
@@ -787,6 +788,9 @@ public final class BudStore: ObservableObject {
                 landed?()
             } catch {
                 inFlight -= 1
+                // Nothing changed in the vault, so the reload must build the tree again from
+                // what it holds rather than keep the one on show.
+                load.keepUnshown()
                 if !(error is Told) {
                     toasts.show(Undoable(message: WriteRefusal.message(action, error), systemImage: "exclamationmark.triangle"))
                 }
