@@ -579,7 +579,7 @@ struct RenderedBody: View {
     private func table(header: [String], aligns: [MarkdownBlocks.Align], rows: [[String]], ink: Color) -> some View {
         var headerStyle = TextRole.display.style
         headerStyle.size = TextRole.body.style.size
-        return ScrollView(.horizontal, showsIndicators: false) {
+        return SidewaysScroll {
             tappable(Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
                 GridRow {
                     ForEach(Array(header.enumerated()), id: \.offset) { column, text in
@@ -620,7 +620,7 @@ struct RenderedBody: View {
 
     /// The lines as written, in the mono face on a raised card, sideways scrolling when long.
     private func code(_ lines: [String]) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+        SidewaysScroll {
             Text(verbatim: lines.joined(separator: "\n"))
                 .textRole(.mono)
                 .foregroundStyle(Theme.text)
@@ -719,6 +719,23 @@ struct RenderedBody: View {
             .lineSpacing(14 * 0.55)
             .foregroundStyle(ink)
             .frame(maxWidth: .infinity, alignment: .leading))
+    }
+}
+/// Content that scrolls sideways when wider than the page. A still picture cannot draw a
+/// scroll view's content, so there it is laid out at its width and cut at the page's edge.
+private struct SidewaysScroll<Content: View>: View {
+    @Environment(\.stillPicture) private var still
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        if still {
+            content()
+                .fixedSize(horizontal: true, vertical: false)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .clipped()
+        } else {
+            ScrollView(.horizontal, showsIndicators: false) { content() }
+        }
     }
 }
 #endif
