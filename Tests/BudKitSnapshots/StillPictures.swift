@@ -22,9 +22,13 @@ extension XCTestCase {
 
     /// The seed world on the fixed clock, which the store reads from its device store, with the
     /// still keys, keeping its choices on the still suite rather than the process's defaults.
+    /// Its flags are its own on that suite, the day's hours the usual ones, so a picture that
+    /// chooses others leaves the next one and the host alone.
     @MainActor
     func stillStore(devices: DeviceStore? = nil) -> BudStore {
-        BudStore(fileURL: nil, devices: devices ?? stillDevices(), defaults: StillStore.defaults, keys: stillKeys)
+        let flags = Flags(defaults: StillStore.defaults)
+        flags.dayHours = DayHours(DayHours.usual)
+        return BudStore(fileURL: nil, devices: devices ?? stillDevices(), defaults: StillStore.defaults, keys: stillKeys, flags: flags)
     }
 
     /// Choices of a picture's own on the flags' suite, drawn always light or always dark as the

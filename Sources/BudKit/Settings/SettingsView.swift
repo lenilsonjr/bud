@@ -1,7 +1,7 @@
 #if canImport(SwiftUI) && !os(tvOS)
 import SwiftUI
 
-/// Settings: Appearance, the vault folder, Devices and Start over. A Try section returns whenever two layouts need
+/// Settings: Appearance, the day's hours, the vault folder, Devices and Start over. A Try section returns whenever two layouts need
 /// comparing on a device before one is kept. On the Mac it is the Settings window (⌘,); on iPhone and
 /// iPad it is a modal from the gear in the top bar, with Done to close it.
 public struct SettingsView: View {
@@ -95,6 +95,7 @@ public struct SettingsView: View {
             section("Appearance") {
                 Segmented(selection: $flags.appearance, options: Appearance.allCases) { $0.rawValue }
             }
+            section("Day") { dayHours }
             #if os(iOS)
             section("Views") {
                 Segmented(selection: $flags.classic, options: [false, true]) { $0 ? "Classic" : "Day" }
@@ -125,6 +126,35 @@ public struct SettingsView: View {
         }
     }
 
+    /// The hours the day and week grids show: the first and last hour as menus, and the two
+    /// presets, neither lit for any other pair. The presets go under the menus where the row
+    /// has no room for them.
+    private var dayHours: some View {
+        let menus = HStack(spacing: 8) {
+            Text("Hours")
+                .foregroundStyle(Theme.text)
+            HourMenu(label: "First hour", hour: $flags.dayStartsHour, hours: Array(0...23))
+            Text("to")
+                .foregroundStyle(Theme.text3)
+            HourMenu(label: "Last hour", hour: $flags.dayEndsHour, hours: Array(1...24))
+        }
+        let presets = Segmented(
+            selection: Binding<DayHours.Preset?>(get: { flags.dayHours.preset }, set: { if let preset = $0 { flags.dayHours = preset.hours } }),
+            options: DayHours.Preset.allCases.map { Optional($0) }
+        ) { $0?.label ?? "" }
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                menus
+                Spacer(minLength: 0)
+                presets
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                menus
+                presets
+            }
+        }
+    }
+
     private var vaultPath: String {
         BudStore.defaultFile?.deletingLastPathComponent().path ?? "Not saved on this device"
     }
@@ -136,6 +166,57 @@ public struct SettingsView: View {
                 .foregroundStyle(Theme.text3)
             control()
         }
+    }
+}
+
+/// One hour of the day's hours: "07:00" in the grids' clock with a chevron, a menu of `hours`
+/// on a click. A still picture draws the label alone, as the menu's own control does not render.
+private struct HourMenu: View {
+    @Environment(\.stillPicture) private var still
+    let label: String
+    @Binding var hour: Int
+    let hours: [Int]
+
+    var body: some View {
+        if still {
+            face
+        } else {
+            Menu {
+                ForEach(hours, id: \.self) { choice in
+                    Button {
+                        hour = choice
+                    } label: {
+                        if choice == hour { Label(CalendarDays.time(choice * 60), systemImage: "checkmark") } else { Text(CalendarDays.time(choice * 60)) }
+                    }
+                }
+            } label: {
+                face
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .accessibilityLabel(label)
+            .accessibilityValue(CalendarDays.time(hour * 60))
+        }
+    }
+
+    private var face: some View {
+        HStack(spacing: 5) {
+            Text(CalendarDays.time(hour * 60))
+                .textRole(.label)
+                .monospacedDigit()
+                .foregroundStyle(Theme.text)
+            Image(systemName: "chevron.up.chevron.down")
+                .textRole(.caption)
+                .foregroundStyle(Theme.text3)
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(Theme.sidebar, in: RoundedRectangle(cornerRadius: Radius.segmented, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radius.segmented, style: .continuous).stroke(Theme.line, lineWidth: 1))
+        .contentShape(Rectangle())
     }
 }
 

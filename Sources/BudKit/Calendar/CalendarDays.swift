@@ -2,8 +2,8 @@ import Foundation
 
 /// A run of days with their hours, as the Day and Week views draw them: one day, or the seven
 /// of a week. The all-day row on top holds the buds with no time of day and the bars of buds
-/// that span days; the hours below hold the buds with a time of day, from 07:00, with the now
-/// line where the clock is. Pure, so a test reads it on any platform.
+/// that span days; the hours below hold the buds with a time of day, from 07:00 or the hour
+/// Settings chose, with the now line where the clock is. Pure, so a test reads it on any platform.
 ///
 /// A moment counts as timed when it is not midnight in the calendar's zone: a day picked in a
 /// vault file (`when: 2026-11-09`) is all-day, a calendar event's start is timed. A bud whose
@@ -91,7 +91,8 @@ public struct CalendarDays: Equatable, Sendable {
         public let minutes: Int
     }
 
-    /// The hours shown when nothing falls outside them: 07:00 to 21:00.
+    /// The hours shown when nothing falls outside them and Settings chose no others: 07:00 to
+    /// 21:00, `DayHours.usual`.
     public static let firstHourShown = 7
     public static let lastHourShown = 21
     /// What a block with no end takes, in minutes.
@@ -102,10 +103,12 @@ public struct CalendarDays: Equatable, Sendable {
     /// How many lanes the all-day row takes.
     public let lanes: Int
     public let blocks: [Block]
-    /// The hours drawn, `firstHour` to `lastHour`: 07:00 to 21:00, stretched to hold a block
-    /// earlier or later.
+    /// The hours drawn, `firstHour` to `lastHour`: the hours asked, 07:00 to 21:00 unless
+    /// Settings chose others, stretched to hold a block earlier or later.
     public let firstHour: Int
     public let lastHour: Int
+    /// The hours asked for, before any stretch.
+    public let hoursAsked: DayHours
     /// The now line, when the clock is on one of the days and within the hours.
     public let now: NowMark?
     public let calendar: Calendar
@@ -115,26 +118,34 @@ public struct CalendarDays: Equatable, Sendable {
 
     /// The day holding `date`.
     public static func day(
-        containing date: Date, now: Date, entries: [CalendarEntry], state: CalendarState, events: [CalendarEvent] = [], calendar: Calendar = .current
+        containing date: Date, now: Date, entries: [CalendarEntry], state: CalendarState, events: [CalendarEvent] = [],
+        hours: ClosedRange<Int> = firstHourShown...lastHourShown, calendar: Calendar = .current
     ) -> CalendarDays {
-        CalendarDays(from: calendar.startOfDay(for: date), days: 1, now: now, entries: entries, state: state, events: events, calendar: calendar)
+        CalendarDays(
+            from: calendar.startOfDay(for: date), days: 1, now: now, entries: entries, state: state, events: events, hours: hours, calendar: calendar
+        )
     }
 
     /// The week holding `date`, from the calendar's first weekday.
     public static func week(
-        containing date: Date, now: Date, entries: [CalendarEntry], state: CalendarState, events: [CalendarEvent] = [], calendar: Calendar = .current
+        containing date: Date, now: Date, entries: [CalendarEntry], state: CalendarState, events: [CalendarEvent] = [],
+        hours: ClosedRange<Int> = firstHourShown...lastHourShown, calendar: Calendar = .current
     ) -> CalendarDays {
         let start = calendar.dateInterval(of: .weekOfYear, for: date)?.start ?? calendar.startOfDay(for: date)
-        return CalendarDays(from: calendar.startOfDay(for: start), days: 7, now: now, entries: entries, state: state, events: events, calendar: calendar)
+        return CalendarDays(
+            from: calendar.startOfDay(for: start), days: 7, now: now, entries: entries, state: state, events: events, hours: hours, calendar: calendar
+        )
     }
 
     /// `count` days from the one holding `start`, with the entries the state shows placed and
-    /// the events beside them.
+    /// the events beside them, in `hours` or wider to hold them.
     public init(
         from start: Date, days count: Int, now: Date, entries: [CalendarEntry], state: CalendarState, events: [CalendarEvent] = [],
-        calendar: Calendar = .current
+        hours: ClosedRange<Int> = firstHourShown...lastHourShown, calendar: Calendar = .current
     ) {
         self.calendar = calendar
+        let asked = DayHours(hours)
+        hoursAsked = asked
         let count = max(1, count)
         let first = calendar.startOfDay(for: start)
         let today = calendar.startOfDay(for: now)
@@ -279,10 +290,10 @@ public struct CalendarDays: Equatable, Sendable {
             flush()
         }
         self.blocks = blocks
-        let earliest = blocks.map(\.start).min() ?? Self.firstHourShown * 60
-        let latest = blocks.map(\.end).max() ?? Self.lastHourShown * 60
-        firstHour = max(0, min(Self.firstHourShown, earliest / 60))
-        lastHour = min(24, max(Self.lastHourShown, (latest + 59) / 60))
+        let earliest = blocks.map(\.start).min() ?? asked.first * 60
+        let latest = blocks.map(\.end).max() ?? asked.last * 60
+        firstHour = max(0, min(asked.first, earliest / 60))
+        lastHour = min(24, max(asked.last, (latest + 59) / 60))
 
         let minutes = Self.minutes(of: now, calendar: calendar)
         if let column = column(of: today), minutes >= firstHour * 60, minutes <= lastHour * 60 {
@@ -296,6 +307,12 @@ public struct CalendarDays: Equatable, Sendable {
     /// room under it.
     public var hours: [String] { (firstHour..<lastHour).map { Self.time($0 * 60) } }
     public var hourCount: Int { lastHour - firstHour }
+
+    /// The hour the hours open scrolled to: with the hours from midnight, the usual first hour,
+    /// or the now line's on today; nil to open at the top.
+    public var opensAtHour: Int? {
+        hoursAsked.opening(nowMinutes: now?.minutes).map { max(firstHour, $0) }
+    }
 
     /// Where a minute of the day sits down the hours: 0 at the first hour's line, 1 at the last.
     public func position(ofMinutes minutes: Int) -> Double {
@@ -329,7 +346,7 @@ extension BudStore {
     public var dayPlan: CalendarDays {
         CalendarDays.day(
             containing: calendarFocus, now: now, entries: CalendarEntry.all(in: tree, calendar: calendar, repeating: repeatIndex.todos), state: calendarState,
-            events: shownCalendarEvents, calendar: calendar
+            events: shownCalendarEvents, hours: dayHours.range, calendar: calendar
         )
     }
 
@@ -337,7 +354,7 @@ extension BudStore {
     public var weekPlan: CalendarDays {
         CalendarDays.week(
             containing: calendarFocus, now: now, entries: CalendarEntry.all(in: tree, calendar: calendar, repeating: repeatIndex.todos), state: calendarState,
-            events: shownCalendarEvents, calendar: calendar
+            events: shownCalendarEvents, hours: dayHours.range, calendar: calendar
         )
     }
 

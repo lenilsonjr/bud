@@ -52,23 +52,30 @@ extension BudStore {
     public var shownDayColumn: DayColumn { dayCached().column }
 
     /// The page and the column of the shown day, made again when the tree or the events changed,
-    /// or the minute or the day did, since the now line and the day move with them.
+    /// or the minute, the day or the hours Settings chose did, since the now line and the day
+    /// move with them.
     private func dayCached() -> (page: DayPlan, column: DayColumn) {
-        let minute = Int(now.timeIntervalSinceReferenceDate / 60), day = shownDay
-        if let cached = dayCache, cached.minute == minute, cached.day == day { return (cached.page, cached.column) }
-        let made = (page: DayPlan(tree, day: day, now: pageMoment, calendar: calendar), column: DayColumn(dayColumn(on: day), tree: tree, kind: { self.pageKind($0) }))
+        let minute = Int(now.timeIntervalSinceReferenceDate / 60), day = shownDay, hours = dayHours
+        if let cached = dayCache, cached.minute == minute, cached.day == day, cached.column.hoursAsked == hours { return (cached.page, cached.column) }
+        let made = (
+            page: DayPlan(tree, day: day, now: pageMoment, calendar: calendar),
+            column: DayColumn(dayColumn(on: day, hours: hours), hours: hours.range, tree: tree, kind: { self.pageKind($0) })
+        )
         dayCache = (minute, day, made.page, made.column)
         return made
     }
 
     /// The day page's column for the day `day` falls on: every timed bud and event, whatever the
-    /// calendar's switches.
-    func dayColumn(on day: Date) -> CalendarDays {
+    /// calendar's switches, in `hours`, the ones Settings chose unless given.
+    func dayColumn(on day: Date, hours: DayHours? = nil) -> CalendarDays {
         CalendarDays.day(
             containing: day, now: now, entries: CalendarEntry.all(in: tree, calendar: calendar, repeating: repeatIndex.todos), state: CalendarState(),
-            events: calendarEvents, calendar: calendar
+            events: calendarEvents, hours: (hours ?? dayHours).range, calendar: calendar
         )
     }
+
+    /// The hours the day and week grids show, as Settings chose them, read again on each call.
+    public var dayHours: DayHours { flags.dayHours }
 
     /// A to-do typed on today's page: in the Inbox, with no area, its `when` today, holding
     /// `link` when it is a linked item.
@@ -137,12 +144,12 @@ extension BudStore {
     public func showRailToday() { showRailDay(today) }
 
     /// The rail's column: the day page's own while it is open, else the rail's day, made again
-    /// when the tree, the events, the minute or the day changes.
+    /// when the tree, the events, the minute, the day or the hours change.
     public var railColumn: DayColumn {
         if railFollowsDayPage { return shownDayColumn }
-        let minute = Int(now.timeIntervalSinceReferenceDate / 60), day = railDay
-        if let cached = railCache, cached.minute == minute, cached.day == day { return cached.column }
-        let column = DayColumn(dayColumn(on: day), tree: tree, kind: { self.pageKind($0) })
+        let minute = Int(now.timeIntervalSinceReferenceDate / 60), day = railDay, hours = dayHours
+        if let cached = railCache, cached.minute == minute, cached.day == day, cached.column.hoursAsked == hours { return cached.column }
+        let column = DayColumn(dayColumn(on: day, hours: hours), hours: hours.range, tree: tree, kind: { self.pageKind($0) })
         railCache = (minute, day, column)
         return column
     }
