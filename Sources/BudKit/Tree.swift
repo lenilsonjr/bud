@@ -432,6 +432,29 @@ public struct Tree: Codable, Equatable, Sendable {
         }
     }
 
+    /// Puts `id` among its siblings right after `other`, or first when `other` is nil or no
+    /// sibling of it. The rest keep their order. The ids of the parent's children in their new
+    /// order, nil for a bud the tree does not hold.
+    @discardableResult
+    public mutating func place(_ id: UUID, after other: UUID?) -> [UUID]? {
+        guard let parent = bud(id)?.parent else { return nil }
+        var ids = children(of: parent).map(\.id).filter { $0 != id }
+        let at = other.flatMap { ids.firstIndex(of: $0) }.map { $0 + 1 } ?? 0
+        ids.insert(id, at: at)
+        reorder(ids, under: parent)
+        return ids
+    }
+
+    /// The sibling ⌘↑ or ⌘↓ trades places with: the to-do `offset` places away in `level`, the
+    /// level as a list shows it, when it shares the parent of `id`. Nil at either end and for a
+    /// line that is only linked there.
+    public func partner(of id: UUID, by offset: Int, in level: [UUID]) -> UUID? {
+        guard let index = level.firstIndex(of: id), level.indices.contains(index + offset) else { return nil }
+        let other = level[index + offset]
+        guard let parent = bud(id)?.parent, bud(other)?.parent == parent else { return nil }
+        return other
+    }
+
     /// Capture: one line, no place in mind. It lands in the Inbox as a note, after the last.
     @discardableResult
     public mutating func capture(_ line: String, source: String, created: Date = Date(), id: UUID = UUID()) -> Bud {

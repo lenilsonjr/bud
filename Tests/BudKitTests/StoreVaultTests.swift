@@ -45,6 +45,63 @@ final class StoreVaultTests: XCTestCase {
         XCTAssertEqual(store.tree.children(of: rootID).first?.text, "Launch the newsletter")
     }
 
+    /// ⌘N on a ringed to-do: a new one right after it, on its day, and the order reaches the vault.
+    func testAToDoMadeAfterTheRingedOneLandsRightAfterItOnItsDay() async throws {
+        let (store, _) = await loaded()
+        let thread = try XCTUnwrap(store.tree.children(of: rootID).first)
+        let ringed = try XCTUnwrap(store.add("Book the printer", todo: true, under: thread.id))
+        let next = try XCTUnwrap(store.add("Proof the cover", todo: true, under: thread.id))
+        store.setWhen(ringed.id, store.today)
+        let made = try XCTUnwrap(store.addAfter(ringed.id))
+        XCTAssertEqual(made.text, "New to-do")
+        XCTAssertTrue(made.isTodo)
+        XCTAssertEqual(made.when, store.today, "On the ringed one's day, so it shows on the same list")
+        let order = store.tree.children(of: thread.id).map(\.id)
+        XCTAssertEqual(order.firstIndex(of: made.id), order.firstIndex(of: ringed.id).map { $0 + 1 })
+        XCTAssertEqual(order.firstIndex(of: next.id), order.firstIndex(of: made.id).map { $0 + 1 })
+        await store.settle()
+        XCTAssertEqual(store.tree.children(of: thread.id).map(\.id), order, "The vault keeps the order")
+        XCTAssertEqual(store.tree.bud(made.id)?.when, store.today)
+        let again = try XCTUnwrap(store.addAfter(made.id))
+        XCTAssertEqual(again.text, "New to-do 2", "A free name beside the first")
+    }
+
+    /// ⇧⌘N on a ringed to-do: a new one first inside it.
+    func testAToDoMadeInsideTheRingedOneIsItsFirst() async throws {
+        let (store, _) = await loaded()
+        let thread = try XCTUnwrap(store.tree.children(of: rootID).first)
+        let ringed = try XCTUnwrap(store.add("Book the printer", todo: true, under: thread.id))
+        let older = try XCTUnwrap(store.add("Ask for a quote", todo: true, under: ringed.id))
+        let made = try XCTUnwrap(store.addInside(ringed.id))
+        XCTAssertEqual(store.tree.children(of: ringed.id).map(\.id), [made.id, older.id])
+        XCTAssertNil(made.when)
+        await store.settle()
+        XCTAssertEqual(store.tree.children(of: ringed.id).map(\.id), [made.id, older.id])
+        XCTAssertNil(store.addInside(UUID()), "No to-do, nothing made")
+    }
+
+    /// ⌘↑ and ⌘↓: a line trades places with its neighbour on the level shown, never with a
+    /// to-do that lives elsewhere; Undo trades back.
+    func testMovingALineTradesPlacesWithinItsLevel() async throws {
+        let (store, _) = await loaded()
+        let thread = try XCTUnwrap(store.tree.children(of: rootID).first)
+        let holder = try XCTUnwrap(store.add("Book the printer", todo: true, under: thread.id))
+        let first = try XCTUnwrap(store.add("Ask for a quote", todo: true, under: holder.id))
+        let second = try XCTUnwrap(store.add("Pick the paper", todo: true, under: holder.id))
+        let elsewhere = try XCTUnwrap(store.add("Proof the cover", todo: true, under: thread.id))
+        let level = [first.id, second.id, elsewhere.id]
+        XCTAssertTrue(store.moveLine(second.id, by: -1, in: level))
+        XCTAssertEqual(store.tree.children(of: holder.id).map(\.id), [second.id, first.id])
+        XCTAssertFalse(store.moveLine(second.id, by: -1, in: [second.id, first.id]), "Held at the top")
+        XCTAssertFalse(store.moveLine(first.id, by: 1, in: [second.id, first.id, elsewhere.id]), "Not past its parent's own")
+        await store.settle()
+        XCTAssertEqual(store.tree.children(of: holder.id).map(\.id), [second.id, first.id])
+        store.toasts.current?.action.undo?()
+        await until { store.tree.children(of: holder.id).map(\.id) == [first.id, second.id] }
+        await store.settle()
+        XCTAssertEqual(store.tree.children(of: holder.id).map(\.id), [first.id, second.id])
+    }
+
     func testAddingABudReachesTheVault() async throws {
         let (store, vault) = await loaded()
         let thread = try XCTUnwrap(store.tree.children(of: rootID).first)

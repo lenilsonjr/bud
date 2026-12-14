@@ -14,12 +14,21 @@ public enum BudMenuItem: Hashable, Sendable {
     case close
     case reopen
     case today
+    /// A to-do in a list that answers the ring's keys: its When picker, as ⌘S opens it.
+    case when
+    /// Its Deadline picker, as ⇧⌘D opens it.
+    case deadline
     /// A to-do with a time on its `when`: the time comes off, the day stays.
     case unschedule
     /// A to-do's block on the hours: the same time, the next day.
     case moveToTomorrow
     case makeTodo
+    /// A to-do in a list that answers the ring's keys: a new to-do right after it, as ⌘N.
+    case addAfter
     case addInside
+    /// A to-do in a list that answers the ring's keys: a new to-do first inside it, unfolded
+    /// in the list, as ⇧⌘N, where any other row has Add inside…
+    case addTodoInside
     case moveEarlier
     case moveLater
     case moveTo
@@ -46,13 +55,16 @@ public struct BudMenuPlace: Hashable, Sendable {
     public var template: Bool
     /// A to-do's block on a calendar's hours, which offers Move to tomorrow.
     public var block: Bool
+    /// A row of a list that answers the ring's keys, Today's: the menu offers a line for each
+    /// key the row does not have one for yet.
+    public var ringKeys: Bool
     /// What a block made for a thing links to, `Tree.madeTime`, read once by the menu: Open
     /// opens it and Open to-do the to-do. Nil for any other block or row.
     public var made: TimeFor?
 
     public init(
         dayFace: Bool, inFiles: Bool = true, renamesInPlace: Bool = false, reorder: Bool = false, tags: Bool = true,
-        template: Bool = true, block: Bool = false, made: TimeFor? = nil
+        template: Bool = true, block: Bool = false, made: TimeFor? = nil, ringKeys: Bool = false
     ) {
         self.dayFace = dayFace
         self.inFiles = inFiles
@@ -62,13 +74,15 @@ public struct BudMenuPlace: Hashable, Sendable {
         self.template = template
         self.block = block
         self.made = block ? made : nil
+        self.ringKeys = ringKeys
     }
 }
 
 /// The items of the bud menu for one bud, told from the tree alone, so every row that carries
 /// the menu draws the same list in the same order: Open, Rename, the emoji, then what changes
-/// its state (Close or Reopen, Today, Unschedule, Move to tomorrow on a block, Make a to-do), then Add inside, Move to and
-/// Tag, then Archive, and Trash last. An item that does not apply is left out.
+/// its state (Close or Reopen, Today, When and Deadline in a list with the ring's keys, Unschedule,
+/// Move to tomorrow on a block, Make a to-do), then Add inside (in such a list Add a to-do after
+/// and Add a to-do inside), Move to and Tag, then Archive, and Trash last. An item that does not apply is left out.
 public enum BudMenuModel {
     /// `kind` is what the bud opens as (`BudStore.pageKind`): a folder, a document or a project
     /// carries an emoji, a plain to-do does not.
@@ -86,10 +100,12 @@ public enum BudMenuModel {
         }
         if bud.isTodo { items.append(bud.isDone ? .reopen : .close) }
         if BudDrag.offersToday(id, in: tree, today: today, calendar: calendar) { items.append(.today) }
+        let ringed = place.ringKeys && bud.isTodo
+        if ringed { items += [.when, .deadline] }
         if isTimed(bud, calendar: calendar) { items.append(.unschedule) }
         if place.block, bud.isTodo, bud.when != nil { items.append(.moveToTomorrow) }
         if !bud.isTodo { items.append(.makeTodo) }
-        items.append(.addInside)
+        items += ringed ? [.addAfter, .addTodoInside] : [.addInside]
         if place.reorder {
             if tree.sibling(of: id, offset: -1) != nil { items.append(.moveEarlier) }
             if tree.sibling(of: id, offset: 1) != nil { items.append(.moveLater) }
@@ -118,13 +134,28 @@ public enum BudMenuModel {
     }
 
     /// The command whose key an item shows beside it, on the day face where the lists answer
-    /// to those keys: Open is the list's Choose (↩), Trash its Move to the Trash (⌘⌫). The menu
+    /// to those keys: Open is the list's Choose (↩), Trash its Move to the Trash (⌘⌫). A row of
+    /// a list that answers the ring's keys shows the rest of them beside their lines. The menu
     /// reads the key from the device's layout, so a recorded key shows as recorded.
-    public static func command(for item: BudMenuItem, dayFace: Bool) -> Command.ID? {
+    public static func command(for item: BudMenuItem, dayFace: Bool, ringKeys: Bool = false) -> Command.ID? {
         guard dayFace else { return nil }
         switch item {
         case .open: return .choose
         case .trash: return .trash
+        default: break
+        }
+        guard ringKeys else { return nil }
+        switch item {
+        case .rename: return .renameLine
+        case .close, .reopen: return .check
+        case .today: return .planToday
+        case .when: return .pickWhen
+        case .deadline: return .pickDeadline
+        case .addAfter: return .newTodo
+        case .addTodoInside: return .addTodoInside
+        case .moveEarlier: return .moveUp
+        case .moveLater: return .moveDown
+        case .moveTo: return .moveTo
         default: return nil
         }
     }
@@ -214,8 +245,12 @@ extension BudMenuItem {
         case .today: return MenuLabel(title: "Today", symbol: "sun.max")
         case .unschedule: return MenuLabel(title: "Unschedule", symbol: "clock.badge.xmark")
         case .moveToTomorrow: return MenuLabel(title: "Move to tomorrow", symbol: "calendar.badge.clock")
+        case .when: return MenuLabel(title: "When…", symbol: "calendar")
+        case .deadline: return MenuLabel(title: "Deadline…", symbol: "flag")
         case .makeTodo: return MenuLabel(title: "Make a to-do", symbol: "checkmark.square")
+        case .addAfter: return MenuLabel(title: "Add a to-do after", symbol: "plus")
         case .addInside: return MenuLabel(title: "Add inside…", symbol: "plus")
+        case .addTodoInside: return MenuLabel(title: "Add a to-do inside", symbol: "text.badge.plus")
         case .moveEarlier: return MenuLabel(title: "Move earlier", symbol: "arrow.backward")
         case .moveLater: return MenuLabel(title: "Move later", symbol: "arrow.forward")
         case .moveTo: return .moveTo

@@ -44,7 +44,11 @@ struct DayPage: View {
                         // A past day is read only: its rows take no click and no key. The list comes
                         // in again when the day stops or starts being past, so it takes the keyboard
                         // back as it shows.
-                        TodoList(store: store, focus: focus, ids: plan.list.map(\.id), mixesAreas: true, takesKeys: plan.kind != .past)
+                        // Left from's lines share the ring, above the list's own.
+                        TodoList(
+                            store: store, focus: focus, ids: plan.list.map(\.id), mixesAreas: true, takesKeys: plan.kind != .past,
+                            ringKeys: plan.kind != .past, sortedTop: true, leftFrom: plan.leftFrom.map(\.id),
+                            onLeftFrom: leftFromKey)
                             .allowsHitTesting(plan.kind != .past)
                             .id(plan.kind == .past)
                         if let prompt = plan.addPrompt { addRow(prompt, plan: plan) }
@@ -58,8 +62,10 @@ struct DayPage: View {
                 .padding(.top, compact ? 20 : 40)
                 .padding(.bottom, 48)
                 .frame(maxWidth: .infinity, alignment: .topLeading)
+                .background { emptyRoom }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background { emptyRoom }
             // The page around the list takes a bud too, and lights the list.
             .budDrop(onTarget: { overPage = $0 && plan.kind == .today }) { plan.kind == .today && store.land($0, on: .today) }
             if showsPullFrom && plan.kind != .past {
@@ -76,8 +82,20 @@ struct DayPage: View {
         .onChange(of: store.lastCommand) { _, now in
             guard now?.command == .newTodo, now?.bud == nil else { return }
             // A past day takes no to-do: ⌘N goes back to today's line.
-            if store.shownKind == .past { store.showToday() }
-            wantsAddLine = true
+            if store.shownKind == .past {
+                store.showToday()
+                wantsAddLine = true
+                return
+            }
+            // A ringed line in the list that has the keyboard: the new to-do goes right after it.
+            let lines = shownLines
+            let place = DayKeys.newPlace(
+                ring: focus.selected, listHasKeys: focus.listHasKeys || focus.editing != nil, lines: lines.map(\.id))
+            if case .after(let ring) = place, let line = lines.first(where: { $0.id == ring }) {
+                TodoList.add(after: line, store: store, focus: focus)
+            } else {
+                wantsAddLine = true
+            }
         }
         .onChange(of: adding) { _, now in if now { wantsAddLine = false } }
         // ← and → step the day and T comes back to today, from whichever part of the page has
@@ -94,6 +112,33 @@ struct DayPage: View {
             case .today: store.showToday()
             }
             return true
+        }
+    }
+
+    /// The lines of the shown day's list as the list draws them, for ⌘N to find the ringed one.
+    private var shownLines: [TodoLine] {
+        let lookup = TodoLookup(store.tree, places: store.vaultPlaces)
+        return TodoLine.lines(store.shownPage.list.map(\.id), in: lookup, unfolded: focus.unfolded, open: focus.open)
+    }
+
+    /// The page's empty room: a click there gives the list the keyboard back.
+    private var emptyRoom: some View {
+        Color.clear
+            .contentShape(Rectangle())
+            .onTapGesture { focus.askKeys() }
+    }
+
+    /// A key on a ringed Left from line: Today plans it for today and the ring follows it into
+    /// the list, File opens Move to…, Drop trashes it.
+    private func leftFromKey(_ action: DayKeys.LeftFromAction, _ id: UUID) {
+        switch action {
+        case .today:
+            store.planToday(id)
+            focus.selected = TodoLine.id(id, under: nil)
+        case .file:
+            filing = store.tree.bud(id)
+        case .drop:
+            store.trash(id)
         }
     }
 
@@ -183,6 +228,7 @@ struct DayPage: View {
                 .contentShape(Rectangle())
                 .budDraggable(bud.id)
                 .budMenu(bud.id, store: store, template: false)
+                .selectionRing(focus.listHasKeys && focus.selected == DayKeys.leftFromID(bud.id))
             }
         }
         .padding(16)
@@ -250,6 +296,15 @@ struct DayPage: View {
                     .strokeBorder(Theme.lineStrong, lineWidth: 1.5)
                     .frame(width: 18, height: 18)
                 LinkLineField(line: $addLine, placeholder: prompt, focus: $adding, id: "day-add-line")
+                    // Esc hands the keyboard back to the list.
+                    #if os(macOS)
+                    .onExitCommand(perform: leaveAddLine)
+                    #else
+                    .onKeyPress(.escape) {
+                        leaveAddLine()
+                        return .handled
+                    }
+                    #endif
                     .onSubmit {
                         submitAddLine()
                         // A link waiting for its title, or the next to-do: the line keeps the keyboard.
@@ -265,6 +320,11 @@ struct DayPage: View {
             }
         }
         .padding(.vertical, 6)
+    }
+
+    private func leaveAddLine() {
+        adding = false
+        focus.askKeys()
     }
 
     /// Return on the add line: a pasted known link waits for its title, anything else plants on

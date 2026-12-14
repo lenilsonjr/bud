@@ -9,6 +9,9 @@ public enum DayKeys {
     public enum ListKeyCause: Equatable, Sendable {
         case appearing
         case ringed(Bool)
+        /// Asked for from outside: a click on empty page room, Esc in the add line, the end of
+        /// a title typed in a row.
+        case asked
     }
 
     /// Whether a list of to-dos takes the keyboard for `cause`: on showing only when its page's
@@ -17,7 +20,7 @@ public enum DayKeys {
     public static func listTakesKeys(_ cause: ListKeyCause, takesKeys: Bool, paused: Bool) -> Bool {
         guard !paused else { return false }
         switch cause {
-        case .appearing: return takesKeys
+        case .appearing, .asked: return takesKeys
         case .ringed(let onALine): return onALine
         }
     }
@@ -107,11 +110,32 @@ public enum DayKeys {
         case trash
         /// Closes the project open over the row.
         case closeProject
+        /// A new to-do first inside the ringed one.
+        case addInside
+        /// Moves the ringed line `by` places within its level.
+        case move(Int)
+        /// The ringed to-do's `when` becomes today; on a Left from line, its Today.
+        case today
+        /// Opens the ringed to-do's When picker.
+        case when
+        /// Opens the ringed to-do's Deadline picker.
+        case deadline
+        /// Move to… for the ringed to-do; on a Left from line, its File.
+        case moveTo
+        /// Makes the ringed line's title a field, in the row.
+        case rename
 
-        public var repeats: Bool { if case .step = self { return true } else { return false } }
+        public var repeats: Bool {
+            switch self {
+            case .step, .move: return true
+            default: return false
+            }
+        }
     }
 
-    public static func listAction(for key: Key, in keys: KeyLayout) -> ListAction? {
+    /// What a key does in a list of to-dos. `ringKeys` adds the keys that act on the ringed line
+    /// in place, as Today's list answers them: ⇧⌘N, ⌘↑ and ⌘↓, ⌘T, ⌘S, ⇧⌘D, ⇧⌘M and ⌘E.
+    public static func listAction(for key: Key, in keys: KeyLayout, ringKeys: Bool = false) -> ListAction? {
         switch key {
         case keys.key(for: .rowDown): return .step(1)
         case keys.key(for: .rowUp): return .step(-1)
@@ -120,8 +144,109 @@ public enum DayKeys {
         case keys.key(for: .check): return .check
         case keys.key(for: .trash): return .trash
         case keys.key(for: .closeProject): return .closeProject
+        default: break
+        }
+        guard ringKeys else { return nil }
+        switch key {
+        case keys.key(for: .addTodoInside): return .addInside
+        case keys.key(for: .moveUp): return .move(-1)
+        case keys.key(for: .moveDown): return .move(1)
+        case keys.key(for: .planToday): return .today
+        case keys.key(for: .pickWhen): return .when
+        case keys.key(for: .pickDeadline): return .deadline
+        case keys.key(for: .moveTo): return .moveTo
+        case keys.key(for: .renameLine): return .rename
         default: return nil
         }
+    }
+
+    // MARK: The ring on Today
+
+    /// The ring's id for a Left from line, apart from every id a list's line has.
+    public static func leftFromID(_ id: UUID) -> String { "left/\(id.uuidString)" }
+
+    /// The Left from to-do a ring is on, nil for a list's line or no ring.
+    public static func leftFrom(_ ring: String?) -> UUID? {
+        guard let ring, ring.hasPrefix("left/") else { return nil }
+        return UUID(uuidString: String(ring.dropFirst(5)))
+    }
+
+    /// The lines ↑ and ↓ step through on Today: Left from above, then the list.
+    public static func ringOrder(leftFrom: [UUID], lines: [String]) -> [String] {
+        leftFrom.map(leftFromID) + lines
+    }
+
+    /// The ring once the tree reloads: kept while its line is still there, else none.
+    public static func kept(_ ring: String?, in order: [String]) -> String? {
+        guard let ring, order.contains(ring) else { return nil }
+        return ring
+    }
+
+    /// What a Left from line does on a key: its Today, File and Drop. Nothing else acts on it.
+    public enum LeftFromAction: Equatable, Sendable {
+        case today, file, drop
+    }
+
+    public static func leftFromAction(for action: ListAction) -> LeftFromAction? {
+        switch action {
+        case .today: return .today
+        case .moveTo: return .file
+        case .trash: return .drop
+        default: return nil
+        }
+    }
+
+    /// Where a to-do made from the ring lands in the tree: right after a to-do, beside it, or
+    /// first or last inside one.
+    public enum Insertion: Equatable, Sendable {
+        case after(UUID)
+        case first(inside: UUID)
+        case last(inside: UUID)
+
+        /// The to-do the new one is made inside, nil when it goes beside one.
+        public var holder: UUID? {
+            switch self {
+            case .after: return nil
+            case .first(let id), .last(let id): return id
+            }
+        }
+    }
+
+    /// ⌘N on a ringed line: a to-do right after it, on its level. A line one level down that is
+    /// only linked from the to-do above it has no place beside it there, so the new one goes
+    /// last inside that to-do. `parent` is the ringed to-do's parent in the tree.
+    public static func insertion(after line: TodoLine, parent: UUID?) -> Insertion {
+        guard line.depth > 0, let under = line.under, parent != under else { return .after(line.bud.id) }
+        return .last(inside: under)
+    }
+
+    /// ⇧⌘N on a ringed line: a to-do first inside it.
+    public static func insertion(inside line: TodoLine) -> Insertion { .first(inside: line.bud.id) }
+
+    /// The id of the line a new to-do shows as, made at `insertion` from the ringed `line`.
+    public static func lineID(of new: UUID, at insertion: Insertion, from line: TodoLine) -> String {
+        TodoLine.id(new, under: insertion.holder ?? line.under)
+    }
+
+    /// What ⌘N does on Today: a to-do after the ringed line while the list has the keyboard and
+    /// a line of it is ringed, else the add line, as before.
+    public enum NewPlace: Equatable, Sendable {
+        case addLine
+        case after(String)
+    }
+
+    public static func newPlace(ring: String?, listHasKeys: Bool, lines: [String]) -> NewPlace {
+        guard listHasKeys, let ring, lines.contains(ring) else { return .addLine }
+        return .after(ring)
+    }
+
+    /// The to-dos of the ringed line's level, in the order shown, that ⌘↑ and ⌘↓ move it
+    /// through: the lines at its depth under the same to-do. Nil on a level the list sorts by
+    /// itself (`sortedTop`, Today's, ordered by time and age), where a move would show nothing.
+    public static func level(of ring: String, in lines: [TodoLine], sortedTop: Bool) -> [UUID]? {
+        guard let line = lines.first(where: { $0.id == ring }) else { return nil }
+        if line.depth == 0, sortedTop { return nil }
+        return lines.filter { $0.depth == line.depth && $0.under == line.under }.map(\.bud.id)
     }
 
     /// What a key does on an area's page: the list steps on ↑ and ↓, the gallery on ← and →.

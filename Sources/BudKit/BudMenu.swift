@@ -28,6 +28,8 @@ struct BudMenu: ViewModifier {
     var template = true
     /// A to-do's block on the hours, which offers Move to tomorrow.
     var block = false
+    /// A row of a list that answers the ring's keys: the lines for its keys.
+    var ring: RingMenu? = nil
 
     func body(content: Content) -> some View {
         if id == rootID {
@@ -60,7 +62,7 @@ struct BudMenu: ViewModifier {
                 BudMenuItems(
                     id: id, store: store, onAdd: onAdd, onOpen: onOpen, reorder: reorder, onRename: onRename,
                     template: template, block: block, onMove: { store.modal = .moveTo(id: id) }, onTag: { store.modal = .tag(id: id) },
-                    onEmoji: { store.modal = .emoji(id: id) }
+                    onEmoji: { store.modal = .emoji(id: id) }, ring: ring
                 )
             }
     }
@@ -110,6 +112,14 @@ struct BudShiftItems: View {
     }
 }
 
+/// What a row of a list that answers the ring's keys does from the menu lines for those keys:
+/// the same as ⌘N, ⇧⌘N, ⌘S and ⇧⌘D on the ringed line.
+struct RingMenu {
+    let addAfter: () -> Void
+    let addInside: () -> Void
+    let pick: (TodoCardPart.Kind) -> Void
+}
+
 #if !os(tvOS)
 /// The items of the bud menu, the same from a long press, a right click or a row's ⋯ button,
 /// drawn from `BudMenuModel.items` in its order.
@@ -125,16 +135,17 @@ struct BudMenuItems: View {
     let onMove: () -> Void
     var onTag: (() -> Void)? = nil
     var onEmoji: (() -> Void)? = nil
+    var ring: RingMenu? = nil
 
     var body: some View {
         let made = block ? store.tree.madeTime(for: id) : nil
         let place = BudMenuPlace(
             dayFace: store.dayFace, inFiles: store.surface == .files, renamesInPlace: onRename != nil, reorder: reorder,
-            tags: onTag != nil, template: template, block: block, made: made)
+            tags: onTag != nil, template: template, block: block, made: made, ringKeys: ring != nil)
         let items = BudMenuModel.items(
             for: id, in: store.tree, kind: store.pageKind(id), at: place, today: store.today, calendar: store.calendar)
         MenuButtons(items: items, perform: { perform($0, made: made) }) { item in
-            BudMenuModel.command(for: item, dayFace: store.dayFace).map { store.keys.key(for: $0) }
+            BudMenuModel.command(for: item, dayFace: store.dayFace, ringKeys: place.ringKeys).map { store.keys.key(for: $0) }
         }
     }
 
@@ -162,9 +173,14 @@ struct BudMenuItems: View {
         // What dragging a block off the hours does.
         case .unschedule: store.unschedule(id)
         case .moveToTomorrow: store.moveToTomorrow(id)
+        case .when: ring?.pick(.when)
+        case .deadline: ring?.pick(.deadline)
         case .makeTodo: store.makeTodo(id)
+        case .addAfter: ring?.addAfter()
         case .addInside:
             if let onAdd { onAdd() } else { store.modal = .add(parent: id) }
+        case .addTodoInside:
+            if let ring { ring.addInside() } else { store.modal = .add(parent: id) }
         case .moveEarlier: store.shift(id, by: -1)
         case .moveLater: store.shift(id, by: 1)
         case .moveTo: onMove()
@@ -228,11 +244,11 @@ extension View {
     /// Attaches the bud menu for `id`. See `BudMenu`.
     func budMenu(
         _ id: UUID, store: BudStore, onAdd: (() -> Void)? = nil, onOpen: (() -> Void)? = nil, reorder: Bool = false,
-        onRename: (() -> Void)? = nil, template: Bool = true, block: Bool = false
+        onRename: (() -> Void)? = nil, template: Bool = true, block: Bool = false, ring: RingMenu? = nil
     ) -> some View {
         modifier(BudMenu(
             id: id, store: store, onAdd: onAdd, onOpen: onOpen, reorder: reorder, onRename: onRename, template: template,
-            block: block))
+            block: block, ring: ring))
     }
 
     /// The bud menu where a row may carry no bud, or a surface no store: a calendar's event, a

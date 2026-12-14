@@ -1854,6 +1854,54 @@ public final class BudStore: ObservableObject {
         return swap(id, other, message: offset < 0 ? "Moved earlier" : "Moved later")
     }
 
+    /// ⌘↑ or ⌘↓ on a ringed line: trades places with the to-do `offset` places away in `level`,
+    /// the line's level as the list shows it, when the two share a parent; Undo trades back.
+    @discardableResult
+    public func moveLine(_ id: UUID, by offset: Int, in level: [UUID]) -> Bool {
+        guard let other = tree.partner(of: id, by: offset, in: level) else { return false }
+        return swap(id, other, message: offset < 0 ? "Moved up" : "Moved down")
+    }
+
+    /// ⌘N on a ringed to-do: a new one right after it, under the same parent, planned for the
+    /// same day when it has one, so it shows on the same list. Named as an area's New to-do is.
+    @discardableResult
+    public func addAfter(_ id: UUID) -> Bud? { addTodo(at: .after(id)) }
+
+    /// ⇧⌘N on a ringed to-do: a new one first inside it.
+    @discardableResult
+    public func addInside(_ id: UUID) -> Bud? { addTodo(at: .first(inside: id)) }
+
+    /// A new to-do where `insertion` says, with the Undo a plant offers.
+    @discardableResult
+    public func addTodo(at insertion: DayKeys.Insertion) -> Bud? {
+        let parent: UUID
+        var after: UUID? = nil
+        var day: Date? = nil
+        switch insertion {
+        case .after(let id):
+            guard let bud = tree.bud(id) else { return nil }
+            parent = bud.parent
+            after = id
+            day = bud.when.map { calendar.startOfDay(for: $0) }
+        case .first(let holder):
+            guard tree.bud(holder) != nil else { return nil }
+            parent = holder
+        case .last(let holder):
+            guard tree.bud(holder) != nil else { return nil }
+            parent = holder
+            after = tree.children(of: holder).last?.id
+        }
+        let name = AreaListing.freeName(ListingNew.todo.name, taken: tree.children(of: parent).map(\.text))
+        guard let made = add(name, todo: true, under: parent) else { return nil }
+        var order: [UUID]?
+        commit { order = $0.place(made.id, after: after) }
+        if let order {
+            write { [self] in try await $0.reorder(order.map(path), under: parentPath(parent)) }
+        }
+        if let day { setWhen(made.id, day) }
+        return tree.bud(made.id)
+    }
+
     private func trade(_ a: UUID, _ b: UUID) -> Bool {
         var traded = false
         commit { traded = $0.swap(a, b) }
@@ -2350,7 +2398,8 @@ public final class BudStore: ObservableObject {
         case .undo, .rowDown, .rowUp, .choose, .openInFiles, .close, .nest, .rise, .linkAsTyped,
              .check, .trash, .closeProject, .preview, .openBelow, .upALevel, .nextCard, .previousCard,
              .previousRange, .nextRange, .calendarToday, .nextSidebarRow, .previousSidebarRow,
-             .previousDay, .nextDay, .backToToday, .reopenInArea, .copyLink, .moveTo:
+             .previousDay, .nextDay, .backToToday, .reopenInArea, .copyLink, .moveTo,
+             .addTodoInside, .moveUp, .moveDown, .planToday, .pickWhen, .pickDeadline, .renameLine:
             return false
         }
         performed += 1

@@ -44,6 +44,13 @@ final class CommandTests: XCTestCase {
             .reopenInArea: ("Reopen in its area", .list, Key("r", [.command, .shift])),
             .copyLink: ("Copy link", .list, Key("l", .command)),
             .moveTo: ("Move to…", .list, Key("m", [.command, .shift])),
+            .addTodoInside: ("Add a to-do inside", .list, Key("n", [.command, .shift])),
+            .moveUp: ("Move up", .list, Key(.upArrow, .command)),
+            .moveDown: ("Move down", .list, Key(.downArrow, .command)),
+            .planToday: ("Today", .list, Key("t", .command)),
+            .pickWhen: ("When…", .list, Key("s", .command)),
+            .pickDeadline: ("Deadline…", .list, Key("d", [.command, .shift])),
+            .renameLine: ("Rename", .list, Key("e", .command)),
             .preview: ("Quick Look", .area, Key(.space)),
             .openBelow: ("Open", .area, Key(.downArrow, .command)),
             .upALevel: ("Up a level", .area, Key(.upArrow, .command)),
@@ -61,6 +68,7 @@ final class CommandTests: XCTestCase {
             .check, .trash, .closeProject, .preview, .openBelow, .upALevel, .nextCard, .previousCard,
             .previousRange, .nextRange, .calendarToday, .nextSidebarRow, .previousSidebarRow,
             .previousDay, .nextDay, .backToToday, .reopenInArea, .copyLink, .moveTo,
+            .addTodoInside, .moveUp, .moveDown, .planToday, .pickWhen, .pickDeadline, .renameLine,
         ]
         for id in Command.ID.allCases {
             let command = Command.of(id)
@@ -98,7 +106,10 @@ final class CommandTests: XCTestCase {
         XCTAssertEqual(Command.all(in: .canvas).map(\.id), [.open, .back, .nextMatch, .previousMatch, .soil, .nest, .rise])
         XCTAssertEqual(Command.all(in: .files), [])
         XCTAssertEqual(Command.all(in: .document).map(\.id), [.closeOrReopen, .read, .linkAsTyped])
-        XCTAssertEqual(Command.all(in: .list).map(\.id), [.check, .trash, .closeProject, .reopenInArea, .copyLink, .moveTo])
+        XCTAssertEqual(Command.all(in: .list).map(\.id), [
+            .check, .trash, .closeProject, .reopenInArea, .copyLink, .moveTo,
+            .addTodoInside, .moveUp, .moveDown, .planToday, .pickWhen, .pickDeadline, .renameLine,
+        ])
         XCTAssertEqual(Command.all(in: .area).map(\.id), [.preview, .openBelow, .upALevel, .nextCard, .previousCard])
         XCTAssertEqual(Command.all(in: .calendar).map(\.id), [.previousRange, .nextRange, .calendarToday])
         XCTAssertEqual(Command.Scope.allCases.flatMap(Command.all(in:)).count, Command.all.count)
