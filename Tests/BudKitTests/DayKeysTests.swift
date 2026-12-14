@@ -255,11 +255,68 @@ final class DayKeysTests: XCTestCase {
         let order = lines.map(\.id)
         let focus = TodoFocus()
         focus.selected = lines[2].id
-        focus.keep(in: order)
+        focus.keep(was: order, now: order)
         XCTAssertEqual(focus.selected, lines[2].id)
-        focus.keep(in: order.filter { $0 != lines[2].id })
-        XCTAssertNil(focus.selected, "Its line gone, the ring goes")
-        XCTAssertEqual(DayKeys.kept(nil, in: order), nil)
+        focus.keep(was: order, now: order.filter { $0 != lines[2].id })
+        XCTAssertNil(focus.selected, "Its line gone from its list, the ring goes")
+        XCTAssertNil(DayKeys.kept(nil, was: order, now: order))
+    }
+
+    func testAnotherListSharingTheRingNeverDropsIt() {
+        let (_, _, _, _, lines) = garden()
+        let mine = lines.map(\.id), other = ["/elsewhere-1", "/elsewhere-2"]
+        let focus = TodoFocus()
+        focus.selected = mine[1]
+        focus.keep(was: other, now: [other[0]])
+        XCTAssertEqual(focus.selected, mine[1], "A change in another list leaves this list's ring")
+        focus.keep(was: other, now: [])
+        XCTAssertEqual(focus.selected, mine[1])
+        XCTAssertEqual(DayKeys.kept("/new", was: mine, now: mine + ["/new"]), "/new", "A line just come in stays ringed")
+    }
+
+    func testAFreshToDoStopsBeingFreshOnceNamedAndOnlyItsEscTakesItAway() throws {
+        let (_, _, inside, _, lines) = garden()
+        let focus = TodoFocus()
+        // ⇧⌘N on a line a level down: its card opens on the new one, title a field.
+        let new = UUID()
+        focus.made(new, at: .first(inside: inside[0]), from: lines[1])
+        XCTAssertEqual(focus.fresh, new)
+        XCTAssertEqual(focus.leave(new, name: "Call the printer", draft: "Call the printer"), .keep(rename: "Call the printer"))
+        XCTAssertNil(focus.fresh, "Named, it is no longer fresh")
+        // Much later: ⌘E on it, then Esc. Nothing goes.
+        let line = TodoLine(bud: Bud(text: "Call the printer", state: .open, parent: inside[0], order: 1), depth: 1, under: inside[0], unfolded: false)
+        focus.edit(line)
+        XCTAssertEqual(focus.leave(new, name: nil, draft: "Call the printer"), .keep(rename: nil), "Esc on a named to-do only cancels")
+        focus.endEditing()
+
+        // Made in a row: Esc with the made name still in it trashes, with Undo.
+        let other = UUID()
+        focus.made(other, at: .after(lines[4].bud.id), from: lines[4])
+        XCTAssertEqual(focus.leave(other, name: nil, draft: "New to-do"), .trash)
+        XCTAssertNil(focus.fresh)
+        // Esc with the title emptied takes it away without a trace.
+        let blank = UUID()
+        focus.made(blank, at: .after(lines[4].bud.id), from: lines[4])
+        XCTAssertEqual(focus.leave(blank, name: nil, draft: "  "), .remove)
+        // A click away names it; a card closing does too.
+        let clicked = UUID()
+        focus.made(clicked, at: .first(inside: inside[1]), from: lines[2])
+        focus.close()
+        XCTAssertNil(focus.fresh, "Its card closed, it is named as it stands")
+        XCTAssertEqual(focus.leave(clicked, name: nil, draft: "New to-do"), .keep(rename: nil))
+    }
+
+    func testTheListAsksForNoKeysWhileItsTitleFieldIsOpen() {
+        let (_, _, _, _, lines) = garden()
+        let focus = TodoFocus()
+        XCTAssertFalse(focus.holdsField)
+        focus.made(UUID(), at: .after(lines[4].bud.id), from: lines[4])
+        XCTAssertTrue(focus.holdsField, "A to-do just made has its field: the list keeps off it")
+        XCTAssertFalse(DayKeys.listTakesKeys(.ringed(true), takesKeys: true, paused: focus.holdsField))
+        focus.endEditing()
+        XCTAssertFalse(focus.holdsField)
+        focus.rename(lines[0])
+        XCTAssertTrue(focus.holdsField, "Rename in the card")
     }
 
     func testCommandNGoesAfterTheRingedLineOrToTheAddLine() {

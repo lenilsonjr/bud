@@ -113,11 +113,15 @@ struct BudShiftItems: View {
 }
 
 /// What a row of a list that answers the ring's keys does from the menu lines for those keys:
-/// the same as ⌘N, ⇧⌘N, ⌘S and ⇧⌘D on the ringed line.
+/// the same as ⌘N, ⇧⌘N, ⌘S, ⇧⌘D, ⌘↑ and ⌘↓ on the ringed line.
 struct RingMenu {
     let addAfter: () -> Void
     let addInside: () -> Void
     let pick: (TodoCardPart.Kind) -> Void
+    /// Which way the line can move on its level, so the menu offers only those.
+    let moves: BudMenuPlace.RingMoves
+    /// Moves the line by an offset, as ⌘↑ and ⌘↓ do.
+    let move: (Int) -> Void
 }
 
 #if !os(tvOS)
@@ -141,7 +145,8 @@ struct BudMenuItems: View {
         let made = block ? store.tree.madeTime(for: id) : nil
         let place = BudMenuPlace(
             dayFace: store.dayFace, inFiles: store.surface == .files, renamesInPlace: onRename != nil, reorder: reorder,
-            tags: onTag != nil, template: template, block: block, made: made, ringKeys: ring != nil)
+            tags: onTag != nil, template: template, block: block, made: made, ringKeys: ring != nil,
+            ringMoves: ring?.moves)
         let items = BudMenuModel.items(
             for: id, in: store.tree, kind: store.pageKind(id), at: place, today: store.today, calendar: store.calendar)
         MenuButtons(items: items, perform: { perform($0, made: made) }) { item in
@@ -181,8 +186,10 @@ struct BudMenuItems: View {
             if let onAdd { onAdd() } else { store.modal = .add(parent: id) }
         case .addTodoInside:
             if let ring { ring.addInside() } else { store.modal = .add(parent: id) }
-        case .moveEarlier: store.shift(id, by: -1)
-        case .moveLater: store.shift(id, by: 1)
+        case .moveEarlier:
+            if let ring { ring.move(-1) } else { store.shift(id, by: -1) }
+        case .moveLater:
+            if let ring { ring.move(1) } else { store.shift(id, by: 1) }
         case .moveTo: onMove()
         case .tag: onTag?()
         case .keepAsTemplate: store.keepAsTemplate(id)
