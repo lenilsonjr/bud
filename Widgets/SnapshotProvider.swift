@@ -20,12 +20,12 @@ struct SnapshotProvider: TimelineProvider {
         completion(SnapshotEntry(date: Date(), snapshot: Self.current(at: Date())))
     }
 
-    func getTimeline(in context: Context, completion: @escaping (Timeline<SnapshotEntry>) -> Void) {
+    func getTimeline(in context: Context, completion: @escaping (WidgetKit.Timeline<SnapshotEntry>) -> Void) {
         let now = Date()
         let snapshot = Self.current(at: now)
         let midnight = WidgetSnapshot.nextMidnight(after: now)
         let entries = [SnapshotEntry(date: now, snapshot: snapshot), SnapshotEntry(date: midnight, snapshot: snapshot)]
-        completion(Timeline(entries: entries, policy: .after(midnight)))
+        completion(WidgetKit.Timeline(entries: entries, policy: .after(midnight)))
     }
 
     /// What the app last wrote, with the checks it has not taken yet drawn done.
@@ -49,7 +49,7 @@ struct StillProvider: TimelineProvider {
         completion(Entry(date: Date()))
     }
 
-    func getTimeline(in context: Context, completion: @escaping (Timeline<Entry>) -> Void) {
-        completion(Timeline(entries: [Entry(date: Date())], policy: .never))
+    func getTimeline(in context: Context, completion: @escaping (WidgetKit.Timeline<Entry>) -> Void) {
+        completion(WidgetKit.Timeline(entries: [Entry(date: Date())], policy: .never))
     }
 }
