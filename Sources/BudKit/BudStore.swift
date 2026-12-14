@@ -60,6 +60,11 @@ public final class BudStore: ObservableObject {
     private var linkParses = LinkParses()
     /// What the last reload read from the vault, and the revision it read it at.
     private var load = TreeLoad()
+    /// Writes the vault refused, and how many of them the tree on show was built after: while
+    /// they differ, a reload builds the tree from what the vault holds even when nothing there
+    /// changed. Kept here, not in `load`, so a read already running cannot drop it.
+    private var refusals = 0
+    private var rebuilt = 0
     /// The first reads after the store is made: the tree, then the maps beside it, then the watch.
     private var starting: Task<Void, Never>?
     /// Reloads run one at a time; one asked for while another runs runs once after it.
@@ -699,10 +704,16 @@ public final class BudStore: ObservableObject {
 
     private func reloadOnce() async {
         let started = generation, edits = bookEdits
-        let source = self.vault, named = self.book, parsed = linkParses, current = tree, shown = links, before = load
+        let source = self.vault, named = self.book, parsed = linkParses, current = tree, shown = links
+        // A write the vault refused since the last tree was set changed nothing there: this read
+        // builds the tree again from what the vault holds.
+        let asked = refusals
+        var before = load
+        if asked != rebuilt { before.keepUnshown() }
+        let from = before
         let trashedAt = Dictionary(tree.trashed.map { ($0.id, $0.at) }, uniquingKeysWith: { first, _ in first })
         let read = await Task.detached(priority: .userInitiated) { () -> (TreeLoad, TreeLoad.Built)? in
-            var next = before
+            var next = from
             guard let built = try? await next.read(from: source, book: named, trashedAt: trashedAt, parsed: parsed, current: current, links: shown) else {
                 return nil
             }
@@ -712,6 +723,8 @@ public final class BudStore: ObservableObject {
         let built = read.1
         // What the vault holds is kept even when the tree is not set: the next load asks from there.
         load = read.0
+        // A write refused while this read ran is not in it: the next read builds again.
+        if refusals != rebuilt { load.keepUnshown() }
         guard started == generation, inFlight == 0 else {
             load.keepUnshown()
             return
@@ -724,6 +737,7 @@ public final class BudStore: ObservableObject {
             await reloadOnce()
             return
         }
+        rebuilt = asked
         self.book = built.book
         linkParses = built.parsed
         guard built.changed else { return }
@@ -790,7 +804,7 @@ public final class BudStore: ObservableObject {
                 inFlight -= 1
                 // Nothing changed in the vault, so the reload must build the tree again from
                 // what it holds rather than keep the one on show.
-                load.keepUnshown()
+                refusals += 1
                 if !(error is Told) {
                     toasts.show(Undoable(message: WriteRefusal.message(action, error), systemImage: "exclamationmark.triangle"))
                 }
@@ -876,13 +890,14 @@ public final class BudStore: ObservableObject {
     /// Runs a write that gives a bud a new path, and follows it there. When the vault no longer
     /// knows the path the book has for the bud, the bud is looked for again and the write tried
     /// once more at the path found.
-    private func relocate(_ id: UUID, _ operation: (Vault, String) async throws -> String) async throws {
+    /// `title` names the bud when the tree no longer holds it.
+    private func relocate(_ id: UUID, title: String? = nil, _ operation: (Vault, String) async throws -> String) async throws {
         let old = path(id)
         do {
             let new = try await operation(vault, old)
             book.move(from: old, to: new)
         } catch let error where WriteRefusal.unknownPath(error) {
-            guard let found = await refind(id) else { throw error }
+            guard let found = await refind(id, title: title) else { throw error }
             let new = try await operation(vault, found)
             book.move(from: found, to: new)
         }
@@ -892,8 +907,8 @@ public final class BudStore: ObservableObject {
     /// move a sync made that the store has not read yet: the one bud the vault holds under the
     /// same title at a path the book has never seen. The book learns it; nil when there is none,
     /// or more than one.
-    private func refind(_ id: UUID) async -> String? {
-        let title = tree.bud(id)?.text ?? tree.trashed.lazy.flatMap(\.buds).first { $0.id == id }?.text
+    private func refind(_ id: UUID, title: String? = nil) async -> String? {
+        let title = title ?? tree.bud(id)?.text ?? tree.trashed.lazy.flatMap(\.buds).first { $0.id == id }?.text
         guard let title, let records = try? await vault.snapshot() else { return nil }
         let found = records.filter { $0.title == title && !book.knows($0.path) }
         guard found.count == 1, let path = found.first?.path else { return nil }
@@ -1762,6 +1777,7 @@ public final class BudStore: ObservableObject {
                 try await edit(id) { try await $0.addTag($1, tag) }
             } catch {
                 toasts.show(Undoable(message: "Couldn't add #\(tag) to this bud", systemImage: "exclamationmark.triangle"))
+                throw Told()
             }
         }
     }
@@ -1791,6 +1807,7 @@ public final class BudStore: ObservableObject {
                 try await edit(id) { try await $0.addTag($1, tag) }
             } catch {
                 toasts.show(Undoable(message: "Couldn't put #\(tag) back on this bud", systemImage: "exclamationmark.triangle"))
+                throw Told()
             }
         }
     }
@@ -1916,7 +1933,7 @@ public final class BudStore: ObservableObject {
         let title = tree.title(of: id)
         commit { $0.remove(id) }
         write("take back \(title)") { [self] vault in
-            try await relocate(id) { try await $0.trash($1) }
+            try await relocate(id, title: title) { try await $0.trash($1) }
             try await vault.deleteForever(path(id))
         }
     }
@@ -3128,7 +3145,7 @@ extension BudStore {
                 try await edit(id) { try await drop.write(to: $0, at: $1) }
             } catch {
                 toasts.show(Undoable(message: BoardDrop.failure(on: column, title: before.text), systemImage: "exclamationmark.triangle"))
-                return
+                throw Told()
             }
             toasts.show(Undoable(message: BoardDrop.message(on: column, title: before.text)) { [weak self] in
                 Task { @MainActor in self?.undoDrop(id, drop, before: before) }
