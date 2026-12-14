@@ -25,7 +25,12 @@ PROJECT        = "Bud.xcodeproj"
 
 # Profile names exactly as scripts/bootstrap-signing.py creates them. PROVISIONING_PROFILE_SPECIFIER and
 # the export options both key off this hash, so it is the single place they are spelled.
-PROFILE_NAMES = { ios: "Bud iOS App Store", mac: "Bud macOS App Store", tvos: "Bud tvOS App Store" }.freeze
+PROFILE_NAMES = {
+  ios: "Bud iOS App Store", watch: "Bud watchOS App Store", mac: "Bud macOS App Store", tvos: "Bud tvOS App Store"
+}.freeze
+
+# The watch app ships inside the iOS app under its own bundle id, so it signs with a profile of its own.
+WATCH_IDENTIFIER = "#{APP_IDENTIFIER}.watchkitapp"
 
 # The Mac installer certificate's name is read back from the keychain by prepare_signing (Apple has
 # renamed certificate types before); MAC_INSTALLER_SIGNING_CERT only overrides that if ever needed.
@@ -89,6 +94,7 @@ def prepare_signing(platform)
   xcconfig = File.expand_path("../Config/BundleIdSecrets.xcconfig", FastlaneCore::FastlaneFolder.path)
   File.open(xcconfig, "a") do |f|
     f.puts "PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*] = #{PROFILE_NAMES[:ios]}"
+    f.puts "PROVISIONING_PROFILE_SPECIFIER[sdk=watchos*] = #{PROFILE_NAMES[:watch]}"
     f.puts "PROVISIONING_PROFILE_SPECIFIER[sdk=macosx*] = #{PROFILE_NAMES[:mac]}"
     f.puts "PROVISIONING_PROFILE_SPECIFIER[sdk=appletvos*] = #{PROFILE_NAMES[:tvos]}"
   end
@@ -101,6 +107,7 @@ def export_options_for(platform)
     signingCertificate:   "Apple Distribution",
     provisioningProfiles: { APP_IDENTIFIER => PROFILE_NAMES.fetch(platform) }
   }
+  o[:provisioningProfiles][WATCH_IDENTIFIER] = PROFILE_NAMES[:watch] if platform == :ios   # the embedded watch app
   o[:installerSigningCertificate] = mac_installer_cert if platform == :mac   # signs the .pkg
   o
 end
