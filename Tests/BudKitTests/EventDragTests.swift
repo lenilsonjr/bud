@@ -44,7 +44,7 @@ final class EventDragTests: XCTestCase {
     }
 
     func testTheDayColumnMovesAnEventByTheSameMinutes() throws {
-        let column = DayColumn(CalendarDays.day(containing: at(10, 0), now: at(9, 8), entries: [], state: CalendarState(), events: [review], calendar: utc))
+        let column = DayColumn(CalendarDays.day(containing: at(10, 0), now: at(9, 8), entries: [], state: CalendarState(), events: [review], hours: DayHours(starts: 8, ends: 20), calendar: utc))
         XCTAssertEqual(column.ends(moving: review, by: 30), EventEnds(start: at(10, 10, 30), end: at(10, 11, 30)))
         XCTAssertEqual(column.ends(moving: review, by: -600), EventEnds(start: at(10, 8), end: at(10, 9)), "kept inside the hours drawn")
         XCTAssertEqual(column.ends(moving: review, by: 6), review.ends)

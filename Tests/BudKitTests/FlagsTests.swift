@@ -14,33 +14,27 @@ final class FlagsTests: XCTestCase {
         let flags = Flags(defaults: try freshDefaults())
         XCTAssertEqual(flags.appearance, .system)
         XCTAssertFalse(flags.classic, "The Mac opens on the sidebar")
-        XCTAssertEqual(flags.dayStartsHour, 7)
-        XCTAssertEqual(flags.dayEndsHour, 21)
+        XCTAssertEqual(flags.dayHours.range, 7...21)
         XCTAssertEqual(flags.dayHours.preset, .usual)
     }
 
     func testTheDaysHoursSurviveARelaunch() throws {
         let defaults = try freshDefaults()
         let flags = Flags(defaults: defaults)
-        flags.dayHours = DayHours(DayHours.whole)
+        flags.dayHours = .whole
         let again = Flags(defaults: defaults)
-        XCTAssertEqual(again.dayStartsHour, 0)
-        XCTAssertEqual(again.dayEndsHour, 24)
+        XCTAssertEqual(again.dayHours.range, 0...24)
         XCTAssertEqual(again.dayHours.preset, .whole)
     }
 
-    func testOneHourSetPastTheOtherMovesItAlong() throws {
+    func testAnyPairOfHoursIsKept() throws {
         let defaults = try freshDefaults()
         let flags = Flags(defaults: defaults)
-        flags.dayStartsHour = 22
-        XCTAssertEqual(flags.dayHours.range, 22...23, "The last hour moves to an hour after the first")
-        flags.dayEndsHour = 5
-        XCTAssertEqual(flags.dayHours.range, 4...5, "The first hour moves to an hour before the last")
-        flags.dayEndsHour = 30
-        XCTAssertEqual(flags.dayEndsHour, 24, "Kept to the day")
-        XCTAssertEqual(Flags(defaults: defaults).dayHours.range, 4...24)
-        flags.dayHours = DayHours(starts: 20, ends: 23)
-        XCTAssertEqual(Flags(defaults: defaults).dayHours.range, 20...23)
+        flags.dayHours = flags.dayHours.starting(at: 22)
+        XCTAssertEqual(Flags(defaults: defaults).dayHours.range, 22...23)
+        flags.dayHours = DayHours(starts: 5, ends: 23)
+        XCTAssertEqual(Flags(defaults: defaults).dayHours.range, 5...23)
+        XCTAssertNil(Flags(defaults: defaults).dayHours.preset)
     }
 
     func testTheClassicViewsAreKeptBehindTheirFlag() throws {

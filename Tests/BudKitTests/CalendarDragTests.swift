@@ -154,7 +154,7 @@ final class CalendarDragTests: XCTestCase {
     }
 
     func testAPointInTheDayColumnIsAMinuteOfItsDay() {
-        let column = DayColumn(CalendarDays.day(containing: now, now: now, entries: [], state: CalendarState(), calendar: calendar))
+        let column = DayColumn(CalendarDays.day(containing: now, now: now, entries: [], state: CalendarState(), hours: DayHours(starts: 8, ends: 20), calendar: calendar))
         XCTAssertEqual(column.day, date(2026, 11, 3))
         XCTAssertEqual(column.slot(atFraction: 0.5, length: 20), HourSlot(day: date(2026, 11, 3), start: 14 * 60, length: 20))
         XCTAssertEqual(column.slot(atFraction: 0.27, length: nil)?.start, 11 * 60 + 15, "08:00 plus 194 minutes, to the quarter")
@@ -162,7 +162,7 @@ final class CalendarDragTests: XCTestCase {
     }
 
     func testATodoDroppedOnTheRailTakesTheQuarterUnderThePointerAndHalfAnHourWithNoLength() throws {
-        let column = DayColumn(CalendarDays.day(containing: now, now: now, entries: [], state: CalendarState(), calendar: calendar))
+        let column = DayColumn(CalendarDays.day(containing: now, now: now, entries: [], state: CalendarState(), hours: DayHours(starts: 8, ends: 20), calendar: calendar))
         // 15:00 sits seven hours into the twelve the rail draws.
         let slot = try XCTUnwrap(column.railSlot(atFraction: 7.0 / 12, length: nil))
         XCTAssertEqual(slot, HourSlot(day: date(2026, 11, 3), start: 15 * 60, length: 30))
@@ -265,7 +265,7 @@ final class CalendarDragTests: XCTestCase {
 
     func testABlocksBodyMovesDownTheDayColumn() throws {
         let (_, _, tree, id) = try timedWeek()
-        let column = DayColumn(CalendarDays.day(containing: now, now: now, entries: CalendarEntry.all(in: tree, calendar: calendar), state: CalendarState(), calendar: calendar))
+        let column = DayColumn(CalendarDays.day(containing: now, now: now, entries: CalendarEntry.all(in: tree, calendar: calendar), state: CalendarState(), hours: DayHours(starts: 8, ends: 20), calendar: calendar))
         let entry = try XCTUnwrap(column.entries.first { $0.block.entry == id })
         XCTAssertEqual(column.slot(moving: entry, by: -128), HourSlot(day: date(2026, 11, 3), start: 11 * 60 + 45, length: 45))
         XCTAssertEqual(column.slot(moving: entry, by: 7), HourSlot(day: date(2026, 11, 3), start: 14 * 60, length: 45))
@@ -329,7 +329,7 @@ final class CalendarDragTests: XCTestCase {
         var (tree, area, project, _, _) = things()
         let drop = try XCTUnwrap(RailDrop.read(project.uuidString, in: tree, vaultFolder: nil))
         XCTAssertEqual(drop, .makeTime(.bud(project), name: "Welcome series"), "Named without its emoji")
-        let column = DayColumn(CalendarDays.day(containing: now, now: now, entries: [], state: CalendarState(), calendar: calendar))
+        let column = DayColumn(CalendarDays.day(containing: now, now: now, entries: [], state: CalendarState(), hours: DayHours(starts: 8, ends: 20), calendar: calendar))
         // 17:00 sits nine hours into the twelve the rail draws.
         let slot = try XCTUnwrap(column.railSlot(atFraction: 9.0 / 12, length: drop.length))
         XCTAssertEqual(slot, HourSlot(day: date(2026, 11, 3), start: 17 * 60, length: 60))
@@ -678,7 +678,7 @@ final class CalendarDragStoreTests: XCTestCase {
         let (store, vault) = await loaded()
         let thread = try XCTUnwrap(store.tree.children(of: rootID).first)
         let todo = try XCTUnwrap(store.add("Proof the issue", todo: true, under: thread.id))
-        let column = DayColumn(store.dayColumn(on: date(2026, 11, 3)))
+        let column = DayColumn(store.dayColumn(on: date(2026, 11, 3), hours: DayHours(starts: 8, ends: 20)))
         let slot = try XCTUnwrap(column.railSlot(atFraction: 7.0 / 12, length: store.tree.bud(todo.id)?.length))
         XCTAssertTrue(store.schedule(todo.id, in: slot))
         await store.settle()

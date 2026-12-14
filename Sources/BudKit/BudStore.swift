@@ -635,12 +635,12 @@ public final class BudStore: ObservableObject {
     /// this device's own choices go; `agentApps` is what the agent picker finds installed;
     /// `keys` is the layout the window and its sheet read, the app's unless a test brings one;
     /// `flags` the person's choices, the app's unless a test brings its own.
-    public init(vault: Vault, tree: Tree = Tree(), devices: DeviceStore? = nil, defaults: UserDefaults = .standard, agentApps: AgentApps = AgentApps(), keys: KeyLayout = Keys.layout, flags: Flags? = nil) {
+    public init(vault: Vault, tree: Tree = Tree(), devices: DeviceStore? = nil, defaults: UserDefaults = .standard, agentApps: AgentApps = AgentApps(), keys: KeyLayout = Keys.layout, flags: Flags = .shared) {
         self.vault = vault
         self.devices = devices ?? .shared
         self.today = DayPlan.today(self.devices.now(), calendar: self.devices.calendar)
         self.keys = keys
-        self.flags = flags ?? .shared
+        self.flags = flags
         self.defaults = defaults
         self.agentApps = agentApps
         self.agentChoice = AgentChoice.read(from: defaults, in: agentApps)
@@ -688,7 +688,7 @@ public final class BudStore: ObservableObject {
     /// starts from the seed world when there is none, told from the device store's clock, so a
     /// picture on a fixed clock shows the same today on every run.
     public convenience init(
-        fileURL: URL? = BudStore.defaultFile, devices: DeviceStore? = nil, defaults: UserDefaults = .standard, keys: KeyLayout = Keys.layout, flags: Flags? = nil
+        fileURL: URL? = BudStore.defaultFile, devices: DeviceStore? = nil, defaults: UserDefaults = .standard, keys: KeyLayout = Keys.layout, flags: Flags = .shared
     ) {
         var loaded: Tree? = nil
         if let url = fileURL, let data = try? Data(contentsOf: url) {

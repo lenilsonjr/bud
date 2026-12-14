@@ -17,16 +17,16 @@ public struct DayHours: Hashable, Sendable {
 
         public var hours: DayHours {
             switch self {
-            case .usual: return DayHours(DayHours.usual)
-            case .whole: return DayHours(DayHours.whole)
+            case .usual: return .usual
+            case .whole: return .whole
             }
         }
     }
 
     /// Midnight to midnight.
-    public static let whole = 0...24
+    public static let whole = DayHours(starts: 0, ends: 24)
     /// 07:00 to 21:00, the hours the grids drew before there was a choice.
-    public static let usual = 7...21
+    public static let usual = DayHours(starts: CalendarDays.firstHourShown, ends: CalendarDays.lastHourShown)
 
     /// The first hour line, 0 to 23.
     public let first: Int
@@ -44,11 +44,17 @@ public struct DayHours: Hashable, Sendable {
         last = high
     }
 
-    public init(_ range: ClosedRange<Int>) {
-        self.init(starts: range.lowerBound, ends: range.upperBound)
+    public var range: ClosedRange<Int> { first...last }
+
+    /// These hours from `hour`: set past the last, the last moves along to an hour after it.
+    public func starting(at hour: Int) -> DayHours {
+        DayHours(starts: hour, ends: max(last, hour + 1))
     }
 
-    public var range: ClosedRange<Int> { first...last }
+    /// These hours to `hour`: set before the first, the first moves along to an hour before it.
+    public func ending(at hour: Int) -> DayHours {
+        DayHours(starts: min(first, hour - 1), ends: hour)
+    }
 
     /// The preset these hours are, or nil for any other pair.
     public var preset: Preset? { Preset.allCases.first { $0.hours == self } }
@@ -57,7 +63,7 @@ public struct DayHours: Hashable, Sendable {
     /// of `nowMinutes` on today, else the usual first hour; nil to open at the top.
     public func opening(nowMinutes: Int?) -> Int? {
         guard first == 0 else { return nil }
-        return min(last - 1, nowMinutes.map { $0 / 60 } ?? Self.usual.lowerBound)
+        return min(last - 1, nowMinutes.map { $0 / 60 } ?? Self.usual.first)
     }
 
     // MARK: Kept on the device
@@ -69,8 +75,8 @@ public struct DayHours: Hashable, Sendable {
 
     /// The hours kept in `defaults`, the usual ones where none are.
     public static func read(from defaults: UserDefaults) -> DayHours {
-        let starts = defaults.object(forKey: Key.starts) as? Int ?? usual.lowerBound
-        let ends = defaults.object(forKey: Key.ends) as? Int ?? usual.upperBound
+        let starts = defaults.object(forKey: Key.starts) as? Int ?? usual.first
+        let ends = defaults.object(forKey: Key.ends) as? Int ?? usual.last
         return DayHours(starts: starts, ends: ends)
     }
 

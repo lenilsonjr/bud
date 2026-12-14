@@ -59,7 +59,7 @@ extension BudStore {
         if let cached = dayCache, cached.minute == minute, cached.day == day, cached.column.hoursAsked == hours { return (cached.page, cached.column) }
         let made = (
             page: DayPlan(tree, day: day, now: pageMoment, calendar: calendar),
-            column: DayColumn(dayColumn(on: day, hours: hours), hours: hours.range, tree: tree, kind: { self.pageKind($0) })
+            column: DayColumn(dayColumn(on: day, hours: hours), tree: tree, kind: { self.pageKind($0) })
         )
         dayCache = (minute, day, made.page, made.column)
         return made
@@ -70,7 +70,7 @@ extension BudStore {
     func dayColumn(on day: Date, hours: DayHours? = nil) -> CalendarDays {
         CalendarDays.day(
             containing: day, now: now, entries: CalendarEntry.all(in: tree, calendar: calendar, repeating: repeatIndex.todos), state: CalendarState(),
-            events: calendarEvents, hours: (hours ?? dayHours).range, calendar: calendar
+            events: calendarEvents, hours: hours ?? dayHours, calendar: calendar
         )
     }
 
@@ -149,7 +149,7 @@ extension BudStore {
         if railFollowsDayPage { return shownDayColumn }
         let minute = Int(now.timeIntervalSinceReferenceDate / 60), day = railDay, hours = dayHours
         if let cached = railCache, cached.minute == minute, cached.day == day, cached.column.hoursAsked == hours { return cached.column }
-        let column = DayColumn(dayColumn(on: day, hours: hours), hours: hours.range, tree: tree, kind: { self.pageKind($0) })
+        let column = DayColumn(dayColumn(on: day, hours: hours), tree: tree, kind: { self.pageKind($0) })
         railCache = (minute, day, column)
         return column
     }
