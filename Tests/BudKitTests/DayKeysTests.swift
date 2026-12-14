@@ -21,6 +21,34 @@ final class DayKeysTests: XCTestCase {
         XCTAssertNil(DayKeys.row(number: 10, in: items), "No ⌘10")
     }
 
+    func testEachRowsNumberIsItsPlaceInTheSidebarAndReadsBack() throws {
+        let items = SidebarItem.items(in: seed)
+        let areas = SidebarItem.areas(in: seed).map { SidebarItem.area($0.id) }
+        XCTAssertEqual(DayKeys.number(of: .today, in: items), 1)
+        XCTAssertEqual(DayKeys.number(of: .inbox, in: items), 2)
+        XCTAssertEqual(DayKeys.number(of: .calendar, in: items), 3)
+        XCTAssertEqual(DayKeys.number(of: .projects, in: items), 4)
+        XCTAssertEqual(DayKeys.number(of: areas[0], in: items), DayKeys.firstAreaNumber)
+        XCTAssertNil(DayKeys.number(of: .archive, in: items), "The Archive has no number")
+        for item in items {
+            if let number = DayKeys.number(of: item, in: items) { XCTAssertEqual(DayKeys.row(number: number, in: items), item) }
+        }
+        XCTAssertEqual(DayKeys.row(for: .today, in: items), .today)
+        XCTAssertEqual(DayKeys.row(for: .inbox, in: items), .inbox)
+        XCTAssertEqual(DayKeys.row(for: .dayCalendar, in: items), .calendar)
+        XCTAssertEqual(DayKeys.row(for: .projects, in: items), .projects)
+        XCTAssertEqual(DayKeys.row(for: .firstArea, in: items), areas[0])
+        XCTAssertNil(DayKeys.row(for: .firstArea, in: SidebarItem.views + [.archive]), "No area, no first area")
+        XCTAssertNil(DayKeys.row(for: .check, in: items))
+        // Each view command's key names the digit of the row it opens.
+        let keys = KeyLayout(defaults: UserDefaults(suiteName: "day-keys-\(UUID())")!, desktop: false)
+        for id in [Command.ID.today, .inbox, .dayCalendar, .projects, .firstArea] {
+            let row = try XCTUnwrap(DayKeys.row(for: id, in: items))
+            let number = try XCTUnwrap(DayKeys.number(of: row, in: items))
+            XCTAssertEqual(keys.key(for: id), Key(Character(String(number)), .command), "\(id)")
+        }
+    }
+
     func testTheAreasKeysFollowTheFirstAreasKeyUpToNine() {
         XCTAssertEqual(DayKeys.areaKeys(first: Key("4", .command), count: 2), [Key("4", .command), Key("5", .command)])
         XCTAssertEqual(DayKeys.areaKeys(first: Key("4", .command), count: 12).map(\.label), ["⌘4", "⌘5", "⌘6", "⌘7", "⌘8", "⌘9"], "Capped at ⌘9")

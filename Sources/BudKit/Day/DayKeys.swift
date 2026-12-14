@@ -25,21 +25,37 @@ public enum DayKeys {
         }
     }
 
-    /// The number ⌘ and which the first area opens; the areas after it take the digits after.
-    public static let firstAreaNumber = 5
+    /// The number ⌘ and which the first area opens: the one after the rows above the areas.
+    public static var firstAreaNumber: Int { SidebarItem.views.count + 1 }
 
-    /// The row ⌘ and a number open: 1 Today, 2 the Inbox, 3 Calendar, 4 Projects, then from 5
-    /// the areas in the sidebar's order, up to 9. Nil past the last area.
+    /// The rows ⌘ and a number open, in the sidebar's order: every row but the Archive, up to
+    /// nine. 1 Today, 2 the Inbox, 3 Calendar, 4 Projects, then the areas.
+    private static func numbered(_ items: [SidebarItem]) -> [SidebarItem] {
+        Array(items.filter { $0 != .archive }.prefix(9))
+    }
+
+    /// The row ⌘ and a number open, its place in `items` counted from 1. Nil past the last
+    /// area, and past 9.
     public static func row(number: Int, in items: [SidebarItem]) -> SidebarItem? {
-        switch number {
-        case 1: return .today
-        case 2: return .inbox
-        case 3: return .calendar
-        case 4: return .projects
-        case firstAreaNumber...9:
-            let areas = items.filter { if case .area = $0 { return true } else { return false } }
-            let index = number - firstAreaNumber
-            return areas.indices.contains(index) ? areas[index] : nil
+        let rows = numbered(items)
+        return rows.indices.contains(number - 1) ? rows[number - 1] : nil
+    }
+
+    /// The number ⌘ takes to open `item`, as `row(number:in:)` reads it back. Nil for the
+    /// Archive and an area past ⌘9.
+    public static func number(of item: SidebarItem, in items: [SidebarItem]) -> Int? {
+        numbered(items).firstIndex(of: item).map { $0 + 1 }
+    }
+
+    /// The row a view command opens: Today, the Inbox, Calendar, Projects, or the first area.
+    /// Nil for any other command, and for the first area when there is none.
+    public static func row(for command: Command.ID, in items: [SidebarItem]) -> SidebarItem? {
+        switch command {
+        case .today: return .today
+        case .inbox: return .inbox
+        case .dayCalendar: return .calendar
+        case .projects: return .projects
+        case .firstArea: return items.first { if case .area = $0 { return true } else { return false } }
         default: return nil
         }
     }
