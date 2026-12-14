@@ -291,7 +291,8 @@ enum Catalog {
         let margin: CGFloat
         let face: @MainActor (WidgetSnapshot, Date, Calendar) -> AnyView
 
-        /// The picture's file name without the extension, `widget.today.small-light`.
+        /// The picture's file name without the extension, `widget.today-small-light`: the
+        /// comparing library keeps no dot inside a picture's own name.
         func name(_ scheme: ColorScheme) -> String { "widget.\(name)-\(scheme == .dark ? "dark" : "light")" }
 
         /// The face at its size on the widget's ground, as the Home Screen draws it.
@@ -314,14 +315,14 @@ enum Catalog {
             }
         }
         return [
-            list(.today, "today.small", small, .small),
-            list(.today, "today.medium", medium, .medium),
-            list(.today, "today.large", large, .large),
-            list(.inbox, "inbox.medium", medium, .medium),
-            WidgetPicture(name: "capture.small", size: small, margin: 0) { _, _, _ in
+            list(.today, "today-small", small, .small),
+            list(.today, "today-medium", medium, .medium),
+            list(.today, "today-large", large, .large),
+            list(.inbox, "inbox-medium", medium, .medium),
+            WidgetPicture(name: "capture-small", size: small, margin: 0) { _, _, _ in
                 AnyView(CaptureWidgetFace(size: .small))
             },
-            WidgetPicture(name: "lock.rectangular", size: rectangular, margin: 0) { snapshot, date, calendar in
+            WidgetPicture(name: "lock-rectangular", size: rectangular, margin: 0) { snapshot, date, calendar in
                 AnyView(LockTodayFace(snapshot: snapshot, size: .rectangular, date: date, calendar: calendar).padding(8))
             },
         ]
