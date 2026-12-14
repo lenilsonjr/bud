@@ -56,24 +56,37 @@ struct AreaPage: View {
 
     var body: some View {
         let model = store.areaListing(id, contents: contents, describe: Self.describe)
-        ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
-                header
-                if !model.todos.isEmpty {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("To-dos").textRole(.label).foregroundStyle(Theme.text2)
-                        TodoList(store: store, focus: focus, ids: model.todos)
+        // The page's keys sit on a container around the scroll view, as on Today: the scroll
+        // view itself is never the focusable view, so a right click on a to-do row inside it
+        // reaches the row's bud menu.
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 28) {
+                    header
+                    if !model.todos.isEmpty {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("To-dos").textRole(.label).foregroundStyle(Theme.text2)
+                            // The ring's whole table of keys, as on Today; ↓ past the last to-do steps
+                            // on to the listing's first row. ⌘↑ and ⌘↓ move only the lines under an
+                            // unfolded to-do, as on Today, and ⌘↑ elsewhere goes up a level.
+                            TodoList(
+                                store: store, focus: focus, ids: model.todos, takesKeys: true,
+                                paused: naming || renamingFile != nil, ringKeys: true, sortedTop: true,
+                                onStepOut: { stepOut($0, rows: model.rows, todos: model.todos) })
+                        }
+                    }
+                    if shown == .gallery {
+                        gallery(model.cards(tree: store.tree, items: contents.items, now: store.now))
+                    } else {
+                        table(model.rows)
                     }
                 }
-                if shown == .gallery {
-                    gallery(model.cards(tree: store.tree, items: contents.items, now: store.now))
-                } else {
-                    table(model.rows)
-                }
+                .padding(.horizontal, compact ? 20 : 48)
+                .padding(.top, compact ? 20 : 40)
+                .padding(.bottom, 48)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .background { emptyRoom(hasTodos: !model.todos.isEmpty) }
             }
-            .padding(.horizontal, compact ? 20 : 48)
-            .padding(.top, compact ? 20 : 40)
-            .padding(.bottom, 48)
         }
         .background(GeometryReader { geo in
             Color.clear
@@ -85,15 +98,28 @@ struct AreaPage: View {
         .focused($focused)
         .focusEffectDisabled()
         // Every key is the name's own while it is typed.
-        .onDayKeys({ naming || renamingFile != nil ? nil : DayKeys.areaAction(for: $0, gallery: shown == .gallery, in: keys) }) { perform($0, rows: model.rows) }
+        // A ringed to-do keeps the keys the list answers it with; the rest (⌘↑, the gallery's)
+        // stay the page's.
+        .onDayKeys({ key in
+            guard !naming, renamingFile == nil else { return nil }
+            return DayKeys.areaAction(for: key, gallery: shown == .gallery, ringed: focus.selected != nil, in: keys)
+        }) { perform($0, rows: model.rows, todos: model.todos) }
         // One selection on the page: a ringed to-do clears the listing's row, a row the to-do's
         // ring. The to-dos' list takes the keys while it has the keyboard and leaves the rest
-        // (⌘↑, the rows' keys) to the page.
-        .onChange(of: focus.selected) { _, now in if now != nil { selected = nil } }
-        .onChange(of: store.lastCommand) { _, now in
-            if now?.command == .newTodo, now?.bud == id { make(.todo) }
+        // (⌘↑, the rows' keys) to the page; once the ring goes, by Esc or with its last to-do,
+        // the page takes the keyboard back for the rows.
+        .onChange(of: focus.selected) { old, now in
+            if now != nil {
+                selected = nil
+            } else if old != nil, !naming, renamingFile == nil {
+                focused = true
+            }
         }
-        .onAppear { focused = true }
+        .onChange(of: store.lastCommand) { _, now in
+            if now?.command == .newTodo, now?.bud == id { newTodo(model.todos) }
+        }
+        // The list takes the keyboard as it shows; with no to-dos the page holds it for the rows.
+        .onAppear { if model.todos.isEmpty { focused = true } }
         .quickLookPreview($preview)
         #if os(macOS)
         .dropDestination(for: PageDrop.self, action: { items, _ in drop(items) }, isTargeted: { dropping = $0 })
@@ -535,13 +561,67 @@ struct AreaPage: View {
         }
     }
 
+    /// The page's empty room: a click there lets the row go and gives the to-dos' list the
+    /// keyboard back, or the page when it has no to-dos.
+    private func emptyRoom(hasTodos: Bool) -> some View {
+        Color.clear
+            .contentShape(Rectangle())
+            .onTapGesture {
+                selected = nil
+                if hasTodos { focus.askKeys() } else { focused = true }
+            }
+    }
+
+    /// The lines the to-dos' list draws, as it reads them.
+    private func todoLines(_ todos: [UUID]) -> [TodoLine] {
+        TodoList.lines(todos, store: store, focus: focus).1
+    }
+
+    /// ⌘N on the page: a to-do right after the ringed one while the list has the keyboard, in
+    /// this area, else one at the foot with its card open.
+    private func newTodo(_ todos: [UUID]) {
+        let lines = todoLines(todos)
+        let place = DayKeys.newPlace(
+            ring: focus.selected, listHasKeys: focus.listHasKeys || focus.editing != nil, lines: lines.map(\.id))
+        if case .after(let ring) = place, let line = lines.first(where: { $0.id == ring }) {
+            TodoList.add(after: line, store: store, focus: focus)
+        } else {
+            make(.todo)
+        }
+    }
+
+    /// Moves the selection `offset` steps through the to-dos then the rows, ringing a to-do or
+    /// selecting a row; the page takes the keyboard for a row, the list for a ring.
+    private func step(_ offset: Int, rows: [ListingRow], todos: [UUID]) {
+        switch DayKeys.areaStep(row: selected, ring: focus.selected, by: offset, todos: todoLines(todos).map(\.id), rows: rows.map(\.id)) {
+        case .ring(let line):
+            selected = nil
+            focus.selected = line
+        case .row(let row):
+            selected = row
+            focus.selected = nil
+            focused = true
+        }
+    }
+
+    /// ↑ or ↓ past the to-dos' first or last line, from the list.
+    private func stepOut(_ offset: Int, rows: [ListingRow], todos: [UUID]) -> Bool {
+        guard shown != .gallery else { return false }
+        step(offset, rows: rows, todos: todos)
+        return true
+    }
+
     /// Runs a key's action on the selected row; false leaves the key to the window.
-    private func perform(_ action: DayKeys.AreaAction, rows: [ListingRow]) -> Bool {
+    private func perform(_ action: DayKeys.AreaAction, rows: [ListingRow], todos: [UUID]) -> Bool {
         let row = rows.first { $0.id == selected }
         switch action {
         case .step(let offset):
-            selected = DayKeys.step(selected, by: offset, in: rows.map(\.id))
-            focus.selected = nil
+            guard shown != .gallery else {
+                selected = DayKeys.step(selected, by: offset, in: rows.map(\.id))
+                focus.selected = nil
+                return true
+            }
+            step(offset, rows: rows, todos: todos)
         case .open:
             guard let row else { return false }
             open(row)
