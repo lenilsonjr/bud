@@ -140,6 +140,22 @@ final class DayKeysTests: XCTestCase {
         XCTAssertEqual(DayKeys.areaStep(row: nil, ring: "/gone", by: -1, todos: todos, rows: rows), .row("file"), "A ring on no line counts as none")
     }
 
+    func testCommandShiftNOpensAToDoThatBecomesAProjectWhereTheListHoldsNone() throws {
+        XCTAssertTrue(DayKeys.insideOpensProject(depth: 0, wasProject: false, listOpens: true), "An area's plain to-do opens as its project")
+        XCTAssertFalse(DayKeys.insideOpensProject(depth: 0, wasProject: true, listOpens: true), "A project already unfolds in place")
+        XCTAssertFalse(DayKeys.insideOpensProject(depth: 1, wasProject: false, listOpens: true), "A line inside unfolds in its card")
+        XCTAssertFalse(DayKeys.insideOpensProject(depth: 0, wasProject: false, listOpens: false), "Today's list unfolds the line")
+        var tree = Tree()
+        let area = tree.add("Garden", todo: false, under: rootID)
+        let made = tree.add("New to-do", todo: true, under: area.id)
+        let focus = TodoFocus()
+        let line = TodoLine(bud: made, depth: 0, under: nil, unfolded: false)
+        focus.editMade(line)
+        XCTAssertEqual(focus.selected, line.id, "Ringed on the project's page")
+        XCTAssertEqual(focus.editing, line.id, "Its title a field")
+        XCTAssertEqual(focus.leave(made.id, name: nil, draft: ""), .remove, "Esc with no name takes it away, as a to-do made by a key")
+    }
+
     func testTheRingStepsOutOfAListOnlyPastItsEnds() {
         let order = ["/a", "/b", "/c"]
         XCTAssertTrue(DayKeys.stepsOut("/c", by: 1, in: order))

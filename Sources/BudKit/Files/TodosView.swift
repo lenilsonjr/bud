@@ -263,7 +263,7 @@ private struct ViewGroups: View {
                     // groups' own lines.
                     TodoList(
                         store: store, focus: focus, ids: group.todos, takesKeys: index == 0, ringKeys: true, sortedTop: true,
-                        shared: true, onStepOut: stepOut)
+                        shared: true, opensNewProjects: true, onStepOut: stepOut)
                 }
             }
             if groups.isEmpty {

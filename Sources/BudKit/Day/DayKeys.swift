@@ -269,6 +269,13 @@ public enum DayKeys {
         return .last(inside: under)
     }
 
+    /// Whether ⇧⌘N on a line opens the to-do as its project's page, the new one ringed there: on
+    /// a list that holds no projects at its top, as an area's, a to-do at the top that had none
+    /// inside leaves the list as it becomes one. Anywhere else the line unfolds in place.
+    public static func insideOpensProject(depth: Int, wasProject: Bool, listOpens: Bool) -> Bool {
+        listOpens && depth == 0 && !wasProject
+    }
+
     /// ⇧⌘N on a ringed line: a to-do first inside it.
     public static func insertion(inside line: TodoLine) -> Insertion { .first(inside: line.bud.id) }
 

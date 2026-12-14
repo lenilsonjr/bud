@@ -287,6 +287,15 @@ public final class TodoFocus: ObservableObject {
         selected = DayKeys.after(removing: line.id, in: staying.map(\.id))
     }
 
+    /// Rings `line`, a to-do just made elsewhere that shows here at the top, with its title a
+    /// field, as one made by ⌘N is: Esc on it while its name is empty takes it away again.
+    public func editMade(_ line: TodoLine) {
+        if open == line.id { close() }
+        fresh = line.bud.id
+        selected = line.id
+        editing = line.id
+    }
+
     /// Rings and opens the card of a to-do just made at the top level of the list.
     public func openNew(_ bud: Bud) {
         let line = TodoLine(bud: bud, depth: 0, under: nil, unfolded: false)
