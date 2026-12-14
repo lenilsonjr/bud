@@ -10,15 +10,15 @@ enum AddMode: Hashable {
 
 /// The quick add sheet: one line and a kind, Return plants it, Esc cancels. Opened by the + on a
 /// card or the N key for the lit card, on Everything too. In capture mode, opened by the capture
-/// button at the top right, it has no kind: a capture is a note until it is enriched. On the
-/// iPhone and the iPad with the day face, a capture lands on today's page as the Mac's panel
-/// lands it: a journal line, or a to-do when picked or typed after "[] ".
+/// button at the top right, it offers what the Mac's panel offers: an open to-do in the Inbox
+/// unless Today or Note is picked, and a to-do on Today when typed after "[] ".
 struct AddSheet: View {
     @Environment(\.keys) private var keys
     @ObservedObject var store: BudStore
     let mode: AddMode
     @State private var text = ""
     @State private var todo = false
+    @State private var landing: CaptureRelay.Landing = .inbox
     @FocusState private var typing: Bool
 
     init(store: BudStore, mode: AddMode) {
@@ -33,15 +33,6 @@ struct AddSheet: View {
     private var line: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     private var capturing: Bool { mode == .capture }
-
-    /// Whether a capture lands on today's page rather than in the Inbox.
-    private var capturesToday: Bool {
-        #if os(iOS)
-        return capturing && store.dayFace
-        #else
-        return false
-        #endif
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -63,12 +54,14 @@ struct AddSheet: View {
                 .overlay(RoundedRectangle(cornerRadius: Radius.field, style: .continuous).stroke(typing ? Theme.leafLine : Theme.lineStrong, lineWidth: 1))
                 .focused($typing)
                 .onSubmit(plant)
-            if !capturing || capturesToday {
+            if capturing {
+                Segmented(selection: $landing, options: CaptureRelay.Landing.allCases) { $0.title }
+            } else {
                 HStack(spacing: 12) {
                     Text("Kind")
                         .textRole(.label)
                         .foregroundStyle(Theme.text2)
-                    Segmented(selection: $todo, options: [false, true]) { $0 ? "To-do" : capturing ? "Journal" : "Note" }
+                    Segmented(selection: $todo, options: [false, true]) { $0 ? "To-do" : "Note" }
                 }
             }
             HStack(spacing: 8) {
@@ -95,7 +88,11 @@ struct AddSheet: View {
 
     private var caption: String {
         guard capturing else { return "One line is enough. Details can come later." }
-        return capturesToday ? "Lands on today's page." : "Lands in the Inbox. Give it a home later."
+        switch landing {
+        case .inbox: return "Lands in the Inbox. Give it a home later."
+        case .today: return "Lands on Today."
+        case .journal: return "Lands in today's journal."
+        }
     }
 
     private var heading: String {
@@ -109,10 +106,7 @@ struct AddSheet: View {
         guard !line.isEmpty else { return }
         switch mode {
         case .enrich(let parent): store.add(line, todo: todo, under: parent)
-        case .capture where capturesToday:
-            // A journal line, or a to-do in the Inbox with `when` today.
-            store.capture(CaptureRelay.Line(text: line, todo: todo, source: BudStore.platformSource))
-        case .capture: store.capture(line)
+        case .capture: store.capture(CaptureRelay.Line(text: line, landing: landing, source: BudStore.platformSource))
         }
         close()
     }

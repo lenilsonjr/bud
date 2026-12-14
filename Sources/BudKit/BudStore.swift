@@ -1178,26 +1178,26 @@ public final class BudStore: ObservableObject {
         )
     }
 
-    /// A line from the ⌥Space panel, onto today's page: a to-do when asked or typed as one,
-    /// captured with its device word, the app it came from in the body, and `when` today; any
-    /// other line a journal line that names the app it came from. Either offers to take it back.
+    /// A line from the ⌥Space panel or the capture sheet, where it asked to land: an open to-do
+    /// in the Inbox with no `when`, a to-do with `when` today, either with its device word and
+    /// the app it came from in the body; or a journal line that names the app it came from.
+    /// Each offers to take it back.
     @discardableResult
     public func capture(_ line: CaptureRelay.Line) -> Bud? {
         dayChanged()
-        let today = line.today
-        guard !today.text.isEmpty else { return nil }
-        guard today.todo else {
-            let text = line.from.map { "\(today.text) (from \($0))" } ?? today.text
+        let resolved = line.resolved
+        guard !resolved.text.isEmpty else { return nil }
+        guard resolved.landing != .journal else {
+            let text = line.from.map { "\(resolved.text) (from \($0))" } ?? resolved.text
             guard let written = addJournalLine(text) else { return nil }
-            toasts.show(Undoable(message: "Added to today's journal") { [weak self] in
+            toasts.show(Undoable(message: resolved.landing.message) { [weak self] in
                 Task { @MainActor in self?.removeJournalLine(written.line, on: written.date) }
             })
             return nil
         }
-        guard let bud = capture(today.text, source: line.source, message: "Captured to today's page") else { return nil }
-        setWhen(bud.id, self.today)
+        guard let bud = capture(resolved.text, source: line.source, todo: true, message: resolved.landing.message) else { return nil }
+        if resolved.landing == .today { setWhen(bud.id, self.today) }
         if !line.body.isEmpty { setBody(bud.id, line.body) }
-        makeTodo(bud.id)
         return tree.bud(bud.id)
     }
 

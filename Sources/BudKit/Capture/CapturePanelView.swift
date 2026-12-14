@@ -1,15 +1,15 @@
 #if canImport(SwiftUI) && os(macOS)
 import SwiftUI
 
-/// The face of the ⌥Space panel: one line, the kind, where it came from, Return to capture and
-/// Esc to close. The AppKit panel around it lives in the app.
+/// The face of the ⌥Space panel: one line, where it lands (the Inbox unless Today or Note is
+/// picked), where it came from, Return to capture and Esc to close. The AppKit panel around it lives in the app.
 public struct CapturePanelView: View {
     @Environment(\.keys) private var keys
     let from: String?
     let onCapture: (CaptureRelay.Line) -> Void
     let onClose: () -> Void
     @State private var text = ""
-    @State private var todo = false
+    @State private var landing: CaptureRelay.Landing = .inbox
     @FocusState private var typing: Bool
 
     public static let size = CGSize(width: 520, height: 150)
@@ -38,12 +38,9 @@ public struct CapturePanelView: View {
             .background(Theme.canvas, in: RoundedRectangle(cornerRadius: Radius.field, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radius.field, style: .continuous).stroke(typing ? Theme.leafLine : Theme.lineStrong, lineWidth: 1))
             HStack(spacing: 12) {
-                Text("Kind")
-                    .textRole(.label)
-                    .foregroundStyle(Theme.text2)
-                Segmented(selection: $todo, options: [false, true]) { $0 ? "To-do" : "Journal" }
+                Segmented(selection: $landing, options: CaptureRelay.Landing.allCases) { $0.title }
                 Spacer()
-                Text(from.map { "Lands on today's page · from \($0)" } ?? "Lands on today's page")
+                Text(from.map { "from \($0)" } ?? "")
                     .textRole(.caption)
                     .foregroundStyle(Theme.text3)
                     .lineLimit(1)
@@ -57,14 +54,14 @@ public struct CapturePanelView: View {
         .textRole(.body)
         .foregroundStyle(Theme.text)
         .tint(Theme.leaf)
-        .onAppear { text = ""; todo = false; typing = true }
+        .onAppear { text = ""; landing = .inbox; typing = true }
         .onExitCommand(perform: onClose)
     }
 
     private func capture() {
         let line = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !line.isEmpty else { return }
-        onCapture(CaptureRelay.Line(text: line, todo: todo, from: from))
+        onCapture(CaptureRelay.Line(text: line, landing: landing, from: from))
         text = ""
         onClose()
     }

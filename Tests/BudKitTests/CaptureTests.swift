@@ -1,24 +1,44 @@
 import XCTest
 @testable import BudKit
 
-/// What a capture makes on today's page: a journal line, or a to-do when asked or typed as one.
+/// Where a capture lands: the Inbox unless Today or Note is picked, Today when typed after "[] ".
 final class CaptureTests: XCTestCase {
-    func testPlainTextIsAJournalLineAndABoxOrTheToggleAToDo() {
-        XCTAssertEqual(CaptureRelay.Line(text: " Slept well. ").today.text, "Slept well.")
-        XCTAssertFalse(CaptureRelay.Line(text: "Slept well.").today.todo)
-        let typed = CaptureRelay.Line(text: "[] Call the printer").today
-        XCTAssertEqual(typed.text, "Call the printer")
-        XCTAssertTrue(typed.todo)
-        let toggled = CaptureRelay.Line(text: "Call the printer", todo: true).today
-        XCTAssertEqual(toggled.text, "Call the printer")
-        XCTAssertTrue(toggled.todo)
-        XCTAssertFalse(CaptureRelay.Line(text: "[]Call the printer").today.todo, "the box needs its space")
-        XCTAssertEqual(CaptureRelay.Line(text: " [] ").today.text, "", "a box alone captures nothing")
+    func testAPlainLineLandsInTheInboxByDefault() {
+        let line = CaptureRelay.Line(text: " Ask about the spring fair ")
+        XCTAssertEqual(line.landing, .inbox)
+        XCTAssertEqual(line.resolved.text, "Ask about the spring fair")
+        XCTAssertEqual(line.resolved.landing, .inbox)
+    }
+
+    func testAPickedLandingIsKept() {
+        XCTAssertEqual(CaptureRelay.Line(text: "Order paper", landing: .today).resolved.landing, .today)
+        XCTAssertEqual(CaptureRelay.Line(text: "Slept well.", landing: .journal).resolved.landing, .journal)
+    }
+
+    func testABoxLandsOnTodayWhateverWasPicked() {
+        for landing in CaptureRelay.Landing.allCases {
+            let typed = CaptureRelay.Line(text: "[] Call the printer", landing: landing).resolved
+            XCTAssertEqual(typed.text, "Call the printer")
+            XCTAssertEqual(typed.landing, .today)
+        }
+        let squeezed = CaptureRelay.Line(text: "[]Call the printer").resolved
+        XCTAssertEqual(squeezed.landing, .inbox, "the box needs its space")
+        XCTAssertEqual(squeezed.text, "[]Call the printer")
+    }
+
+    func testABoxAloneLeavesNoText() {
+        XCTAssertEqual(CaptureRelay.Line(text: " [] ").resolved.text, "", "a box alone captures nothing")
+        XCTAssertEqual(CaptureRelay.Line(text: "[]", landing: .journal).resolved.text, "")
+    }
+
+    func testEachLandingSaysWhereItWent() {
+        XCTAssertEqual(CaptureRelay.Landing.allCases.map(\.title), ["Inbox", "Today", "Note"])
+        XCTAssertEqual(CaptureRelay.Landing.allCases.map(\.message), ["Added to the Inbox", "Added to Today", "Added to today's journal"])
     }
 }
 
 #if canImport(SwiftUI)
-/// A capture through the store over a memory vault lands on today's page.
+/// A capture through the store over a memory vault lands where it asked to.
 @MainActor
 final class CaptureStoreVaultTests: XCTestCase {
     private func loaded() async throws -> (BudStore, MemoryVault) {
@@ -31,10 +51,48 @@ final class CaptureStoreVaultTests: XCTestCase {
         return (store, vault)
     }
 
-    func testPlainTextBecomesAJournalLine() async throws {
+    func testAPlainLineIsAnOpenToDoInTheInboxWithNoDay() async throws {
+        let (store, vault) = try await loaded()
+        let before = SidebarItem.count(of: .inbox, in: store.tree)
+        let bud = try XCTUnwrap(store.capture(CaptureRelay.Line(text: "Ask about the spring fair", from: "Safari", source: "mac")))
+        XCTAssertEqual(bud.parent, inboxID)
+        XCTAssertTrue(bud.isTodo)
+        XCTAssertEqual(bud.state, .open)
+        XCTAssertNil(bud.when)
+        XCTAssertEqual(bud.source, "mac")
+        XCTAssertEqual(bud.body, "from Safari")
+        XCTAssertEqual(SidebarItem.count(of: .inbox, in: store.tree), before + 1)
+        XCTAssertTrue(store.inboxList.contains { $0.id == bud.id })
+        XCTAssertFalse(store.todayPage.list.contains { $0.id == bud.id })
+        XCTAssertEqual(store.toasts.current?.action.message, "Added to the Inbox")
+        await store.settle()
+        let saved = try await vault.snapshot()
+        let written = try XCTUnwrap(saved.first { $0.title == "Ask about the spring fair" })
+        XCTAssertEqual(written.state, .open)
+        XCTAssertNil(written.when)
+        let lines = try await vault.journal(store.now)
+        XCTAssertEqual(lines, [])
+
+        store.toasts.undo()
+        try await Task.sleep(for: .milliseconds(100))
+        await store.settle()
+        XCTAssertNil(store.tree.bud(bud.id), "Undo takes it back")
+    }
+
+    func testTheSheetsCaptureIsAnInboxToDo() async throws {
+        let (store, _) = try await loaded()
+        let bud = try XCTUnwrap(store.capture(CaptureRelay.Line(text: "Water the ferns", source: "iphone")))
+        XCTAssertEqual(bud.parent, inboxID)
+        XCTAssertTrue(bud.isTodo)
+        XCTAssertNil(bud.when)
+        XCTAssertEqual(bud.source, "iphone")
+        XCTAssertEqual(bud.body, "")
+    }
+
+    func testNoteBecomesAJournalLine() async throws {
         let (store, vault) = try await loaded()
         let before = store.tree.inbox().count
-        XCTAssertNil(store.capture(CaptureRelay.Line(text: "Slept well.", from: "Safari")))
+        XCTAssertNil(store.capture(CaptureRelay.Line(text: "Slept well.", landing: .journal, from: "Safari")))
         XCTAssertEqual(store.toasts.current?.action.message, "Added to today's journal")
         await store.settle()
         XCTAssertEqual(store.tree.inbox().count, before)
@@ -61,10 +119,10 @@ final class CaptureStoreVaultTests: XCTestCase {
         XCTAssertNil(store.toasts.current)
     }
 
-    func testABoxOrTheToggleMakesAToDoForToday() async throws {
+    func testABoxOrTodayMakesAToDoForToday() async throws {
         let (store, vault) = try await loaded()
         let typed = try XCTUnwrap(store.capture(CaptureRelay.Line(text: "[] Call the printer")))
-        let toggled = try XCTUnwrap(store.capture(CaptureRelay.Line(text: "Order paper", todo: true, from: "Mail")))
+        let toggled = try XCTUnwrap(store.capture(CaptureRelay.Line(text: "Order paper", landing: .today, from: "Mail")))
         for bud in [typed, toggled] {
             XCTAssertEqual(bud.parent, inboxID)
             XCTAssertTrue(bud.isTodo)
@@ -72,7 +130,7 @@ final class CaptureStoreVaultTests: XCTestCase {
             XCTAssertTrue(store.todayPage.list.contains { $0.id == bud.id })
         }
         XCTAssertEqual(typed.text, "Call the printer")
-        XCTAssertEqual(store.toasts.current?.action.message, "Captured to today's page")
+        XCTAssertEqual(store.toasts.current?.action.message, "Added to Today")
         XCTAssertEqual(toggled.body, "from Mail")
         await store.settle()
         let saved = try await vault.snapshot()

@@ -6,17 +6,41 @@ import Foundation
 public final class CaptureRelay {
     public static let shared = CaptureRelay()
 
-    /// One captured line: the text, whether it is a to-do, the app it was captured over, and
-    /// the device word the Inbox shows.
+    /// Where a captured line lands: an open to-do in the Inbox with no day, a to-do on Today, or
+    /// a line in today's journal.
+    public enum Landing: String, CaseIterable, Sendable {
+        case inbox, today, journal
+
+        /// The word the capture choice shows.
+        public var title: String {
+            switch self {
+            case .inbox: return "Inbox"
+            case .today: return "Today"
+            case .journal: return "Note"
+            }
+        }
+
+        /// What the toast says once a line has landed.
+        public var message: String {
+            switch self {
+            case .inbox: return "Added to the Inbox"
+            case .today: return "Added to Today"
+            case .journal: return "Added to today's journal"
+            }
+        }
+    }
+
+    /// One captured line: the text, where it was asked to land, the app it was captured over,
+    /// and the device word the Inbox shows.
     public struct Line: Equatable, Sendable {
         public let text: String
-        public let todo: Bool
+        public let landing: Landing
         public let from: String?
         public let source: String
 
-        public init(text: String, todo: Bool = false, from: String? = nil, source: String = "desktop") {
+        public init(text: String, landing: Landing = .inbox, from: String? = nil, source: String = "desktop") {
             self.text = text
-            self.todo = todo
+            self.landing = landing
             self.from = from
             self.source = source
         }
@@ -24,14 +48,14 @@ public final class CaptureRelay {
         /// The body a capture carries: where it came from, when that is known.
         public var body: String { from.map { "from \($0)" } ?? "" }
 
-        /// What today's page makes of the line: a to-do when the panel asked for one or the text
-        /// starts with "[] ", which is left out of its title; a journal line otherwise. A box
-        /// with nothing after it leaves no text, which captures nothing.
-        public var today: (text: String, todo: Bool) {
+        /// Where the line lands and the text it lands with: a to-do on Today when the text starts
+        /// with "[] ", which is left out of its title; where `landing` says otherwise. A box with
+        /// nothing after it leaves no text, which captures nothing.
+        public var resolved: (text: String, landing: Landing) {
             let line = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            if line == "[]" { return ("", true) }
-            guard line.hasPrefix("[] ") else { return (line, todo) }
-            return (line.dropFirst(3).trimmingCharacters(in: .whitespacesAndNewlines), true)
+            if line == "[]" { return ("", .today) }
+            guard line.hasPrefix("[] ") else { return (line, landing) }
+            return (line.dropFirst(3).trimmingCharacters(in: .whitespacesAndNewlines), .today)
         }
     }
 
