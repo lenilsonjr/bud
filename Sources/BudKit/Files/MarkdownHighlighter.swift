@@ -5,7 +5,7 @@ import Foundation
 /// is. A scanner, not a parser; nothing is hidden or rewritten, and text it cannot read stays
 /// plain. Offsets are UTF-16, the way the text views count.
 ///
-/// Headings, quotes, list and task marks hold to their line, and so do the inline marks: bold,
+/// Headings, quotes, list, task and table marks hold to their line, and so do the inline marks: bold,
 /// italic, code, links, URLs and tags never run on past the end of a line. Fenced code blocks
 /// are the one construct that spans lines; nothing inside them is read.
 public enum MarkdownHighlighter {
@@ -26,6 +26,8 @@ public enum MarkdownHighlighter {
         case listMark
         /// The `[ ]` or `[x]` after a list mark.
         case taskMark(done: Bool)
+        /// A pipe of a table line, or a whole divider line of dashes, colons and pipes.
+        case tableMark
         /// The brackets and parentheses of `[text](url)`, the text, and the url.
         case linkMark, linkText, linkTarget
         /// A web address written as it is.
@@ -39,7 +41,7 @@ public enum MarkdownHighlighter {
         public var isMark: Bool {
             switch self {
             case .headingMark, .boldMark, .italicMark, .codeMark, .fenceMark, .quoteMark, .listMark,
-                 .taskMark, .linkMark, .linkTarget, .wikiMark, .tagMark:
+                 .taskMark, .tableMark, .linkMark, .linkTarget, .wikiMark, .tagMark:
                 return true
             case .heading, .bold, .italic, .code, .codeBlock, .quote, .linkText, .url, .wikiLink, .tag:
                 return false
@@ -133,6 +135,7 @@ private extension UInt16 {
     static let open = UInt16(UInt8(ascii: "("))
     static let lbracket = UInt16(UInt8(ascii: "["))
     static let rbracket = UInt16(UInt8(ascii: "]"))
+    static let pipe = UInt16(UInt8(ascii: "|"))
     static let bang = UInt16(UInt8(ascii: "!"))
     static let backslash = UInt16(UInt8(ascii: "\\"))
     static let slash = UInt16(UInt8(ascii: "/"))
@@ -214,6 +217,18 @@ private struct Scanner {
             add(i, end, .quote)
         }
 
+        // A table: a divider line is all mark; a line that starts with a pipe has its pipes as
+        // marks and its cells read as any line's words.
+        if isDivider(i, end) {
+            add(i, end, .tableMark)
+            return
+        }
+        if i < end, u[i] == .pipe {
+            inline(i, end)
+            pipes(i, end)
+            return
+        }
+
         // A heading: one to six #, then a space or the end of the line.
         var hashes = 0
         while i + hashes < end, u[i + hashes] == .hash { hashes += 1 }
@@ -240,6 +255,40 @@ private struct Scanner {
             }
         }
         inline(i, end)
+    }
+
+    /// Whether `from..<end` is a table's divider: dashes, colons, pipes and blanks, with at least
+    /// one pipe and one dash.
+    func isDivider(_ from: Int, _ end: Int) -> Bool {
+        var pipe = false, dash = false
+        var i = from
+        while i < end {
+            switch u[i] {
+            case .pipe: pipe = true
+            case .dash: dash = true
+            case .colon, .space, .tab: break
+            default: return false
+            }
+            i += 1
+        }
+        return pipe && dash
+    }
+
+    /// The pipes between `from` and `end` that split cells: not escaped, and not inside code
+    /// or a wiki link already found on the line.
+    mutating func pipes(_ from: Int, _ end: Int) {
+        let inside = found.filter {
+            switch $0.kind {
+            case .code, .wikiLink, .linkTarget: return true
+            default: return false
+            }
+        }.map(\.range)
+        var i = from
+        while i < end {
+            if u[i] == .backslash { i += 2; continue }
+            if u[i] == .pipe, !inside.contains(where: { $0.contains(i) }) { add(i, i + 1, .tableMark) }
+            i += 1
+        }
     }
 
     func fenceRun(at i: Int, _ end: Int) -> (UInt16, Int)? {

@@ -147,20 +147,25 @@ struct TVReadScreen: View {
                         .textStyle(Self.heading)
                         .foregroundStyle(Theme.text)
                         .padding(.top, 8)
-                case .bullets(let items):
+                case .list(let items, _):
                     VStack(alignment: .leading, spacing: 10) {
-                        ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                        ForEach(Array(Self.flatten(items).enumerated()), id: \.offset) { _, item in
                             HStack(alignment: .firstTextBaseline, spacing: 16) {
                                 Circle()
                                     .fill(Theme.leaf)
                                     .frame(width: 10, height: 10)
                                     .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 6 }
-                                paragraph(item)
+                                paragraph(item.text)
                             }
+                            .padding(.leading, CGFloat(item.depth) * 40)
                         }
                     }
                 case .paragraph(let text):
                     paragraph(text)
+                case .table, .code, .quote, .rule:
+                    // The room reads these as their words, line by line.
+                    let words = Self.words(block)
+                    if !words.isEmpty { paragraph(words) }
                 }
             }
         }
@@ -226,6 +231,23 @@ struct TVReadScreen: View {
         let upper = text.index(lower, offsetByCharacters: link.mark.count)
         text[lower..<upper].foregroundColor = Theme.leaf
         return text
+    }
+
+    private static func flatten(_ items: [MarkdownBlocks.Item]) -> [MarkdownBlocks.Item] {
+        items.flatMap { [$0] + flatten($0.children) }
+    }
+
+    /// A block as plain lines: a table's rows with their cells apart, code as written, a quote's
+    /// blocks in turn, nothing for a rule.
+    private static func words(_ block: MarkdownBlocks.Block) -> String {
+        switch block {
+        case .heading(_, let text), .paragraph(let text): return text
+        case .list(let items, _): return flatten(items).map(\.text).joined(separator: "\n")
+        case .table(let header, _, let rows): return ([header] + rows).map { $0.joined(separator: "  ·  ") }.joined(separator: "\n")
+        case .code(_, let lines): return lines.joined(separator: "\n")
+        case .quote(let inner): return inner.map(words).filter { !$0.isEmpty }.joined(separator: "\n")
+        case .rule: return ""
+        }
     }
 
     private func paragraph(_ text: String) -> some View {

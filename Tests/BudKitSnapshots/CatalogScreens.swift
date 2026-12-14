@@ -110,6 +110,13 @@ enum Catalog {
                 if let done = store.tree.children(of: name.id).first(where: { $0.isTodo }) { store.toggle(done.id) }
                 store.openAsFile(name.id)
             },
+            // A note with the Markdown a vault holds: a table, to-dos one inside another, code,
+            // a quote and a rule.
+            Screen(surface: "document", state: "markdown", shots: Shot.both([.mac]) + Shot.light([.phone])) { store in
+                let outline = try XCTUnwrap(store.tree.walk(under: rootID).first { $0.text == "First issue outline" })
+                store.setBody(outline.id, Self.markdownNote)
+                store.openAsFile(outline.id)
+            },
             Screen(surface: "files", state: "sidebars-hidden", shots: Shot.light([.mac])) { store in
                 store.openAsFile(try newsletter(in: store).id)
                 store.sidebar.toggle(.left, in: Window.mac.size)
@@ -246,6 +253,32 @@ enum Catalog {
         store.show(.inbox)
         XCTAssertEqual(store.inboxList.count, 3)
     }
+
+    /// The note the `document.markdown` screen reads.
+    static let markdownNote = """
+        ## Issue plan
+
+        | Issue | Theme | Pages | Sent |
+        |:---|:---:|---:|---|
+        | May | Seeds | 4 | yes |
+        | June | **Pruning** | 6 | no |
+        | July | [[Pick a name]] | 5 | |
+
+        - [ ] Draft the seed story
+        - [x] Book the photographer
+          - [ ] Send the shot list
+
+        ```
+        Subject: The first issue
+        From: The garden club
+        ```
+
+        > Water in the morning, not at noon.
+
+        ---
+
+        The next issue goes out on the first Monday.
+        """
 
     @MainActor
     static func newsletter(in store: BudStore) throws -> Bud {

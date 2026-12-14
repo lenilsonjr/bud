@@ -25,6 +25,8 @@ struct DocumentView: View {
     @State private var bodyFocused = false
     /// Whether the title is a field, its name being typed: its keys are the name's own then.
     @State private var naming = false
+    /// When a to-do box in the page was last tapped, so the same tap does not open the editor.
+    @State private var tickedAt: Date?
     /// Counts the times the page asks for the keyboard back, as after a pick from the picker.
     @State private var focusAsk = 0
     #if os(iOS)
@@ -192,9 +194,10 @@ struct DocumentView: View {
 
     // MARK: body
 
-    /// Reading, the body is a page: headings, bullets, bold, links; a click opens the source
-    /// editor with the Markdown in its place, styled where it stands, and the page returns when
-    /// the editor loses focus or Esc is pressed with no picker open.
+    /// Reading, the body is a page: headings, lists, tables, code, quotes, bold, links; a to-do
+    /// box in it flips its mark in the source. A click elsewhere opens the source editor with the
+    /// Markdown in its place, styled where it stands, and the page returns when the editor loses
+    /// focus or Esc is pressed with no picker open.
     /// A finished chapter reads as it was: no editor, and an empty body invites nothing.
     @ViewBuilder private func bodyEditor(_ chapter: ClosedChapter?) -> some View {
         if isEditing {
@@ -224,15 +227,30 @@ struct DocumentView: View {
                             .foregroundStyle(Theme.text3)
                     }
                 } else {
-                    RenderedBody(source: draft, tree: store.tree) { store.center = $0 }
+                    RenderedBody(source: draft, tree: store.tree, open: { store.center = $0 }, toggle: chapter == nil ? tick : nil)
                 }
             }
             .textRole(.body)
             .frame(maxWidth: .infinity, minHeight: 80, alignment: .topLeading)
             .contentShape(Rectangle())
             // Beside the links in the text, not over them: a click on a link opens its bud.
-            .simultaneousGesture(TapGesture().onEnded { if chapter == nil { editing = true } })
+            .simultaneousGesture(TapGesture().onEnded {
+                guard chapter == nil else { return }
+                // A tap on a to-do box flips its mark and leaves the page reading. Asked on the
+                // next turn, so the box's own action has run whichever fires first.
+                DispatchQueue.main.async {
+                    if let tickedAt, Date().timeIntervalSince(tickedAt) < 0.5 { return }
+                    editing = true
+                }
+            })
         }
+    }
+
+    /// Flips the to-do mark on a line of the body through the draft, so it saves as a typed
+    /// edit does.
+    private func tick(_ line: Int) {
+        tickedAt = Date()
+        draft = MarkdownBlocks.toggleTask(in: draft, line: line)
     }
 
     static let emptyBody = "Nothing written yet."
@@ -451,37 +469,13 @@ struct RenderedBody: View {
     let source: String
     var tree: Tree?
     var open: (UUID) -> Void = { _ in }
+    /// Flips the task mark on a source line, counted from zero; nil where the page only reads.
+    var toggle: ((Int) -> Void)?
     /// Opens the web links in the text, for the actions VoiceOver offers.
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ForEach(Array(MarkdownBlocks.parse(source).enumerated()), id: \.offset) { _, block in
-                switch block {
-                case .heading(let level, let text):
-                    readable(linked(text), text)
-                        .tint(tint(for: text))
-                        .textRole(SourceLook.headingRole(level: level))
-                        .foregroundStyle(Theme.text)
-                        .padding(.top, level == 1 ? 4 : 2)
-                case .bullets(let items):
-                    VStack(alignment: .leading, spacing: 4) {
-                        ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                Circle()
-                                    .fill(Theme.leaf)
-                                    .frame(width: 5, height: 5)
-                                    .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 3 }
-                                paragraph(item)
-                            }
-                            .padding(.leading, 4)
-                        }
-                    }
-                case .paragraph(let text):
-                    paragraph(text)
-                }
-            }
-        }
+        blocks(MarkdownBlocks.parse(source), ink: Theme.text)
         .tint(Theme.amethyst)
         .environment(\.openURL, OpenURLAction { url in
             guard url.scheme == Self.scheme, let id = url.host().flatMap(UUID.init(uuidString:)) else { return .systemAction }
@@ -491,6 +485,138 @@ struct RenderedBody: View {
     }
 
     private static let scheme = "bud"
+
+    private func blocks(_ list: [MarkdownBlocks.Block], ink: Color) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(Array(list.enumerated()), id: \.offset) { _, block in
+                self.block(block, ink: ink)
+            }
+        }
+    }
+
+    @ViewBuilder private func block(_ block: MarkdownBlocks.Block, ink: Color) -> some View {
+        switch block {
+        case .heading(let level, let text):
+            readable(linked(text), text)
+                .tint(tint(for: text))
+                .textRole(SourceLook.headingRole(level: level))
+                .foregroundStyle(ink)
+                .padding(.top, level == 1 ? 4 : 2)
+        case .list(let items, _):
+            list(items, ink: ink)
+        case .table(let header, let aligns, let rows):
+            table(header: header, aligns: aligns, rows: rows, ink: ink)
+        case .code(_, let lines):
+            code(lines)
+        case .quote(let inner):
+            // The same switch inside; type-erased, as a view cannot hold its own kind.
+            AnyView(blocks(inner, ink: Theme.text2))
+                .padding(.leading, 14)
+                .overlay(alignment: .leading) { Theme.leaf.frame(width: 2) }
+        case .rule:
+            Theme.line
+                .frame(height: 1)
+                .padding(.vertical, 8)
+        case .paragraph(let text):
+            paragraph(text, ink: ink)
+        }
+    }
+
+    // MARK: lists
+
+    /// The items in reading order, each indented by its depth: a leaf dot, its number, or the
+    /// to-do box, which flips the mark in the source.
+    private func list(_ items: [MarkdownBlocks.Item], ink: Color) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(Array(Self.flatten(items).enumerated()), id: \.offset) { _, item in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    marker(item)
+                    paragraph(item.text, ink: item.task == .done ? Theme.text3 : ink)
+                }
+                .padding(.leading, 4 + CGFloat(item.depth) * 20)
+            }
+        }
+    }
+
+    @ViewBuilder private func marker(_ item: MarkdownBlocks.Item) -> some View {
+        if let task = item.task {
+            TodoCheckbox(done: task == .done) { toggle?(item.line) }
+                .allowsHitTesting(toggle != nil)
+                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
+        } else if let number = item.number {
+            Text(verbatim: "\(number).")
+                .textRole(.body)
+                .monospacedDigit()
+                .foregroundStyle(Theme.text3)
+        } else {
+            Circle()
+                .fill(Theme.leaf)
+                .frame(width: 5, height: 5)
+                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 3 }
+        }
+    }
+
+    private static func flatten(_ items: [MarkdownBlocks.Item]) -> [MarkdownBlocks.Item] {
+        items.flatMap { [$0] + flatten($0.children) }
+    }
+
+    // MARK: tables and code
+
+    /// A grid: the header in the display face at the body size over a hairline, each column
+    /// aligned as its divider says, sideways scrolling when wider than the page.
+    private func table(header: [String], aligns: [MarkdownBlocks.Align], rows: [[String]], ink: Color) -> some View {
+        var headerStyle = TextRole.display.style
+        headerStyle.size = TextRole.body.style.size
+        return ScrollView(.horizontal, showsIndicators: false) {
+            Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
+                GridRow {
+                    ForEach(Array(header.enumerated()), id: \.offset) { column, text in
+                        cell(text, ink: ink, style: headerStyle)
+                            .gridColumnAlignment(Self.alignment(aligns[column]))
+                    }
+                }
+                Theme.line
+                    .frame(height: 1)
+                    .gridCellUnsizedAxes(.horizontal)
+                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                    GridRow {
+                        ForEach(Array(row.enumerated()), id: \.offset) { _, text in
+                            cell(text, ink: ink, style: TextRole.body.style)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func cell(_ text: String, ink: Color, style: TextStyle) -> some View {
+        readable(linked(text), text)
+            .tint(tint(for: text))
+            .textStyle(style)
+            .foregroundStyle(ink)
+            .padding(.vertical, 6)
+            .padding(.horizontal, 10)
+    }
+
+    private static func alignment(_ align: MarkdownBlocks.Align) -> HorizontalAlignment {
+        switch align {
+        case .left: return .leading
+        case .center: return .center
+        case .right: return .trailing
+        }
+    }
+
+    /// The lines as written, in the mono face on a raised card, sideways scrolling when long.
+    private func code(_ lines: [String]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            Text(verbatim: lines.joined(separator: "\n"))
+                .textRole(.mono)
+                .foregroundStyle(Theme.text)
+                .padding(12)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.raised, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
 
     /// Text draws every link in its tint: a line with a link to a bud tints its links leaf.
     private func tint(for text: String) -> Color {
@@ -574,12 +700,12 @@ struct RenderedBody: View {
         }.joined()
     }
 
-    private func paragraph(_ text: String) -> some View {
+    private func paragraph(_ text: String, ink: Color) -> some View {
         readable(linked(text), text)
             .tint(tint(for: text))
             .textRole(.body)
             .lineSpacing(14 * 0.55)
-            .foregroundStyle(Theme.text)
+            .foregroundStyle(ink)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
