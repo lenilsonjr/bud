@@ -161,10 +161,7 @@ final class RustVault: BudKit.Vault {
     /// The files keep their own order until the vault can store one.
     func reorder(_ paths: [String], under parent: String?) async throws {}
 
-    func trash(_ path: String) async throws -> String {
-        try core.trash(path: path)
-        return ".trash/" + path
-    }
+    func trash(_ path: String) async throws -> String { try core.trash(path: path) }
 
     func restore(_ path: String) async throws -> String { try core.restore(path: path) }
     func emptyTrash() async throws { try core.emptyTrash() }
@@ -175,7 +172,7 @@ final class RustVault: BudKit.Vault {
     func reset(to records: [BudKit.BudRecord]) async throws -> [String: String] {
         try core.emptyTrash()
         for bud in try core.snapshot() where bud.parent == nil && bud.place != .trash {
-            try core.trash(path: bud.path)
+            _ = try core.trash(path: bud.path)
         }
         try core.emptyTrash()
         return plant(records)
@@ -361,4 +358,29 @@ final class RustVault: BudKit.Vault {
     /// A date from the files: a day (`2026-11-04`, midnight in the device's calendar) or a moment
     /// (`2026-10-02T11:00:00Z`).
     private static func date(_ text: String) -> Date? { DayText.date(fromFile: text) }
+}
+
+/// The core's refusals as a toast says them: a missing bud and a taken name in plain words, any
+/// other with the core's own sentence, its kind left off.
+extension VaultError: BudKit.VaultFailure {
+    public var reason: String {
+        switch self {
+        case .NoSuchBud: return "it is no longer where Bud last saw it"
+        case .Exists: return "a file with that name is already there"
+        case .Invalid(let message): return Self.sentence(message, after: "not allowed: ")
+        case .Io(let message): return Self.sentence(message, after: "io: ")
+        case .NotAFolder(let message): return Self.sentence(message, after: "")
+        case .Sqlite: return "the index could not be written"
+        case .Watch(let message): return Self.sentence(message, after: "watch: ")
+        }
+    }
+
+    public var unknownPath: Bool {
+        if case .NoSuchBud = self { return true }
+        return false
+    }
+
+    private static func sentence(_ message: String, after kind: String) -> String {
+        message.hasPrefix(kind) ? String(message.dropFirst(kind.count)) : message
+    }
 }
