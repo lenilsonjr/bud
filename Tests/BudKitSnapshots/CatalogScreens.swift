@@ -177,7 +177,7 @@ enum Catalog {
             },
             // The Calendar's Day view with the whole day chosen in Settings, opened at the now
             // line's hour.
-            Screen(surface: "calendar", state: "day.whole", shots: Shot.both([.mac])) { store in
+            Screen(surface: "calendar", state: "day-whole", shots: Shot.both([.mac])) { store in
                 store.flags.dayHours = DayHours(DayHours.whole)
                 store.surface = .calendar
                 store.calendarState = CalendarState(range: .day)
