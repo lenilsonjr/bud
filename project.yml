@@ -158,7 +158,9 @@ targets:
   # the iPhone's Inbox. It links neither BudKit nor the core (the package declares no watchOS and
   # the watch holds no vault); it compiles the one file of the format both sides share.
   Bud-watchOS:
-    type: application.watchapp2
+    # A plain application on watchOS: the watchapp2 product type is the old app half of a
+    # WatchKit pair and copies in a stub binary that clashes with the app's own.
+    type: application
     platform: watchOS
     deploymentTarget: "10.0"
     # Watch/ carries the watch's own asset catalog: the accent colour, the same values as the
