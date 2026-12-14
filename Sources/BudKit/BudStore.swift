@@ -572,7 +572,7 @@ public final class BudStore: ObservableObject {
             guard let i = tree.buds.firstIndex(where: { $0.id == id }) else { return }
             tree.buds[i].fromState = state
         }
-        write { [self] _ in try await edit(id) { try await $0.setFromState($1, state) } }
+        write("update \(tree.title(of: id))") { [self] _ in try await edit(id) { try await $0.setFromState($1, state) } }
     }
 
     /// One root per account, in the order the accounts were connected.
@@ -770,18 +770,34 @@ public final class BudStore: ObservableObject {
         }
     }
 
-    /// Runs a vault write after the ones before it, then reloads. A write the vault refuses is
-    /// undone by that reload, which shows what the vault holds.
-    private func write(_ operation: @escaping @MainActor (Vault) async throws -> Void) {
+    /// Runs a vault write after the ones before it, then reloads. `action` names the write, a
+    /// verb and what it acts on, for the toast a refusal shows: "Couldn't trash Test: …". The
+    /// reload that follows puts the view back to what the vault holds. `landed` runs once the
+    /// vault took the write, before the reload: where a toast that offers to take it back goes.
+    private func write(
+        _ action: String, landed: (@MainActor () -> Void)? = nil, _ operation: @escaping @MainActor (Vault) async throws -> Void
+    ) {
         inFlight += 1
         let previous = pending
         pending = Task { @MainActor [self] in
             await previous?.value
-            try? await operation(vault)
-            inFlight -= 1
+            do {
+                try await operation(vault)
+                inFlight -= 1
+                landed?()
+            } catch {
+                inFlight -= 1
+                if !(error is Told) {
+                    toasts.show(Undoable(message: WriteRefusal.message(action, error), systemImage: "exclamationmark.triangle"))
+                }
+            }
             await reload()
         }
     }
+
+    /// A refusal the write has told the person about in words of its own: the queue shows no
+    /// toast for it.
+    private struct Told: Error {}
 
     /// Runs a write to a map beside the buds after the writes before it. The tree is not
     /// touched, so nothing reloads; `failed` runs in the queue, when the vault refuses it, so
@@ -853,11 +869,32 @@ public final class BudStore: ObservableObject {
         book.move(from: old, to: vault.pathAfterEdit(old))
     }
 
-    /// Runs a write that gives a bud a new path, and follows it there.
+    /// Runs a write that gives a bud a new path, and follows it there. When the vault no longer
+    /// knows the path the book has for the bud, the bud is looked for again and the write tried
+    /// once more at the path found.
     private func relocate(_ id: UUID, _ operation: (Vault, String) async throws -> String) async throws {
         let old = path(id)
-        let new = try await operation(vault, old)
-        book.move(from: old, to: new)
+        do {
+            let new = try await operation(vault, old)
+            book.move(from: old, to: new)
+        } catch let error where WriteRefusal.unknownPath(error) {
+            guard let found = await refind(id) else { throw error }
+            let new = try await operation(vault, found)
+            book.move(from: found, to: new)
+        }
+    }
+
+    /// Where the vault keeps a bud now that the path the book has for it is gone, as after a
+    /// move a sync made that the store has not read yet: the one bud the vault holds under the
+    /// same title at a path the book has never seen. The book learns it; nil when there is none,
+    /// or more than one.
+    private func refind(_ id: UUID) async -> String? {
+        let title = tree.bud(id)?.text ?? tree.trashed.lazy.flatMap(\.buds).first { $0.id == id }?.text
+        guard let title, let records = try? await vault.snapshot() else { return nil }
+        let found = records.filter { $0.title == title && !book.knows($0.path) }
+        guard found.count == 1, let path = found.first?.path else { return nil }
+        book.learn(id, at: path)
+        return path
     }
 
     nonisolated public static var defaultFile: URL? {
@@ -953,7 +990,7 @@ public final class BudStore: ObservableObject {
         savedView = nil
         center = rootID
         commit { $0 = fresh }
-        write { [self] vault in
+        write("start over") { [self] vault in
             let planted = try await vault.reset(to: fresh.records())
             book = PathBook()
             for (record, path) in planted { book.learn(Bud.id(forPath: record), at: path) }
@@ -978,7 +1015,7 @@ public final class BudStore: ObservableObject {
         commit { planted = $0.add(line, todo: todo, under: parent, created: now) }
         guard let planted else { return nil }
         let id = planted.id
-        write { [self] vault in
+        write("plant \(line)") { [self] vault in
             let path = try await vault.create(
                 parent: parentPath(parent), title: line, kind: todo ? .todo : .note, source: nil, preferredPath: id.uuidString
             )
@@ -1020,7 +1057,7 @@ public final class BudStore: ObservableObject {
         var planted = Bud(text: item.title)
         commit { planted = $0.plant(item.title, todo: item.todo, under: parent, from: key, created: now) }
         let id = planted.id
-        write { [self] vault in
+        write("plant \(item.title)") { [self] vault in
             let planting = try await vault.plant(
                 parent: parentPath(parent), title: item.title, kind: item.todo ? .todo : .note, from: key,
                 preferredPath: id.uuidString
@@ -1068,7 +1105,7 @@ public final class BudStore: ObservableObject {
         commit { captured = $0.capture(line, source: source, created: now) }
         guard let captured else { return nil }
         let id = captured.id
-        write { [self] vault in
+        write("capture \(line)") { [self] vault in
             let path = try await vault.create(
                 parent: vault.inboxPath, title: line, kind: .note, source: source, preferredPath: id.uuidString
             )
@@ -1250,21 +1287,23 @@ public final class BudStore: ObservableObject {
         journal.insert(line, at: min(index, journal.count))
     }
 
-    /// Gives a bud and its branch a new parent and offers to move it back. A move the tree
-    /// refuses (under itself or its own descendant) does nothing and says nothing.
+    /// Gives a bud and its branch a new parent and, once the vault has taken the move, offers to
+    /// move it back. A move the tree refuses (under itself or its own descendant) does nothing
+    /// and says nothing; one the vault refuses says why instead.
     @discardableResult
     public func move(_ id: UUID, under parent: UUID) -> Bool {
         guard let from = tree.bud(id)?.parent else { return false }
-        guard put(id, under: parent) else { return false }
-        toasts.show(Undoable(message: "Moved to \(tree.title(of: parent))") { [weak self] in
-            Task { @MainActor in self?.put(id, under: from) }
-        })
-        return true
+        let title = tree.title(of: parent)
+        return put(id, under: parent) { [self] in
+            toasts.show(Undoable(message: "Moved to \(title)") { [weak self] in
+                Task { @MainActor in self?.put(id, under: from) }
+            })
+        }
     }
 
-    /// The move itself, without a toast.
+    /// The move itself, without a toast; `landed` runs once the vault has taken it.
     @discardableResult
-    private func put(_ id: UUID, under parent: UUID) -> Bool {
+    private func put(_ id: UUID, under parent: UUID, landed: (@MainActor () -> Void)? = nil) -> Bool {
         var moved = false
         var close: ChapterCloses.Close?
         dayChanged()
@@ -1285,7 +1324,7 @@ public final class BudStore: ObservableObject {
         }
         guard moved else { return false }
         let closeNow = close
-        write { [self] _ in
+        write("move \(tree.title(of: id))", landed: landed) { [self] _ in
             let up = parentPath(parent)
             try await relocate(id) { try await $0.move($1, to: up) }
             if let closeNow { try await writeClosed(id, closeNow.closed, from: closeNow.area) }
@@ -1313,13 +1352,14 @@ public final class BudStore: ObservableObject {
             if emoji != before.emoji { tree.setEmoji(id, emoji) }
             for (other, body) in relinked { tree.setBody(other, body) }
         }
-        write { [self] vault in
+        write("rename \(before.text)") { [self] vault in
             if text != before.text {
                 do {
                     try await relocate(id) { try await $0.rename($1, to: text) }
                 } catch {
-                    refused?()
-                    throw error
+                    guard let refused else { throw error }
+                    refused()
+                    throw Told()
                 }
             }
             if emoji != before.emoji { try await edit(id) { try await $0.setEmoji($1, emoji) } }
@@ -1471,7 +1511,7 @@ public final class BudStore: ObservableObject {
             tree.update(id, text: old, todo: now.isTodo)
             for (other, body) in restore { tree.setBody(other, body) }
         }
-        write { [self] _ in
+        write("rename \(title) back") { [self] _ in
             try await relocate(id) { try await $0.rename($1, to: old) }
             for (other, body) in restore { try await edit(other) { try await $0.setBody($1, body) } }
         }
@@ -1498,7 +1538,8 @@ public final class BudStore: ObservableObject {
             }
         }
         let closes = chapters
-        write { [self] _ in
+        let named = ids.count == 1 ? tree.title(of: ids[0]) : "\(ids.count) buds"
+        write("mark \(named) \(state == .done ? "done" : "open")") { [self] _ in
             for id in ids { try await edit(id) { try await $0.setState($1, state) } }
             for chapter in closes { try await writeClosed(chapter.id, chapter.closed, from: chapter.area) }
         }
@@ -1581,22 +1622,25 @@ public final class BudStore: ObservableObject {
 
     public func setBody(_ id: UUID, _ body: String) {
         commit { $0.setBody(id, body) }
-        write { [self] _ in try await edit(id) { try await $0.setBody($1, body) } }
+        write("save \(tree.title(of: id))") { [self] _ in try await edit(id) { try await $0.setBody($1, body) } }
     }
 
-    public func setWhen(_ id: UUID, _ when: Date?) {
+    public func setWhen(_ id: UUID, _ when: Date?) { setWhen(id, when, landed: nil) }
+
+    /// `when`, and `landed` once the vault has taken it.
+    func setWhen(_ id: UUID, _ when: Date?, landed: (@MainActor () -> Void)?) {
         commit { $0.setWhen(id, when) }
-        write { [self] _ in try await edit(id) { try await $0.setWhen($1, when) } }
+        write("schedule \(tree.title(of: id))", landed: landed) { [self] _ in try await edit(id) { try await $0.setWhen($1, when) } }
     }
 
     public func setDue(_ id: UUID, _ due: Date?) {
         commit { $0.setDue(id, due) }
-        write { [self] _ in try await edit(id) { try await $0.setDue($1, due) } }
+        write("set the deadline of \(tree.title(of: id))") { [self] _ in try await edit(id) { try await $0.setDue($1, due) } }
     }
 
     public func setPinned(_ id: UUID, _ pinned: Bool) {
         commit { $0.setPinned(id, pinned) }
-        write { [self] _ in try await edit(id) { try await $0.setPinned($1, pinned) } }
+        write("\(pinned ? "pin" : "unpin") \(tree.title(of: id))") { [self] _ in try await edit(id) { try await $0.setPinned($1, pinned) } }
     }
 
     /// One emoji before the bud's name; nil or an empty text clears it. A text that is not one
@@ -1605,7 +1649,7 @@ public final class BudStore: ObservableObject {
         let emoji = emoji.flatMap { $0.isEmpty ? nil : $0 }
         guard emoji.map(BudEmoji.isOne) ?? true else { return }
         commit { $0.setEmoji(id, emoji) }
-        write { [self] _ in try await edit(id) { try await $0.setEmoji($1, emoji) } }
+        write("set the emoji of \(tree.title(of: id))") { [self] _ in try await edit(id) { try await $0.setEmoji($1, emoji) } }
     }
 
     /// How long the bud takes, in minutes; nil clears it. A length outside one minute to a week
@@ -1613,7 +1657,7 @@ public final class BudStore: ObservableObject {
     public func setLength(_ id: UUID, _ minutes: Int?) {
         guard minutes.map(BudLength.isValid) ?? true else { return }
         commit { $0.setLength(id, minutes) }
-        write { [self] _ in try await edit(id) { try await $0.setLength($1, minutes) } }
+        write("set the length of \(tree.title(of: id))") { [self] _ in try await edit(id) { try await $0.setLength($1, minutes) } }
     }
 
     /// The day, the time and the length at once, in one write, offering to put both back. A
@@ -1632,7 +1676,7 @@ public final class BudStore: ObservableObject {
             tree.setWhen(id, when)
             tree.setLength(id, minutes)
         }
-        write { [self] _ in
+        write("schedule \(tree.title(of: id))") { [self] _ in
             try await edit(id) { vault, path in
                 try await vault.setWhen(path, when)
                 try await vault.setLength(path, minutes)
@@ -1649,7 +1693,7 @@ public final class BudStore: ObservableObject {
         guard let planted else { return nil }
         let id = planted.id
         let linked = tree.linkedTodos(of: id).map(\.id)
-        write { [self] vault in
+        write("add \(planted.text)") { [self] vault in
             let path = try await vault.create(
                 parent: vault.inboxPath, title: planted.text, kind: .todo, source: nil, preferredPath: id.uuidString
             )
@@ -1684,7 +1728,7 @@ public final class BudStore: ObservableObject {
         commit { planted = $0.makeTime(for: target, named: name, in: slot, created: now, calendar: calendar) }
         guard let planted else { return nil }
         let id = planted.id
-        write { [self] vault in
+        write("make time for \(planted.text)") { [self] vault in
             let path = try await vault.create(
                 parent: vault.inboxPath, title: planted.text, kind: .todo, source: nil, preferredPath: id.uuidString
             )
@@ -1709,7 +1753,7 @@ public final class BudStore: ObservableObject {
         guard let tag = BudTags.clean(tag), let bud = tree.bud(id),
               !bud.tags.contains(where: { BudTags.key($0) == BudTags.key(tag) }) else { return }
         commit { $0.addTag(id, tag) }
-        write { [self] _ in
+        write("add #\(tag)") { [self] _ in
             do {
                 try await edit(id) { try await $0.addTag($1, tag) }
             } catch {
@@ -1725,7 +1769,7 @@ public final class BudStore: ObservableObject {
         let own = tags[index]
         commit { $0.removeTag(id, own) }
         let edits = TagEdits()
-        write { [self] _ in try await edit(id) { edits.byID[id] = try await $0.removeTag($1, own) } }
+        write("remove #\(own)") { [self] _ in try await edit(id) { edits.byID[id] = try await $0.removeTag($1, own) } }
         toasts.show(Undoable(message: "Removed #\(own)", systemImage: "number") { [weak self] in
             Task { @MainActor in self?.undoRemoveTag(id, own, at: index, edits) }
         })
@@ -1735,7 +1779,7 @@ public final class BudStore: ObservableObject {
     /// tag to its list instead.
     private func undoRemoveTag(_ id: UUID, _ tag: String, at index: Int, _ edits: TagEdits) {
         commit { $0.addTag(id, tag, at: index) }
-        write { [self] vault in
+        write("put #\(tag) back") { [self] vault in
             if let record = edits.byID[id], (try? await vault.restoreText(path(id), from: record.after, to: record.before)) == true {
                 return
             }
@@ -1790,14 +1834,14 @@ public final class BudStore: ObservableObject {
             }
         }
         if reachesBuds {
-            write { [self] vault in
+            write("rename #\(from)") { [self] vault in
                 do {
                     let records = try await vault.renameTag(from, to: to)
                     edits.byID = Dictionary(records.map { (book.id(for: $0.path), $0) }) { a, _ in a }
                 } catch {
                     // The buds go back with the reload; nothing else was touched.
                     toasts.show(Undoable(message: "Couldn't rename #\(from) to #\(to)", systemImage: "exclamationmark.triangle"))
-                    throw error
+                    throw Told()
                 }
                 done()
             }
@@ -1830,7 +1874,7 @@ public final class BudStore: ObservableObject {
     /// Puts back each file a tag rename wrote, where nothing has changed it since. It queues
     /// behind the rename, so the vault's list of what it wrote is there by then.
     private func undoRenameTag(_ edits: TagEdits) {
-        write { [self] vault in
+        write("rename the tag back") { [self] vault in
             for (id, record) in edits.byID {
                 _ = try? await vault.restoreText(path(id), from: record.after, to: record.before)
             }
@@ -1859,37 +1903,43 @@ public final class BudStore: ObservableObject {
         commit { traded = $0.swap(a, b) }
         guard traded, let parent = tree.bud(a)?.parent else { return false }
         let order = tree.children(of: parent).map(\.id)
-        write { [self] in try await $0.reorder(order.map(path), under: parentPath(parent)) }
+        write("reorder \(tree.title(of: parent))") { [self] in try await $0.reorder(order.map(path), under: parentPath(parent)) }
         return true
     }
 
     /// Takes a bud and its branch away without a trace: no Trash, no toast.
     public func remove(_ id: UUID) {
+        let title = tree.title(of: id)
         commit { $0.remove(id) }
-        write { [self] vault in
+        write("take back \(title)") { [self] vault in
             try await relocate(id) { try await $0.trash($1) }
             try await vault.deleteForever(path(id))
         }
     }
 
-    /// Trashes a bud and its branch and offers to take it back; Undo restores the branch as it was.
+    /// Trashes a bud and its branch and, once the vault has taken it, offers to take it back;
+    /// Undo restores the branch as it was. One the vault refuses says why instead, and the bud
+    /// shows again.
     public func trash(_ id: UUID) {
         guard tree.bud(id) != nil else { return }
         let title = tree.title(of: id)
-        sendToTrash(id)
-        toasts.show(Undoable(message: "Trashed \(title)") { [weak self] in
-            Task { @MainActor in self?.putBack(id) }
-        })
+        sendToTrash(id) { [self] in
+            toasts.show(Undoable(message: "Trashed \(title)") { [weak self] in
+                Task { @MainActor in self?.putBack(id) }
+            })
+        }
     }
 
-    private func sendToTrash(_ id: UUID) {
+    private func sendToTrash(_ id: UUID, landed: (@MainActor () -> Void)? = nil) {
+        let title = tree.title(of: id)
         commit { $0.trash(id, at: now) }
-        write { [self] _ in try await relocate(id) { try await $0.trash($1) } }
+        write("trash \(title)", landed: landed) { [self] _ in try await relocate(id) { try await $0.trash($1) } }
     }
 
     private func putBack(_ id: UUID) {
+        let title = tree.trashed.first { $0.id == id }?.head.text ?? tree.title(of: id)
         commit { $0.restore(id) }
-        write { [self] _ in try await relocate(id) { try await $0.restore($1) } }
+        write("restore \(title)") { [self] _ in try await relocate(id) { try await $0.restore($1) } }
     }
 
     /// Puts a branch back from the Trash and offers to trash it again.
@@ -1903,13 +1953,14 @@ public final class BudStore: ObservableObject {
 
     /// Drops a branch from the Trash for good. Not undoable: the dialog asks first.
     public func deleteForever(_ id: UUID) {
+        let title = tree.trashed.first { $0.id == id }?.head.text ?? tree.title(of: id)
         commit { $0.deleteForever(id) }
-        write { [self] in try await $0.deleteForever(path(id)) }
+        write("delete \(title)") { [self] in try await $0.deleteForever(path(id)) }
     }
 
     public func emptyTrash() {
         commit { $0.emptyTrash() }
-        write { try await $0.emptyTrash() }
+        write("empty the Trash") { try await $0.emptyTrash() }
     }
 
     /// Makes a note a to-do, open. A to-do stays what it is.
@@ -2160,7 +2211,7 @@ public final class BudStore: ObservableObject {
             }
         }
         guard let made else { return nil }
-        write { [self] vault in
+        write("copy \(top.text)") { [self] vault in
             let planting = try await vault.plant(
                 parent: parentPath(parent), title: top.text, kind: top.isTodo ? .todo : .note, from: key,
                 preferredPath: made.id.uuidString
@@ -2498,7 +2549,7 @@ extension BudStore {
         settings.holderName = nil
         settings.log = []
         guard let text = Self.triggerText(settings) else { return }
-        write { vault in try await vault.setShared(.triggers, trigger.id, text) }
+        write("save the trigger") { vault in try await vault.setShared(.triggers, trigger.id, text) }
         if isNew { record(trigger) }
     }
 
@@ -2510,7 +2561,7 @@ extension BudStore {
             triggers[i].log = trigger.log
         }
         guard let text = Self.triggerText(Fired(holder: trigger.holder, holderName: trigger.holderName, log: trigger.log)) else { return }
-        write { vault in try await vault.setShared(.triggers, trigger.id + Self.firedSuffix, text) }
+        write("log the trigger") { vault in try await vault.setShared(.triggers, trigger.id + Self.firedSuffix, text) }
     }
 
     /// Deletes a trigger; a repeat's Warehouse copy goes with it, and the copies it landed stay.
@@ -2522,7 +2573,7 @@ extension BudStore {
 
     private func dropTrigger(_ id: String) {
         triggers.removeAll { $0.id == id }
-        write { vault in
+        write("delete the trigger") { vault in
             try await vault.setShared(.triggers, id, nil)
             try await vault.setShared(.triggers, id + Self.firedSuffix, nil)
         }
@@ -2683,7 +2734,7 @@ extension BudStore {
         change(&panels)
         guard panels.layout != before, let text = Self.triggerText(panels.layout) else { return }
         layoutEdits += 1
-        write { vault in try await vault.setShared(.layout, Self.layoutKey, text) }
+        write("save the layout") { vault in try await vault.setShared(.layout, Self.layoutKey, text) }
     }
 
     /// Reads the layout from the vault, once the writes queued here have landed: after a sync
@@ -2716,7 +2767,7 @@ extension BudStore {
         boards[id] = columns
         boardEdits += 1
         let text = columns.flatMap(Self.triggerText)
-        write { vault in try await vault.setShared(.board, id.uuidString, text) }
+        write("save the board's columns") { vault in try await vault.setShared(.board, id.uuidString, text) }
     }
 
     /// Reads every board's columns from the vault, once the writes queued here have landed:
@@ -3068,7 +3119,7 @@ extension BudStore {
             return false
         }
         commit { $0.apply(drop, to: id) }
-        write { [self] _ in
+        write("move \(before.text)") { [self] _ in
             do {
                 try await edit(id) { try await drop.write(to: $0, at: $1) }
             } catch {
@@ -3086,7 +3137,7 @@ extension BudStore {
     /// changed since stays.
     private func undoDrop(_ id: UUID, _ drop: BoardDrop, before: Bud) {
         commit { $0.undo(drop, on: id, before: before) }
-        write { [self] _ in try await edit(id) { try await drop.undo(to: $0, at: $1, before: before) } }
+        write("move \(before.text) back") { [self] _ in try await edit(id) { try await drop.undo(to: $0, at: $1, before: before) } }
     }
 }
 
@@ -3103,10 +3154,11 @@ extension BudStore {
         switch action {
         case .planToday:
             let old = bud.when
-            planToday(id)
-            toasts.show(Undoable(message: "Planned \(bud.text) for today") { [weak self] in
-                Task { @MainActor in self?.setWhen(id, old) }
-            })
+            planToday(id) { [self] in
+                toasts.show(Undoable(message: "Planned \(bud.text) for today") { [weak self] in
+                    Task { @MainActor in self?.setWhen(id, old) }
+                })
+            }
         case .unschedule:
             // A block of today's calendar back on the list: the day stays, the time comes off.
             return unschedule(id)

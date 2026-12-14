@@ -42,6 +42,8 @@ final class MenuStoreTests: XCTestCase {
         let before = store.tree
         store.trash(thread.id)
         XCTAssertTrue(branch.allSatisfy { store.tree.bud($0) == nil })
+        XCTAssertNil(store.toasts.current, "the toast waits for the vault")
+        await store.settle()
         XCTAssertEqual(store.toasts.current?.action.message, "Trashed Launch the newsletter")
         store.toasts.undo()
         try await Task.sleep(for: .milliseconds(100))

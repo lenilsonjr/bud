@@ -60,17 +60,19 @@ public actor MemoryVault: Vault {
         }
     }
 
-    private static func fingerprint(_ tree: Tree) -> [String: Print] {
-        let orders = Dictionary((tree.buds + tree.trashed.flatMap(\.buds)).map { ($0.path, $0.order) }, uniquingKeysWith: { a, _ in a })
+    private static func fingerprint(_ tree: Tree, aliases: [UUID: String] = [:]) -> [String: Print] {
+        let orders = Dictionary(
+            (tree.buds + tree.trashed.flatMap(\.buds)).map { (aliases[$0.id] ?? $0.path, $0.order) }, uniquingKeysWith: { a, _ in a }
+        )
         var out: [String: Print] = [:]
-        for record in tree.records() where out[record.path] == nil {
+        for record in records(of: tree, aliases: aliases) where out[record.path] == nil {
             out[record.path] = Print(record: record, order: orders[record.path] ?? 0)
         }
         return out
     }
 
     private func logChanges() {
-        let now = Self.fingerprint(tree)
+        let now = Self.fingerprint(tree, aliases: aliases)
         for path in Set(printed.keys).union(now.keys).sorted() where printed[path] != now[path] {
             newest += 1
             log.append((newest, path))
@@ -124,7 +126,7 @@ public actor MemoryVault: Vault {
     /// The snapshot's order: the tree's reading order, then the Trash; a record the tree does not
     /// hold goes last.
     public func ordered(_ records: [BudRecord]) async throws -> [BudRecord] {
-        let rank = Dictionary(tree.records().enumerated().map { ($1.path, $0) }, uniquingKeysWith: { a, _ in a })
+        let rank = Dictionary(Self.records(of: tree, aliases: aliases).enumerated().map { ($1.path, $0) }, uniquingKeysWith: { a, _ in a })
         return records.enumerated()
             .sorted { (rank[$0.element.path] ?? Int.max, $0.offset) < (rank[$1.element.path] ?? Int.max, $1.offset) }
             .map(\.element)
@@ -155,7 +157,50 @@ public actor MemoryVault: Vault {
 
     public func snapshot() async throws -> [BudRecord] {
         snapshotsTaken += 1
-        return tree.records()
+        return Self.records(of: tree, aliases: aliases)
+    }
+
+    // MARK: Refusals and moved paths, for a test
+
+    /// The error the next trash, or the next move, refuses with, once.
+    private var trashRefusal: VaultError?
+    private var moveRefusal: VaultError?
+
+    /// Makes the next trash refuse with `error`, as a vault on disk does when it cannot move the
+    /// file; the one after goes through.
+    public func refuseNextTrash(_ error: VaultError) { trashRefusal = error }
+
+    /// Makes the next move refuse with `error`; the one after goes through.
+    public func refuseNextMove(_ error: VaultError) { moveRefusal = error }
+
+    /// The paths buds have instead of their ids, by id: a bud a test moved under the store's
+    /// feet, as a vault on disk moves a file a sync renamed before the store has read it.
+    private var aliases: [UUID: String] = [:] {
+        didSet { logChanges() }
+    }
+
+    /// Gives the bud `id` the path `path` from now on, telling no watcher: its id no longer
+    /// names it.
+    public func repath(_ id: UUID, to path: String) { aliases[id] = path }
+
+    /// The tree's records under the paths the buds have, a bud's parent included.
+    private static func records(of tree: Tree, aliases: [UUID: String]) -> [BudRecord] {
+        let records = tree.records()
+        guard !aliases.isEmpty else { return records }
+        let byPath = Dictionary(aliases.map { ($0.key.uuidString, $0.value) }, uniquingKeysWith: { a, _ in a })
+        return records.map { record in
+            var record = record
+            record.path = byPath[record.path] ?? record.path
+            record.parent = record.parent.map { byPath[$0] ?? $0 }
+            return record
+        }
+    }
+
+    /// The bud a path names: its alias, or its id when it has none.
+    private func resolve(_ path: String) -> UUID? {
+        if let moved = aliases.first(where: { $0.value == path }) { return moved.key }
+        guard let id = UUID(uuidString: path), aliases[id] == nil else { return nil }
+        return id
     }
 
     public func create(parent: String?, title: String, kind: BudKind, source: String?, preferredPath: String?) async throws -> String {
@@ -377,6 +422,10 @@ public actor MemoryVault: Vault {
     }
 
     public func move(_ path: String, to parent: String?) async throws -> String {
+        if let refusal = moveRefusal {
+            moveRefusal = nil
+            throw refusal
+        }
         let id = try known(path)
         guard tree.move(id, under: try parentID(parent)) else { throw VaultError.refused("Cannot move \(path) there") }
         save()
@@ -392,6 +441,10 @@ public actor MemoryVault: Vault {
     }
 
     public func trash(_ path: String) async throws -> String {
+        if let refusal = trashRefusal {
+            trashRefusal = nil
+            throw refusal
+        }
         let id = try known(path)
         tree.trash(id)
         save()
@@ -399,7 +452,7 @@ public actor MemoryVault: Vault {
     }
 
     public func restore(_ path: String) async throws -> String {
-        guard let id = UUID(uuidString: path), tree.trashed.contains(where: { $0.id == id }) else {
+        guard let id = resolve(path), tree.trashed.contains(where: { $0.id == id }) else {
             throw VaultError.notFound(path)
         }
         tree.restore(id)
@@ -413,7 +466,7 @@ public actor MemoryVault: Vault {
     }
 
     public func deleteForever(_ path: String) async throws {
-        guard let id = UUID(uuidString: path), tree.trashed.contains(where: { $0.id == id }) else {
+        guard let id = resolve(path), tree.trashed.contains(where: { $0.id == id }) else {
             throw VaultError.notFound(path)
         }
         tree.deleteForever(id)
@@ -571,14 +624,14 @@ public actor MemoryVault: Vault {
 
     /// The bud a path names, which must be in the tree (not in the Trash).
     private func known(_ path: String) throws -> UUID {
-        guard let id = UUID(uuidString: path), tree.bud(id) != nil else { throw VaultError.notFound(path) }
+        guard let id = resolve(path), tree.bud(id) != nil else { throw VaultError.notFound(path) }
         return id
     }
 
     /// The parent a path names: nil is Everything; the Inbox, the Warehouse and every bud are themselves.
     private func parentID(_ path: String?) throws -> UUID {
         guard let path else { return rootID }
-        guard let id = UUID(uuidString: path), [rootID, inboxID, warehouseID].contains(id) || tree.bud(id) != nil else {
+        guard let id = resolve(path), [rootID, inboxID, warehouseID].contains(id) || tree.bud(id) != nil else {
             throw VaultError.notFound(path)
         }
         return id
