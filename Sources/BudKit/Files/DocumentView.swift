@@ -479,6 +479,9 @@ struct RenderedBody: View {
 
     var body: some View {
         blocks(MarkdownBlocks.parse(source), ink: Theme.text)
+        // Its full height, always: a page taller than a still picture's window is cut at the
+        // bottom rather than squeezed.
+        .fixedSize(horizontal: false, vertical: true)
         .tint(Theme.amethyst)
         .environment(\.openURL, OpenURLAction { url in
             guard url.scheme == Self.scheme, let id = url.host().flatMap(UUID.init(uuidString:)) else { return .systemAction }
