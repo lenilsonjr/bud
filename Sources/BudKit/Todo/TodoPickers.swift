@@ -519,7 +519,7 @@ struct TodoRepeatPicker: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
             Button { choose(draft) } label: {
-                Text("Repeat \(text.prefix(1).lowercased() + text.dropFirst()), \(TodoRepeat.time(draft))")
+                Text("Repeat \(text.loweringFirst), \(TodoRepeat.time(draft))")
                     .textRole(.label)
                     .foregroundStyle(Theme.onLeaf)
                     .frame(maxWidth: .infinity)
