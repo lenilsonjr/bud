@@ -25,16 +25,20 @@ public enum DayKeys {
         }
     }
 
-    /// The row ⌘ and a number open: 1 Today, 2 Calendar, 3 Projects, then from 4 the areas in
-    /// the sidebar's order, up to 9. Nil past the last area.
+    /// The number ⌘ and which the first area opens; the areas after it take the digits after.
+    public static let firstAreaNumber = 5
+
+    /// The row ⌘ and a number open: 1 Today, 2 the Inbox, 3 Calendar, 4 Projects, then from 5
+    /// the areas in the sidebar's order, up to 9. Nil past the last area.
     public static func row(number: Int, in items: [SidebarItem]) -> SidebarItem? {
         switch number {
         case 1: return .today
-        case 2: return .calendar
-        case 3: return .projects
-        case 4...9:
+        case 2: return .inbox
+        case 3: return .calendar
+        case 4: return .projects
+        case firstAreaNumber...9:
             let areas = items.filter { if case .area = $0 { return true } else { return false } }
-            let index = number - 4
+            let index = number - firstAreaNumber
             return areas.indices.contains(index) ? areas[index] : nil
         default: return nil
         }
@@ -65,19 +69,21 @@ public enum DayKeys {
         return index > 0 ? ids[index - 1] : nil
     }
 
-    /// Where ⌘N makes a to-do: Today's add line, the area or folder page open (a to-do inside,
-    /// its card open), the project open, or else the Inbox.
+    /// Where ⌘N makes a to-do: Today's add line, the Inbox page's add line, the area or folder
+    /// page open (a to-do inside, its card open), the project open, or else the Inbox, through
+    /// the capture sheet.
     public enum NewTarget: Equatable, Sendable {
         case today
+        case inboxLine
         case area(UUID)
         case project(UUID)
         case inbox
 
-        /// The page that makes the to-do and opens its card; nil for Today's line and the Inbox.
+        /// The page that makes the to-do and opens its card; nil for the add lines and the Inbox.
         public var page: UUID? {
             switch self {
             case .area(let id), .project(let id): return id
-            case .today, .inbox: return nil
+            case .today, .inboxLine, .inbox: return nil
             }
         }
     }
@@ -91,6 +97,7 @@ public enum DayKeys {
         if let project { return editingProject ? .inbox : .project(project) }
         switch opened {
         case .today: return .today
+        case .inbox: return .inboxLine
         case .area:
             guard let page else { return .today }
             return listsPage ? .area(page) : .inbox

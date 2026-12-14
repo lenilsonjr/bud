@@ -111,7 +111,7 @@ public struct Command: Hashable, Identifiable, Sendable {
         case rowDown, rowUp, choose, openInFiles, close
         case open, back, nextMatch, previousMatch, soil, nest, rise
         case closeOrReopen, read, linkAsTyped
-        case newTodo, today, dayCalendar, projects, firstArea, nextSidebarRow, previousSidebarRow, toggleRail
+        case newTodo, today, inbox, dayCalendar, projects, firstArea, nextSidebarRow, previousSidebarRow, toggleRail
         case check, trash, closeProject, reopenInArea, copyLink, moveTo
         case addTodoInside, moveUp, moveDown, planToday, pickWhen, pickDeadline, renameLine
         case preview, openBelow, upALevel, nextCard, previousCard
@@ -167,9 +167,10 @@ public struct Command: Hashable, Identifiable, Sendable {
         Command(id: .linkAsTyped, name: "Link as typed", scope: .document, key: Key(.tab), inPlace: true),
         Command(id: .newTodo, name: "New to-do", scope: .everywhere, key: Key("n", .command), face: .day, menu: .file),
         Command(id: .today, name: "Today", scope: .everywhere, key: Key("1", .command), face: .day),
-        Command(id: .dayCalendar, name: "Calendar", scope: .everywhere, key: Key("2", .command), face: .day),
-        Command(id: .projects, name: "Projects", scope: .everywhere, key: Key("3", .command), face: .day),
-        Command(id: .firstArea, name: "Areas, in the sidebar's order", scope: .everywhere, key: Key("4", .command), face: .day),
+        Command(id: .inbox, name: "Inbox", scope: .everywhere, key: Key("2", .command), face: .day),
+        Command(id: .dayCalendar, name: "Calendar", scope: .everywhere, key: Key("3", .command), face: .day),
+        Command(id: .projects, name: "Projects", scope: .everywhere, key: Key("4", .command), face: .day),
+        Command(id: .firstArea, name: "Areas, in the sidebar's order", scope: .everywhere, key: Key("5", .command), face: .day),
         Command(id: .nextSidebarRow, name: "Next sidebar row", scope: .everywhere, key: Key(.downArrow, .option), inPlace: true, face: .day),
         Command(id: .previousSidebarRow, name: "Previous sidebar row", scope: .everywhere, key: Key(.upArrow, .option), inPlace: true, face: .day),
         Command(id: .toggleRail, name: "Show or hide the calendar", scope: .everywhere, key: Key("r", .command), face: .day),

@@ -24,7 +24,7 @@ public enum Rail {
         switch opened {
         case .today: return true
         case .area: return page == nil
-        case .calendar, .projects, .archive, nil: return false
+        case .inbox, .calendar, .projects, .archive, nil: return false
         }
     }
 

@@ -2087,7 +2087,7 @@ public final class BudStore: ObservableObject {
             surface = .files
         case .calendar:
             surface = .calendar
-        case .today, .projects:
+        case .today, .inbox, .projects:
             clearPages()
             surface = .files
             // Today's row opens on today, whatever day its page last showed.
@@ -2403,8 +2403,8 @@ public final class BudStore: ObservableObject {
     /// The bud whose page Files shows; nil on the canvas, a lens, a place or Everything.
     public var page: UUID? {
         guard surface == .files, lens == nil, place == nil, savedLens == nil, savedView == nil, center != rootID, tree.bud(center) != nil else { return nil }
-        // Today and Projects draw no bud's page, whatever the center.
-        if dayFace, opened == .today || opened == .projects { return nil }
+        // Today, the Inbox and Projects draw no bud's page, whatever the center.
+        if dayFace, opened == .today || opened == .inbox || opened == .projects { return nil }
         return center
     }
 
@@ -2453,12 +2453,13 @@ public final class BudStore: ObservableObject {
         case .goAnywhereDesktop: searching = true
         case .capture: modal = .capture
         // Capture for the Inbox; elsewhere the page showing the target finishes it from the
-        // command noted: Today focuses its add line, an area or a project opens a new card.
+        // command noted: Today and the Inbox page focus their add lines, an area or a project
+        // opens a new card.
         case .newTodo:
             let target = newTodoTarget
             if target == .inbox { modal = .capture }
             noted = target.page
-        case .today, .dayCalendar, .projects, .firstArea: if !showRow(number: Self.rowNumbers[id] ?? 0) { return false }
+        case .today, .inbox, .dayCalendar, .projects, .firstArea: if !showRow(number: Self.rowNumbers[id] ?? 0) { return false }
         case .canvas, .files, .board, .calendar: if let view = id.surface { surface = view }
         case .shortcuts: modal = modal == .shortcuts ? nil : .shortcuts
         case .newUnderThis: modal = .adding(under: bud ?? page ?? center)
@@ -2486,7 +2487,7 @@ public final class BudStore: ObservableObject {
     }
 
     /// The sidebar rows the view commands open, by the number `DayKeys.row` reads.
-    private static let rowNumbers: [Command.ID: Int] = [.today: 1, .dayCalendar: 2, .projects: 3, .firstArea: 4]
+    private static let rowNumbers: [Command.ID: Int] = [.today: 1, .inbox: 2, .dayCalendar: 3, .projects: 4, .firstArea: DayKeys.firstAreaNumber]
 
     /// Opens the sidebar row `by` steps from the open one, as ⌥↓ and ⌥↑ do.
     @discardableResult
