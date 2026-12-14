@@ -1989,7 +1989,7 @@ public final class BudStore: ObservableObject {
         var order: [UUID]?
         commit { order = $0.place(made.id, after: after) }
         if let order {
-            write { [self] in try await $0.reorder(order.map(path), under: parentPath(parent)) }
+            write("reorder \(tree.title(of: parent))") { [self] in try await $0.reorder(order.map(path), under: parentPath(parent)) }
         }
         if let day { setWhen(made.id, day) }
         return tree.bud(made.id)
