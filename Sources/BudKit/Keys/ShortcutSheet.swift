@@ -59,8 +59,10 @@ struct ShortcutSheet: View {
                     }
                 }
             }
-            .frame(maxHeight: Self.listHeight)
+            .frame(maxHeight: Self.listHeight, alignment: .top)
             .fixedSize(horizontal: false, vertical: true)
+            // A picture draws the rows without the scroll view: past the cap they stop here too.
+            .clipped()
             if let count = ShortcutText.changed(layout.changed) {
                 Theme.line.frame(height: 1)
                 HStack(spacing: 8) {
