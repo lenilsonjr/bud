@@ -20,7 +20,9 @@ public struct Bud: Identifiable, Codable, Hashable, Sendable {
     public var text: String
     public var state: BudState?
     public var parent: UUID
-    public var order: Double
+    /// Where it stands among its siblings: its frontmatter `order`. Numbered buds come first, in
+    /// their numbers, and the rest by name; nil for a bud in a level sorted by name.
+    public var order: Double?
     /// The Markdown below the title. Empty for most buds.
     public var body: String
     /// The day it is scheduled for, and the day it is due: the frontmatter keys of the same names.
@@ -51,7 +53,7 @@ public struct Bud: Identifiable, Codable, Hashable, Sendable {
     public var closedFrom: UUID?
 
     public init(
-        id: UUID = UUID(), text: String, state: BudState? = nil, parent: UUID = rootID, order: Double = 0,
+        id: UUID = UUID(), text: String, state: BudState? = nil, parent: UUID = rootID, order: Double? = nil,
         body: String = "", when: Date? = nil, due: Date? = nil, pinned: Bool = false, created: Date = Date(),
         source: String? = nil, from: String? = nil, fromState: String? = nil, tags: [String] = [],
         emoji: String? = nil, length: Int? = nil, closed: Date? = nil, closedFrom: UUID? = nil
@@ -83,7 +85,7 @@ public struct Bud: Identifiable, Codable, Hashable, Sendable {
         text = try c.decode(String.self, forKey: .text)
         state = try c.decodeIfPresent(BudState.self, forKey: .state)
         parent = try c.decode(UUID.self, forKey: .parent)
-        order = try c.decode(Double.self, forKey: .order)
+        order = try c.decodeIfPresent(Double.self, forKey: .order)
         body = try c.decodeIfPresent(String.self, forKey: .body) ?? ""
         when = try c.decodeIfPresent(Date.self, forKey: .when)
         due = try c.decodeIfPresent(Date.self, forKey: .due)
@@ -186,9 +188,22 @@ public struct Tree: Codable, Equatable, Sendable {
         index.lookups(of: buds).children[id] ?? []
     }
 
-    /// Siblings by their order, then by id so a tie reads the same everywhere.
+    /// Siblings as Obsidian's explorer has them: the numbered ones first, in their numbers, then
+    /// the rest by name, folded for case and diacritics, then by id so a tie reads the same
+    /// everywhere.
     static func siblingOrder(_ a: Bud, _ b: Bud) -> Bool {
-        (a.order, a.id.uuidString) < (b.order, b.id.uuidString)
+        SiblingKey(a) < SiblingKey(b)
+    }
+
+    /// The number the next bud added at the end of a level gets: one after the highest there,
+    /// or none when the level has no numbers and sorts by name, so a manual level stays manual.
+    func nextOrder(under parent: UUID) -> Double? {
+        children(of: parent).compactMap(\.order).max().map { $0 + 1 }
+    }
+
+    /// Whether a parent's children carry numbers: a level put in order by hand.
+    public func isNumbered(_ parent: UUID) -> Bool {
+        children(of: parent).contains { $0.order != nil }
     }
 
     /// Every bud's children in their order: what a walk reads, so it does not filter the whole
@@ -391,10 +406,11 @@ public struct Tree: Codable, Equatable, Sendable {
         bud(parent)?.isTodo ?? false
     }
 
+    /// A new bud at the end of a level: the next number when the level has numbers, else none,
+    /// and it sorts by name.
     @discardableResult
     public mutating func add(_ text: String, todo: Bool, under parent: UUID, id: UUID = UUID(), created: Date = Date()) -> Bud {
-        let last = children(of: parent).last?.order ?? 0
-        let bud = Bud(id: id, text: text, state: todo ? .open : nil, parent: parent, order: last + 1, created: created)
+        let bud = Bud(id: id, text: text, state: todo ? .open : nil, parent: parent, order: nextOrder(under: parent), created: created)
         buds.append(bud)
         return bud
     }
@@ -432,6 +448,31 @@ public struct Tree: Codable, Equatable, Sendable {
         }
     }
 
+    /// Takes the numbers off a parent's children, so they sort by name. The ids whose number it
+    /// took, in their order before.
+    @discardableResult
+    public mutating func clearOrder(under parent: UUID) -> [UUID] {
+        let numbered = children(of: parent).filter { $0.order != nil }.map(\.id)
+        let at = index.lookups(of: buds).byID
+        for id in numbered {
+            guard let i = at[id] else { continue }
+            buds[i].order = nil
+        }
+        return numbered
+    }
+
+    /// Numbers `ids` from 1 in their sequence, as a vault's `reorder` does; the rest of the
+    /// parent's children keep what they have.
+    public mutating func number(_ ids: [UUID], under parent: UUID) {
+        let at = index.lookups(of: buds).byID
+        var next = 0.0
+        for id in ids {
+            guard let i = at[id], buds[i].parent == parent else { continue }
+            next += 1
+            buds[i].order = next
+        }
+    }
+
     /// Puts `id` among its siblings right after `other`, or first when `other` is nil or no
     /// sibling of it. The rest keep their order. The ids of the parent's children in their new
     /// order, nil for a bud the tree does not hold.
@@ -455,12 +496,13 @@ public struct Tree: Codable, Equatable, Sendable {
         return other
     }
 
-    /// Capture: one line, no place in mind. It lands in the Inbox after the last, a note, or an
-    /// open to-do when `todo`.
+    /// Capture: one line, no place in mind. It lands in the Inbox, a note, or an open to-do when
+    /// `todo`: after the last numbered one, or by its name when the Inbox has buds with no number.
     @discardableResult
     public mutating func capture(_ line: String, source: String, todo: Bool = false, created: Date = Date(), id: UUID = UUID()) -> Bud {
-        let last = children(of: inboxID).last?.order ?? 0
-        let bud = Bud(id: id, text: line, state: todo ? .open : nil, parent: inboxID, order: last + 1, created: created, source: source)
+        let bud = Bud(
+            id: id, text: line, state: todo ? .open : nil, parent: inboxID, order: nextOrder(under: inboxID), created: created, source: source
+        )
         buds.append(bud)
         return bud
     }
@@ -509,16 +551,17 @@ public struct Tree: Codable, Equatable, Sendable {
         children(of: inboxID)
     }
 
-    /// Gives a bud and its whole branch a new parent, after the parent's last child. Refuses a
+    /// Gives a bud and its whole branch a new parent, after the parent's last numbered child, or
+    /// by its name in a level with no numbers. Refuses a
     /// move under itself or its own descendant, and an unknown bud or parent; true when it moved.
     @discardableResult
     public mutating func move(_ id: UUID, under parent: UUID) -> Bool {
         guard let i = position(of: id) else { return false }
         guard parent == rootID || parent == inboxID || parent == warehouseID || bud(parent) != nil else { return false }
         guard parent != id, !descendants(of: id).contains(parent) else { return false }
-        let last = children(of: parent).last?.order ?? 0
+        let next = nextOrder(under: parent)
         buds[i].parent = parent
-        buds[i].order = last + 1
+        buds[i].order = next
         return true
     }
 
@@ -628,13 +671,13 @@ public struct Tree: Codable, Equatable, Sendable {
         let present = Set(buds.map(\.id))
         let ids = Set(branch.map(\.id))
         trashed.removeAll { ids.contains($0.id) }
-        var next = (children(of: rootID).last?.order ?? 0) + 1
+        var next = nextOrder(under: rootID)
         for var bud in branch where !present.contains(bud.id) {
             let parentKnown = [rootID, inboxID, warehouseID].contains(bud.parent) || ids.contains(bud.parent) || present.contains(bud.parent)
             if !parentKnown {
                 bud.parent = rootID
                 bud.order = next
-                next += 1
+                next = next.map { $0 + 1 }
             }
             buds.append(bud)
         }
@@ -726,7 +769,31 @@ public struct Tree: Codable, Equatable, Sendable {
         let printer = capture("Ask the printer about paper samples", source: "mac", created: now.addingTimeInterval(-1 * day))
         add("Three paper weights to compare", todo: false, under: printer.id)
         capture("A recipe to try for the first issue", source: "iphone", created: now)
+        // The world was put in order by hand: each level keeps the order its buds were made in.
+        var numbers: [UUID: Double] = [:]
+        for i in t.buds.indices {
+            numbers[t.buds[i].parent, default: 0] += 1
+            t.buds[i].order = numbers[t.buds[i].parent]
+        }
         return t
+    }
+}
+
+/// Where a bud sorts among its siblings: its number, none after every number, then its name
+/// folded for case and diacritics, then its id.
+struct SiblingKey: Comparable {
+    let order: Double
+    let name: String
+    let id: String
+
+    init(_ bud: Bud) {
+        order = bud.order ?? .infinity
+        name = bud.text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+        id = bud.id.uuidString
+    }
+
+    static func < (a: SiblingKey, b: SiblingKey) -> Bool {
+        (a.order, a.name, a.id) < (b.order, b.name, b.id)
     }
 }
 
@@ -752,8 +819,9 @@ final class TreeIndex: @unchecked Sendable {
         var made = Lookups()
         made.byID.reserveCapacity(buds.count)
         for (i, bud) in buds.enumerated() where made.byID[bud.id] == nil { made.byID[bud.id] = i }
-        made.children = Dictionary(grouping: buds, by: \.parent)
-        for (parent, kids) in made.children { made.children[parent] = kids.sorted(by: Tree.siblingOrder) }
+        // Each bud's key is read once, not at every comparison of the sort.
+        let keyed = Dictionary(grouping: buds.map { (key: SiblingKey($0), bud: $0) }, by: \.bud.parent)
+        made.children = keyed.mapValues { kids in kids.sorted { $0.key < $1.key }.map(\.bud) }
         read = made
         return made
     }

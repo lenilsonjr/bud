@@ -834,3 +834,158 @@ fn text_is_the_file_as_written_and_a_folder_bud_has_none() {
     );
     assert!(matches!(vault.text("Nowhere.md"), Err(Error::NoSuchBud(_))));
 }
+
+const LEVEL: [(&str, &str); 5] = [
+    ("Studio.md", "---\nstate: open\n---\nStudio body\n"),
+    (
+        "Studio/Ink.md",
+        "---\ntags: [print]\norder: 1\n---\nInk body\n",
+    ),
+    (
+        "Studio/Paper.md",
+        "---\n# kept\norder: 2\nsource: phone\n---\nPaper body\n",
+    ),
+    ("Studio/Bindery/Thread.md", "Thread body\n"),
+    ("Studio/Glue.md", "Glue body\n"),
+];
+
+#[test]
+fn reorder_numbers_the_level_and_writes_only_the_files_whose_number_changes() {
+    let (mut vault, dir, _index) = vault_with(&LEVEL);
+    let ink = read(dir.path(), "Studio/Ink.md");
+    let paper = read(dir.path(), "Studio/Paper.md");
+    let ink_time = std::fs::metadata(dir.path().join("Studio/Ink.md"))
+        .unwrap()
+        .modified()
+        .unwrap();
+    let paths = ["Studio/Ink.md", "Studio/Paper.md", "Studio/Glue.md"].map(String::from);
+    vault.reorder(&paths, Some("Studio.md")).unwrap();
+    // Ink and Paper already had 1 and 2: byte for byte the same, not even rewritten.
+    assert_eq!(read(dir.path(), "Studio/Ink.md"), ink);
+    assert_eq!(read(dir.path(), "Studio/Paper.md"), paper);
+    assert_eq!(
+        std::fs::metadata(dir.path().join("Studio/Ink.md"))
+            .unwrap()
+            .modified()
+            .unwrap(),
+        ink_time
+    );
+    assert_eq!(
+        read(dir.path(), "Studio/Glue.md"),
+        "---\norder: 3\n---\nGlue body\n"
+    );
+    let order = |vault: &Vault, path: &str| vault.bud(path).unwrap().unwrap().order;
+    assert_eq!(order(&vault, "Studio/Glue.md"), Some(3));
+
+    // Swapping the first two rewrites those two alone, and keeps their other lines.
+    let swapped = ["Studio/Paper.md", "Studio/Ink.md", "Studio/Glue.md"].map(String::from);
+    let glue = read(dir.path(), "Studio/Glue.md");
+    vault.reorder(&swapped, Some("Studio.md")).unwrap();
+    assert_eq!(
+        read(dir.path(), "Studio/Ink.md"),
+        "---\ntags: [print]\norder: 2\n---\nInk body\n"
+    );
+    assert_eq!(
+        read(dir.path(), "Studio/Paper.md"),
+        "---\n# kept\norder: 1\nsource: phone\n---\nPaper body\n"
+    );
+    assert_eq!(read(dir.path(), "Studio/Glue.md"), glue);
+    assert_eq!(order(&vault, "Studio/Paper.md"), Some(1));
+    assert_eq!(order(&vault, "Studio/Ink.md"), Some(2));
+    assert_eq!(read(dir.path(), "Studio.md"), LEVEL[0].1);
+    assert_matches_rescan(&mut vault);
+}
+
+#[test]
+fn reorder_skips_a_path_that_is_gone_or_not_a_child() {
+    let (mut vault, dir, _index) = vault_with(&LEVEL);
+    let paths = [
+        "Studio/Gone.md",
+        "Studio/Bindery/Thread.md",
+        "Studio/Glue.md",
+        "Studio/Glue.md",
+        "Studio.md",
+    ]
+    .map(String::from);
+    vault.reorder(&paths, Some("Studio.md")).unwrap();
+    assert_eq!(
+        read(dir.path(), "Studio/Glue.md"),
+        "---\norder: 1\n---\nGlue body\n"
+    );
+    assert_eq!(
+        read(dir.path(), "Studio/Bindery/Thread.md"),
+        "Thread body\n"
+    );
+    assert_eq!(read(dir.path(), "Studio.md"), LEVEL[0].1);
+    assert_matches_rescan(&mut vault);
+}
+
+#[test]
+fn reorder_gives_a_folder_without_a_file_one_beside_it() {
+    let (mut vault, dir, _index) = vault_with(&LEVEL);
+    assert!(vault.bud("Studio/Bindery").unwrap().is_some());
+    let paths = ["Studio/Bindery", "Studio/Ink.md"].map(String::from);
+    vault.reorder(&paths, Some("Studio.md")).unwrap();
+    assert_eq!(
+        read(dir.path(), "Studio/Bindery.md"),
+        "---\norder: 1\n---\n"
+    );
+    assert!(vault.bud("Studio/Bindery").unwrap().is_none());
+    let bindery = vault.bud("Studio/Bindery.md").unwrap().unwrap();
+    assert_eq!(bindery.order, Some(1));
+    assert_eq!(
+        vault
+            .bud("Studio/Bindery/Thread.md")
+            .unwrap()
+            .unwrap()
+            .parent
+            .as_deref(),
+        Some("Studio/Bindery.md")
+    );
+    assert_eq!(
+        read(dir.path(), "Studio/Ink.md"),
+        "---\ntags: [print]\norder: 2\n---\nInk body\n"
+    );
+    assert_matches_rescan(&mut vault);
+}
+
+#[test]
+fn reorder_at_the_top_numbers_the_areas() {
+    let (mut vault, dir, _index) = vault_with(&TREE);
+    let paths = ["Other.md", "Launch.md"].map(String::from);
+    vault.reorder(&paths, None).unwrap();
+    assert_eq!(
+        read(dir.path(), "Other.md"),
+        "---\norder: 1\n---\nOther body\n"
+    );
+    assert_eq!(
+        read(dir.path(), "Launch.md"),
+        "---\nstate: open\norder: 2\n---\nTop\n"
+    );
+    // A child is not an area: naming it at the top does nothing.
+    let inner = ["Launch/Name.md".to_string()];
+    vault.reorder(&inner, None).unwrap();
+    assert_eq!(read(dir.path(), "Launch/Name.md"), "Name body\n");
+    assert_matches_rescan(&mut vault);
+}
+
+#[test]
+fn clear_order_takes_the_numbers_off_and_leaves_the_rest() {
+    let (mut vault, dir, _index) = vault_with(&LEVEL);
+    let glue = read(dir.path(), "Studio/Glue.md");
+    vault.clear_order(Some("Studio.md")).unwrap();
+    assert_eq!(
+        read(dir.path(), "Studio/Ink.md"),
+        "---\ntags: [print]\n---\nInk body\n"
+    );
+    assert_eq!(
+        read(dir.path(), "Studio/Paper.md"),
+        "---\n# kept\nsource: phone\n---\nPaper body\n"
+    );
+    assert_eq!(read(dir.path(), "Studio/Glue.md"), glue);
+    assert!(!dir.path().join("Studio/Bindery.md").exists());
+    for bud in vault.children("Studio.md").unwrap() {
+        assert_eq!(bud.order, None, "{}", bud.path);
+    }
+    assert_matches_rescan(&mut vault);
+}

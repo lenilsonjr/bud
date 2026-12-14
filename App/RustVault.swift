@@ -166,8 +166,8 @@ final class RustVault: BudKit.Vault {
     func rename(_ path: String, to title: String) async throws -> String { try core.rename(path: path, newTitle: title) }
     func move(_ path: String, to parent: String?) async throws -> String { try core.moveTo(path: path, newParent: parent) }
 
-    /// The files keep their own order until the vault can store one.
-    func reorder(_ paths: [String], under parent: String?) async throws {}
+    func reorder(_ paths: [String], under parent: String?) async throws { try core.reorder(paths: paths, under: parent) }
+    func clearOrder(under parent: String?) async throws { try core.clearOrder(under: parent) }
 
     func trash(_ path: String) async throws -> String { try core.trash(path: path) }
 
@@ -326,7 +326,7 @@ final class RustVault: BudKit.Vault {
             state: bud.state.map { $0 == .done ? .done : .open }, when: bud.when.flatMap(date), due: bud.due.flatMap(date),
             pinned: bud.pinned, created: bud.created.flatMap(date), source: bud.source, from: bud.from, fromState: bud.fromState, body: bud.body,
             place: place(bud.place), tags: bud.tags, emoji: bud.emoji, length: bud.length.map(Int.init),
-            closed: bud.closed.flatMap(date), closedFrom: bud.closedFrom
+            closed: bud.closed.flatMap(date), closedFrom: bud.closedFrom, order: bud.order.map(Int.init)
         )
     }
 

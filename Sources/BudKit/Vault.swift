@@ -42,13 +42,17 @@ public struct BudRecord: Codable, Hashable, Sendable {
     public var closed: Date?
     /// The path of the area it left for the Archive: its frontmatter `closed-from`.
     public var closedFrom: String?
+    /// Where it stands among its siblings: its frontmatter `order`. Nil sorts it by name after
+    /// the numbered ones.
+    public var order: Int?
 
     public init(
         path: String, parent: String? = nil, title: String, kind: BudKind = .note, state: BudState? = nil,
         when: Date? = nil, due: Date? = nil, pinned: Bool = false, created: Date? = nil, source: String? = nil,
         from: String? = nil, fromState: String? = nil, body: String = "", place: BudPlace = .everything, tags: [String] = [],
-        emoji: String? = nil, length: Int? = nil, closed: Date? = nil, closedFrom: String? = nil
+        emoji: String? = nil, length: Int? = nil, closed: Date? = nil, closedFrom: String? = nil, order: Int? = nil
     ) {
+        self.order = order
         self.closed = closed
         self.closedFrom = closedFrom
         self.emoji = emoji
@@ -275,9 +279,12 @@ public protocol Vault: Sendable {
     /// Gives the bud and its branch a new parent, last among its children; nil is the top level.
     /// Returns the new path.
     func move(_ path: String, to parent: String?) async throws -> String
-    /// Puts a parent's children in the order of `paths`; nil is the top level. A vault on disk
-    /// keeps its own file order until it can store one.
+    /// Puts a parent's children in the order of `paths`, numbering them from 1; nil is the top
+    /// level. A vault on disk writes `order` only to the files whose number changes. A path that
+    /// is gone, or not a child of the parent, is skipped.
     func reorder(_ paths: [String], under parent: String?) async throws
+    /// Takes the numbers off a parent's children, so they sort by name; nil is the top level.
+    func clearOrder(under parent: String?) async throws
     /// Returns the path in the Trash.
     @discardableResult
     func trash(_ path: String) async throws -> String

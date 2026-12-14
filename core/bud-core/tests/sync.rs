@@ -982,3 +982,21 @@ fn a_synced_folder_that_becomes_a_repository_deletes_nothing_anywhere() {
         .unwrap()
         .is_some());
 }
+
+#[test]
+fn the_order_of_siblings_reaches_the_other_replica() {
+    let (mut a, mut b) = pair();
+    let path = "Gift ideas.md";
+    a.vault.reorder(&[path.to_string()], None).unwrap();
+    a.rescan_and_sync();
+    send_doc(&a, &mut b, path);
+    assert_eq!(b.vault.bud(path).unwrap().unwrap().order, Some(1));
+    assert!(b.read(path).contains("order: 1\n"));
+    assert_eq!(b.read(path), a.read(path));
+
+    a.vault.clear_order(None).unwrap();
+    a.rescan_and_sync();
+    send_doc(&a, &mut b, path);
+    assert_eq!(b.vault.bud(path).unwrap().unwrap().order, None);
+    assert!(!b.read(path).contains("order"));
+}

@@ -6,8 +6,14 @@ import XCTest
 final class TreeIndexTests: XCTestCase {
     // MARK: The plain answers
 
+    /// Numbered first in their numbers, then by name folded for case and diacritics, then by id.
+    private func plainSiblingOrder(_ a: Bud, _ b: Bud) -> Bool {
+        let fold = { (bud: Bud) in bud.text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil) }
+        return (a.order ?? .infinity, fold(a), a.id.uuidString) < (b.order ?? .infinity, fold(b), b.id.uuidString)
+    }
+
     private func plainChildren(_ tree: Tree, _ id: UUID) -> [Bud] {
-        tree.buds.filter { $0.parent == id }.sorted { ($0.order, $0.id.uuidString) < ($1.order, $1.id.uuidString) }
+        tree.buds.filter { $0.parent == id }.sorted(by: plainSiblingOrder)
     }
 
     private func plainBud(_ tree: Tree, _ id: UUID) -> Bud? {
@@ -29,7 +35,7 @@ final class TreeIndexTests: XCTestCase {
     /// Reading order, each bud before its children, from a grouping read for this walk alone.
     private func plainWalk(_ tree: Tree, _ id: UUID) -> [Bud] {
         let grouped = Dictionary(grouping: tree.buds, by: \.parent)
-            .mapValues { $0.sorted { ($0.order, $0.id.uuidString) < ($1.order, $1.id.uuidString) } }
+            .mapValues { $0.sorted(by: plainSiblingOrder) }
         var out: [Bud] = []
         func visit(_ parent: UUID) {
             for child in grouped[parent] ?? [] {

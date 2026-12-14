@@ -134,6 +134,7 @@ private actor FolderVault: Vault {
     func shared(_ map: SharedMap) async throws -> [String: String] { maps[map] ?? [:] }
     func setShared(_ map: SharedMap, _ key: String, _ value: String?) async throws { maps[map, default: [:]][key] = value }
     func reorder(_ paths: [String], under parent: String?) async throws {}
+    func clearOrder(under parent: String?) async throws {}
     func emptyTrash() async throws { records.removeAll { $0.place == .trash } }
     func deleteForever(_ path: String) async throws {
         let inside = folder(path) + "/"
