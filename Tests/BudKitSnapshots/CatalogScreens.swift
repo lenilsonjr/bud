@@ -203,6 +203,12 @@ enum Catalog {
             Screen(surface: "modal", state: "shortcuts", shots: Shot.both([.mac])) { store in
                 store.modal = .shortcuts
             },
+            // The sheet on the sidebar's face, with the keys of Today's list.
+            Screen(surface: "day", state: "shortcuts", shots: Shot.both([.mac]), classic: false) { store in
+                store.dayFace = true
+                store.show(.today)
+                store.modal = .shortcuts
+            },
             // The sidebar's face on the Mac: the calendar's month under the page bar, the
             // Threads column beside its title, and the rail open at its width.
             Screen(surface: "day", state: "calendar-month", shots: Shot.both([.mac]), classic: false) { store in
