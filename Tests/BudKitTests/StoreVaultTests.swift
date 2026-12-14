@@ -1531,6 +1531,47 @@ final class StoreVaultTests: XCTestCase {
         XCTAssertTrue(store.tree.trashed.isEmpty)
     }
 
+    /// A trash refused while a reload is already reading: that read cannot drop the rebuild, so
+    /// the bud shows again once the reads are done.
+    func testATrashRefusedWhileAReloadReadsStillBringsTheBudBack() async throws {
+        let (store, vault) = await loaded()
+        let thread = try XCTUnwrap(store.tree.children(of: rootID).first { $0.text == "Launch the newsletter" })
+        await vault.refuseNextTrash(.refused("No room in the trash"))
+        await vault.holdReads(true)
+        store.trash(thread.id)
+        let reading = Task { await store.reload() }
+        var waiting = 0
+        for _ in 0..<200 where waiting == 0 {
+            waiting = await vault.readsWaiting
+            if waiting == 0 { try? await Task.sleep(for: .milliseconds(5)) }
+        }
+        XCTAssertGreaterThan(waiting, 0, "a reload is reading")
+        await until { store.toasts.current != nil }
+        await vault.holdReads(false)
+        await reading.value
+        await store.settle()
+        await store.reload()
+        XCTAssertNotNil(store.tree.bud(thread.id), "the view shows what the vault holds")
+        XCTAssertTrue(store.tree.trashed.isEmpty)
+        XCTAssertEqual(store.toasts.current?.action.message, "Couldn't trash Launch the newsletter: no room in the trash.")
+    }
+
+    /// Taking back a bud the vault moved under the store: the store looks for it by the title
+    /// it had, though the tree no longer holds it.
+    func testTakingBackABudTheVaultMovedFindsItByItsTitle() async throws {
+        let (store, vault) = await loaded()
+        let thread = try XCTUnwrap(store.tree.children(of: rootID).first)
+        let planted = try XCTUnwrap(store.add("Book the printer", todo: true, under: thread.id))
+        await store.settle()
+        await vault.repath(planted.id, to: "Moved/Book the printer.md")
+        store.remove(planted.id)
+        await store.settle()
+        let records = try await vault.snapshot()
+        XCTAssertFalse(records.contains { $0.title == "Book the printer" })
+        XCTAssertNil(store.tree.bud(planted.id))
+        XCTAssertNotEqual(store.toasts.current?.action.message.hasPrefix("Couldn't"), true)
+    }
+
     /// A bud the vault no longer has anywhere: the trash says so and the bud shows as the vault
     /// holds it.
     func testATrashOfABudTheVaultCannotFindSaysSo() async throws {
