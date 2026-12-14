@@ -192,7 +192,7 @@ struct ModalHost: View {
             case .closeBranch(let id): CloseBranchDialog(store: store, id: id)
             case .archiveBranch(let id): CloseBranchDialog(store: store, id: id, archives: true)
             case .settings:
-                SettingsView(flags: .shared, devices: store.devices, onDone: { store.modal = nil }, present: { store.modal = $0 })
+                SettingsView(flags: store.flags, devices: store.devices, onDone: { store.modal = nil }, present: { store.modal = $0 })
             case .deleteForever(let id): DeleteForeverDialog(store: store, id: id)
             case .showTicket: TicketSheet(devices: store.devices, close: { store.modal = .settings })
             case .joinVault: JoinSheet(devices: store.devices, close: { store.modal = .settings })

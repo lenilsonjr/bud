@@ -15,7 +15,7 @@ struct DayView: View {
     var body: some View {
         VStack(spacing: 0) {
             allDay
-            let column = DayColumn(plan, hours: plan.hoursAsked.range, tree: store?.tree)
+            let column = DayColumn(plan, tree: store?.tree)
             HoursScroll(opensAt: DayColumnView.top(of: column).map { $0 + 12 }, key: DayColumnView.scrollKey(column)) {
                 // The labels start where the all-day row's do, the blocks where its chips do.
                 DayColumnView(column: column, store: store, showsHead: false, gutter: AllDayRow.chipLeft - 16)
@@ -141,7 +141,7 @@ struct HoursView: View {
             let hourHeight = max(Self.minHourHeight, (geo.size.height - 2 * Self.topInset) / CGFloat(plan.hourCount))
             let height = hourHeight * CGFloat(plan.hourCount) + 2 * Self.topInset
             let opensAt = plan.opensAtHour.map { Self.topInset + CGFloat($0 - plan.firstHour) * hourHeight }
-            HoursScroll(opensAt: opensAt, key: "\(plan.days.first?.date.timeIntervalSinceReferenceDate ?? 0)-\(opensAt != nil)") {
+            HoursScroll(opensAt: opensAt, key: HoursScroll<EmptyView>.key(day: plan.days.first?.date, hours: plan.hoursAsked)) {
                 grid(width: geo.size.width, hourHeight: hourHeight)
                     .frame(width: geo.size.width, height: height)
             }
@@ -288,7 +288,8 @@ struct HoursView: View {
 }
 
 /// The hours' scroll: as `MaybeScroll`, opened with the point `opensAt` down the content at the
-/// top, and scrolled back there whenever `key` changes; nil opens at the top as before. A still
+/// top, and scrolled back there whenever `key` changes; nil opens at the top as before, and
+/// scrolls back to the top when `key` changes. A still
 /// picture shows the hours from that point, as the window opens on them, cut at the foot.
 struct HoursScroll<Content: View>: View {
     @Environment(\.stillPicture) private var still
@@ -297,6 +298,12 @@ struct HoursScroll<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     private static var mark: String { "hours-open" }
+    private static var top: String { "hours-top" }
+
+    /// The key for a grid of `hours` showing `day`.
+    static func key(day: Date?, hours: DayHours) -> String {
+        "\(day?.timeIntervalSinceReferenceDate ?? 0)-\(hours.first)-\(hours.last)"
+    }
 
     var body: some View {
         if still {
@@ -311,6 +318,11 @@ struct HoursScroll<Content: View>: View {
                 ScrollView {
                     content()
                         .overlay(alignment: .topLeading) {
+                            Color.clear
+                                .frame(width: 1, height: 1)
+                                .id(Self.top)
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
                             if let opensAt {
                                 Color.clear
                                     .frame(width: 1, height: 1)
@@ -321,16 +333,17 @@ struct HoursScroll<Content: View>: View {
                             }
                         }
                 }
-                .onAppear { open(proxy) }
+                .onAppear { if opensAt != nil { open(proxy) } }
                 .onChange(of: key) { _, _ in open(proxy) }
             }
         }
     }
 
+    /// To the hour it opens at, or the top when it opens at none.
     private func open(_ proxy: ScrollViewProxy) {
-        guard opensAt != nil else { return }
+        let target = opensAt == nil ? Self.top : Self.mark
         // After the layout that places the mark, so the scroll finds it.
-        DispatchQueue.main.async { proxy.scrollTo(Self.mark, anchor: .top) }
+        DispatchQueue.main.async { proxy.scrollTo(target, anchor: .top) }
     }
 }
 

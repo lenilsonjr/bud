@@ -133,10 +133,14 @@ public struct SettingsView: View {
         let menus = HStack(spacing: 8) {
             Text("Hours")
                 .foregroundStyle(Theme.text)
-            HourMenu(label: "First hour", hour: $flags.dayStartsHour, hours: Array(0...23))
+            HourMenu(
+                label: "First hour", hour: Binding(get: { flags.dayHours.first }, set: { flags.dayHours = flags.dayHours.starting(at: $0) }),
+                hours: Array(0...23))
             Text("to")
                 .foregroundStyle(Theme.text3)
-            HourMenu(label: "Last hour", hour: $flags.dayEndsHour, hours: Array(1...24))
+            HourMenu(
+                label: "Last hour", hour: Binding(get: { flags.dayHours.last }, set: { flags.dayHours = flags.dayHours.ending(at: $0) }),
+                hours: Array(1...24))
         }
         let presets = Segmented(
             selection: Binding<DayHours.Preset?>(get: { flags.dayHours.preset }, set: { if let preset = $0 { flags.dayHours = preset.hours } }),

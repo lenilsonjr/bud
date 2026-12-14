@@ -1,9 +1,8 @@
 import Foundation
 
-/// The day column the rail and the Calendar's Day view draw: one day's hours, the hours asked
-/// (08 to 20 unless a caller names others) at the least and wider to hold the day's earliest
-/// and latest block, its events and timed to-dos
-/// placed by the minute. Pure, so a test reads it on any platform.
+/// The day column the rail and the Calendar's Day view draw: one day's hours, its plan's hours
+/// at the least and wider to hold the day's earliest and latest block, its events and timed
+/// to-dos placed by the minute. Pure, so a test reads it on any platform.
 public struct DayColumn: Equatable, Sendable {
     /// A block as the column draws it, its ends kept inside the hours shown.
     public struct Entry: Hashable, Identifiable, Sendable {
@@ -15,14 +14,10 @@ public struct DayColumn: Equatable, Sendable {
         public var isEvent: Bool { block.event != nil }
     }
 
-    /// The hours the column shows, whatever the day holds, when its caller asks for no others.
-    public static let firstHourShown = 8
-    public static let lastHourShown = 20
-
     /// The first and last hour lines drawn: the hours asked, or wider to hold every block.
     public let firstHour: Int
     public let lastHour: Int
-    /// The hours asked for, before any stretch.
+    /// The hours its plan asked for, before any stretch.
     public let hoursAsked: DayHours
     public let entries: [Entry]
     /// The now line's minutes, when the day is today and the clock is within the hours.
@@ -35,14 +30,12 @@ public struct DayColumn: Equatable, Sendable {
     /// The mark of each to-do block made for a thing, read once with the column.
     public let marks: [UUID: MadeTimeMark]
 
-    /// The first day of `plan` in `hours`, grown to hold its blocks. All-day bars stay out: the
-    /// page lists those. `tree`, when given, counts the to-dos inside each to-do's block and
-    /// marks the ones made for a thing, whose kind `kind` reads, or the tree alone.
-    public init(
-        _ plan: CalendarDays, hours: ClosedRange<Int> = firstHourShown...lastHourShown, tree: Tree? = nil, kind: ((UUID) -> PageKind?)? = nil
-    ) {
+    /// The first day of `plan` in the hours it asked for, grown to hold its blocks. All-day bars
+    /// stay out: the page lists those. `tree`, when given, counts the to-dos inside each to-do's
+    /// block and marks the ones made for a thing, whose kind `kind` reads, or the tree alone.
+    public init(_ plan: CalendarDays, tree: Tree? = nil, kind: ((UUID) -> PageKind?)? = nil) {
         let blocks = plan.blocks(in: 0)
-        let asked = DayHours(hours)
+        let asked = plan.hoursAsked
         hoursAsked = asked
         let first = min(asked.first, (blocks.map(\.start).min() ?? asked.first * 60) / 60)
         let last = max(asked.last, ((blocks.map(\.end).max() ?? 0) + 59) / 60)
@@ -77,7 +70,7 @@ public struct DayColumn: Equatable, Sendable {
     /// The hour the column opens scrolled to: with the hours from midnight, the usual first
     /// hour, or the now line's on today; nil to open at the top.
     public var opensAtHour: Int? {
-        hoursAsked.opening(nowMinutes: now).map { max(firstHour, $0) }
+        hoursAsked.opening(nowMinutes: now)
     }
 
     /// The slot a to-do dropped `fraction` of the way down the column lands in. Nil outside the
@@ -96,7 +89,7 @@ public struct DayColumn: Equatable, Sendable {
         return slot
     }
 
-    /// The hour labels, "08" to "20" on a plain day with the hours asked by default, one per line.
+    /// The hour labels, "07" to "21" on a plain day in the usual hours, one per line.
     public var hours: [String] { (firstHour...lastHour).map { String(format: "%02d", $0) } }
 
     /// Where a minute of the day sits down the column: 0 at the first hour line, 1 at the last.
@@ -382,10 +375,11 @@ struct DayColumnView: View {
         column.opensAtHour.map { inset + CGFloat($0 - column.firstHour) * hourHeight }
     }
 
-    /// What scrolls the column back to the hour it opens at when it changes: another day, or
-    /// the hours turned to or from midnight.
+    /// What scrolls the column back to where it opens when it changes: another day, or other
+    /// hours chosen. The now line's hour moving on today is left out, so the column does not
+    /// jump under the reader each hour.
     static func scrollKey(_ column: DayColumn) -> String {
-        "\(column.day?.timeIntervalSinceReferenceDate ?? 0)-\(column.opensAtHour != nil)"
+        HoursScroll<EmptyView>.key(day: column.day, hours: column.hoursAsked)
     }
 
     /// The empty hours offer New to-do here at the slot a drop there would take, and a drag

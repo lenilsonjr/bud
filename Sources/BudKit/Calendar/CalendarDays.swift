@@ -119,7 +119,7 @@ public struct CalendarDays: Equatable, Sendable {
     /// The day holding `date`.
     public static func day(
         containing date: Date, now: Date, entries: [CalendarEntry], state: CalendarState, events: [CalendarEvent] = [],
-        hours: ClosedRange<Int> = firstHourShown...lastHourShown, calendar: Calendar = .current
+        hours: DayHours = .usual, calendar: Calendar = .current
     ) -> CalendarDays {
         CalendarDays(
             from: calendar.startOfDay(for: date), days: 1, now: now, entries: entries, state: state, events: events, hours: hours, calendar: calendar
@@ -129,7 +129,7 @@ public struct CalendarDays: Equatable, Sendable {
     /// The week holding `date`, from the calendar's first weekday.
     public static func week(
         containing date: Date, now: Date, entries: [CalendarEntry], state: CalendarState, events: [CalendarEvent] = [],
-        hours: ClosedRange<Int> = firstHourShown...lastHourShown, calendar: Calendar = .current
+        hours: DayHours = .usual, calendar: Calendar = .current
     ) -> CalendarDays {
         let start = calendar.dateInterval(of: .weekOfYear, for: date)?.start ?? calendar.startOfDay(for: date)
         return CalendarDays(
@@ -141,10 +141,10 @@ public struct CalendarDays: Equatable, Sendable {
     /// the events beside them, in `hours` or wider to hold them.
     public init(
         from start: Date, days count: Int, now: Date, entries: [CalendarEntry], state: CalendarState, events: [CalendarEvent] = [],
-        hours: ClosedRange<Int> = firstHourShown...lastHourShown, calendar: Calendar = .current
+        hours: DayHours = .usual, calendar: Calendar = .current
     ) {
         self.calendar = calendar
-        let asked = DayHours(hours)
+        let asked = hours
         hoursAsked = asked
         let count = max(1, count)
         let first = calendar.startOfDay(for: start)
@@ -311,7 +311,7 @@ public struct CalendarDays: Equatable, Sendable {
     /// The hour the hours open scrolled to: with the hours from midnight, the usual first hour,
     /// or the now line's on today; nil to open at the top.
     public var opensAtHour: Int? {
-        hoursAsked.opening(nowMinutes: now?.minutes).map { max(firstHour, $0) }
+        hoursAsked.opening(nowMinutes: now?.minutes)
     }
 
     /// Where a minute of the day sits down the hours: 0 at the first hour's line, 1 at the last.
@@ -346,7 +346,7 @@ extension BudStore {
     public var dayPlan: CalendarDays {
         CalendarDays.day(
             containing: calendarFocus, now: now, entries: CalendarEntry.all(in: tree, calendar: calendar, repeating: repeatIndex.todos), state: calendarState,
-            events: shownCalendarEvents, hours: dayHours.range, calendar: calendar
+            events: shownCalendarEvents, hours: dayHours, calendar: calendar
         )
     }
 
@@ -354,7 +354,7 @@ extension BudStore {
     public var weekPlan: CalendarDays {
         CalendarDays.week(
             containing: calendarFocus, now: now, entries: CalendarEntry.all(in: tree, calendar: calendar, repeating: repeatIndex.todos), state: calendarState,
-            events: shownCalendarEvents, hours: dayHours.range, calendar: calendar
+            events: shownCalendarEvents, hours: dayHours, calendar: calendar
         )
     }
 

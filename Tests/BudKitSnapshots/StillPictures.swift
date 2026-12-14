@@ -27,7 +27,7 @@ extension XCTestCase {
     @MainActor
     func stillStore(devices: DeviceStore? = nil) -> BudStore {
         let flags = Flags(defaults: StillStore.defaults)
-        flags.dayHours = DayHours(DayHours.usual)
+        flags.dayHours = .usual
         return BudStore(fileURL: nil, devices: devices ?? stillDevices(), defaults: StillStore.defaults, keys: stillKeys, flags: flags)
     }
 
