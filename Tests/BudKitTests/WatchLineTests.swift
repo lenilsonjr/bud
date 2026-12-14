@@ -47,6 +47,24 @@ final class WatchLineTests: XCTestCase {
         XCTAssertFalse(taken.take(ids[59]))
     }
 
+    func testThePhoneTellsTheWatchWhatItTookAndTheWatchMarksIt() throws {
+        let defaults = try freshDefaults()
+        let taken = TakenWatchLines(defaults: defaults)
+        let lines = try (0..<3).map { try XCTUnwrap(WatchLine(text: "Line \($0)", at: moment)) }
+        taken.take(lines[0].id)
+        taken.take(lines[2].id)
+        XCTAssertTrue(taken.contains(lines[0].id))
+        XCTAssertFalse(taken.contains(lines[1].id))
+        let told = TakenWatchLines.ids(in: taken.context)
+        XCTAssertEqual(told, [lines[0].id, lines[2].id])
+        XCTAssertEqual(TakenWatchLines.ids(in: ["taken": 3]), [])
+        var sent = SentWatchLines()
+        lines.forEach { sent.sent($0) }
+        XCTAssertTrue(sent.taken(told))
+        XCTAssertFalse(sent.taken(told), "nothing more to mark")
+        XCTAssertEqual(sent.untaken.map(\.id), [lines[1].id], "a line the phone took is not sent again")
+    }
+
     func testTheWatchKeepsTwentyNewestFirstAndMarksWhatThePhoneTook() throws {
         let defaults = try freshDefaults()
         var sent = SentWatchLines()
@@ -68,7 +86,8 @@ final class WatchLineTests: XCTestCase {
         let vault = MemoryVault(tree: Tree())
         let line = try XCTUnwrap(WatchLine(text: "Book the venue", at: moment))
         let path = try await vault.create(
-            parent: vault.inboxPath, title: line.text, kind: .todo, source: WatchLine.source, preferredPath: line.id.uuidString
+            parent: vault.inboxPath, title: line.text, kind: .todo, source: WatchLine.source, created: line.at,
+            preferredPath: line.id.uuidString
         )
         let tree = await vault.tree
         let bud = try XCTUnwrap(tree.bud(line.id))
@@ -77,6 +96,7 @@ final class WatchLineTests: XCTestCase {
         XCTAssertEqual(bud.state, .open)
         XCTAssertNil(bud.when)
         XCTAssertEqual(bud.source, "watch")
+        XCTAssertEqual(bud.created, moment, "the moment it was said, not the moment it arrived")
         XCTAssertEqual(tree.inboxWaiting().map(\.id), [line.id])
     }
 }
@@ -84,18 +104,23 @@ final class WatchLineTests: XCTestCase {
 #if canImport(SwiftUI)
 @MainActor
 final class WatchCaptureStoreTests: XCTestCase {
-    func testAWatchLineLandsInTheInboxOpenWithNoWhenAndItsWord() throws {
+    func testAWatchLineLandsInTheInboxOpenWithNoWhenAndItsWord() async throws {
         let store = BudStore(fileURL: nil)
-        let at = store.now.addingTimeInterval(-90)
+        let at = Date(timeIntervalSince1970: (store.now.timeIntervalSince1970 - 90).rounded(.down))
         let line = try XCTUnwrap(WatchLine(text: "Book the venue", at: at))
-        let bud = try XCTUnwrap(store.capture(line, announce: true))
+        var landed = false
+        let bud = try XCTUnwrap(store.capture(line, announce: true) { landed = true })
+        await store.settle()
+        XCTAssertTrue(landed)
+        XCTAssertEqual(bud.id, line.id, "the bud carries the line's id")
+        XCTAssertNil(store.capture(line, announce: true), "the same line again while the tree holds it")
         let kept = try XCTUnwrap(store.tree.bud(bud.id))
         XCTAssertEqual(kept.parent, inboxID)
         XCTAssertEqual(kept.state, .open)
         XCTAssertTrue(kept.isTodo)
         XCTAssertNil(kept.when)
         XCTAssertEqual(kept.source, "watch")
-        XCTAssertEqual(kept.created, at)
+        XCTAssertEqual(kept.created, at, "the moment it was said, after the reload from the vault")
         XCTAssertTrue(store.tree.inboxWaiting().contains { $0.id == bud.id })
         XCTAssertEqual(store.toasts.current?.action.message, "Added to the Inbox")
     }
