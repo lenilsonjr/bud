@@ -3,7 +3,8 @@ import WatchConnectivity
 
 /// The watch's end of capture: sends each line to the iPhone through the transfer queue, which
 /// holds it until the iPhone takes it even when the Bud app there is closed, and keeps the lines
-/// sent, marked once taken, in the watch's own defaults.
+/// sent, marked once taken, in the watch's own defaults. A line is marked when its transfer
+/// finishes, or when the iPhone's application context names it among the lines it took.
 @MainActor
 final class WatchSession: NSObject, ObservableObject {
     @Published private(set) var sent: SentWatchLines
@@ -30,21 +31,28 @@ final class WatchSession: NSObject, ObservableObject {
     }
 
     /// Sends again every line the iPhone has not taken and the queue no longer holds, as after a
-    /// transfer that failed. Called when the app comes to the front.
+    /// transfer that failed. Called once the session is up and when the app comes to the front.
     func resend() {
         guard WCSession.isSupported(), WCSession.default.activationState == .activated else { return }
-        let queued = Set(
-            WCSession.default.outstandingUserInfoTransfers.compactMap { WatchLine(userInfo: $0.userInfo)?.id }
-        )
+        let session = WCSession.default
+        markTaken(TakenWatchLines.ids(in: session.receivedApplicationContext))
+        let queued = Set(session.outstandingUserInfoTransfers.compactMap { WatchLine(userInfo: $0.userInfo)?.id })
         sent.untaken.filter { !queued.contains($0.id) }.forEach(transfer)
-        needsPhoneApp = !WCSession.default.isCompanionAppInstalled
+        refreshNeedsPhoneApp()
     }
 
     private func transfer(_ line: WatchLine) {
         guard WCSession.isSupported() else { return }
+        WCSession.default.transferUserInfo(line.userInfo)
+        refreshNeedsPhoneApp()
+    }
+
+    /// The one rule for the note under the field: the session is up and says the iPhone has no
+    /// Bud app. Before the session is up nothing is known, so the note stays away.
+    fileprivate func refreshNeedsPhoneApp() {
+        guard WCSession.isSupported() else { return }
         let session = WCSession.default
         needsPhoneApp = session.activationState == .activated && !session.isCompanionAppInstalled
-        session.transferUserInfo(line.userInfo)
     }
 
     fileprivate func finished(_ id: UUID, error: Error?) {
@@ -52,19 +60,21 @@ final class WatchSession: NSObject, ObservableObject {
             NSLog("Bud: a line did not reach the iPhone: \(error)")
             return
         }
-        sent.taken(id)
-        sent.save(to: defaults)
+        markTaken([id])
     }
 
-    fileprivate func activated() {
-        resend()
+    fileprivate func markTaken(_ ids: Set<UUID>) {
+        guard sent.taken(ids) else { return }
+        sent.save(to: defaults)
     }
 }
 
 extension WatchSession: WCSessionDelegate {
     nonisolated func session(_ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: Error?) {
-        guard state == .activated else { return }
-        Task { @MainActor in self.activated() }
+        Task { @MainActor in
+            self.refreshNeedsPhoneApp()
+            if state == .activated { self.resend() }
+        }
     }
 
     nonisolated func session(_ session: WCSession, didFinish userInfoTransfer: WCSessionUserInfoTransfer, error: Error?) {
@@ -72,7 +82,12 @@ extension WatchSession: WCSessionDelegate {
         Task { @MainActor in self.finished(id, error: error) }
     }
 
+    nonisolated func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
+        let ids = TakenWatchLines.ids(in: applicationContext)
+        Task { @MainActor in self.markTaken(ids) }
+    }
+
     nonisolated func sessionCompanionAppInstalledDidChange(_ session: WCSession) {
-        Task { @MainActor in self.needsPhoneApp = !WCSession.default.isCompanionAppInstalled }
+        Task { @MainActor in self.refreshNeedsPhoneApp() }
     }
 }
