@@ -51,6 +51,7 @@ final class CaptureStoreTests: XCTestCase {
         let captured = try XCTUnwrap(store.tree.inbox().first)
         store.move(captured.id, under: target.id)
         XCTAssertEqual(store.tree.bud(captured.id)?.parent, target.id)
+        await store.settle()
         XCTAssertEqual(store.toasts.current?.action.message, "Moved to Q4 roadmap")
         store.toasts.undo()
         try await Task.sleep(for: .milliseconds(100))

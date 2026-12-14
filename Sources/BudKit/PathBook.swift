@@ -15,6 +15,9 @@ public struct PathBook: Sendable, Equatable {
     /// The bud a path names.
     public func id(for path: String) -> UUID { ids[path] ?? Bud.id(forPath: path) }
 
+    /// Whether the book has seen a bud at this path.
+    public func knows(_ path: String) -> Bool { ids[path] != nil }
+
     /// Remembers where a bud is.
     public mutating func learn(_ id: UUID, at path: String) {
         if let old = paths[id], ids[old] == id { ids[old] = nil }

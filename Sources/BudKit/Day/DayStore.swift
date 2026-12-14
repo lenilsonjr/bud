@@ -97,9 +97,10 @@ extension BudStore {
     }
 
     /// Left from's Today: the to-do's `when` becomes today. File is `move`, Drop is `trash`.
-    public func planToday(_ id: UUID) {
+    /// `landed` runs once the vault has taken it; one the vault refuses says why instead.
+    public func planToday(_ id: UUID, landed: (@MainActor () -> Void)? = nil) {
         dayChanged()
-        setWhen(id, today)
+        setWhen(id, today, landed: landed)
     }
 
     // MARK: The rail

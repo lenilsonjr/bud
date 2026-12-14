@@ -1459,5 +1459,104 @@ final class StoreVaultTests: XCTestCase {
         XCTAssertEqual(store.journalOnShownDay, [written.line])
         await store.settle()
     }
+
+    // MARK: Writes the vault refuses
+
+    /// The Drop that did not hold: a trash the vault refuses brings the bud back at once and says
+    /// why, with no Undo; the next one holds, and a to-do added after it leaves it in the Trash.
+    func testATrashTheVaultRefusesComesBackAndSaysWhyAndTheNextOneStays() async throws {
+        let (store, vault) = await loaded()
+        let thread = try XCTUnwrap(store.tree.children(of: rootID).first { $0.text == "Launch the newsletter" })
+        await vault.refuseNextTrash(.refused("A file with that name is already in the trash."))
+        store.trash(thread.id)
+        XCTAssertNil(store.tree.bud(thread.id))
+        XCTAssertNil(store.toasts.current, "no Undo before the vault has taken it")
+        await store.settle()
+        XCTAssertNotNil(store.tree.bud(thread.id), "the view shows what the vault holds")
+        XCTAssertTrue(store.tree.trashed.isEmpty)
+        XCTAssertEqual(
+            store.toasts.current?.action.message,
+            "Couldn't trash Launch the newsletter: a file with that name is already in the trash."
+        )
+        XCTAssertNil(store.toasts.current?.action.undo)
+
+        store.trash(thread.id)
+        await store.settle()
+        XCTAssertNil(store.tree.bud(thread.id))
+        XCTAssertEqual(store.toasts.current?.action.message, "Trashed Launch the newsletter")
+        XCTAssertNotNil(store.toasts.current?.action.undo)
+        XCTAssertNotNil(store.addToday("Book the printer"))
+        await store.settle()
+        XCTAssertNil(store.tree.bud(thread.id), "adding a to-do does not bring it back")
+        XCTAssertEqual(store.tree.trashed.map(\.id), [thread.id])
+        let record = try await vault.snapshot().first { $0.path == thread.id.uuidString }
+        XCTAssertEqual(record?.place, .trash)
+    }
+
+    /// File from Left from: a move the vault refuses puts the bud back where it was and says
+    /// why, and offers no Undo.
+    func testAMoveTheVaultRefusesPutsTheBudBackAndSaysWhy() async throws {
+        let (store, vault) = await loaded()
+        let name = try XCTUnwrap(store.tree.walk(under: rootID).first { $0.text == "Pick a name" })
+        let roadmap = try XCTUnwrap(store.tree.children(of: rootID).first { $0.text == "Q4 roadmap" })
+        await vault.refuseNextMove(.refused("Not allowed there"))
+        XCTAssertTrue(store.move(name.id, under: roadmap.id))
+        XCTAssertEqual(store.tree.bud(name.id)?.parent, roadmap.id)
+        await store.settle()
+        XCTAssertEqual(store.tree.bud(name.id)?.parent, name.parent)
+        XCTAssertEqual(store.toasts.current?.action.message, "Couldn't move Pick a name: not allowed there.")
+        XCTAssertNil(store.toasts.current?.action.undo)
+    }
+
+    /// A bud the vault moved under the store's feet, as a sync does before the store has read
+    /// it: the trash finds it at its new path and holds.
+    func testATrashFollowsABudTheVaultMovedUnderTheStore() async throws {
+        let (store, vault) = await loaded()
+        let thread = try XCTUnwrap(store.tree.children(of: rootID).first { $0.text == "Launch the newsletter" })
+        let inside = store.tree.descendants(of: thread.id)
+        await vault.repath(thread.id, to: "Threads/Launch the newsletter.md")
+        store.trash(thread.id)
+        await store.settle()
+        XCTAssertNil(store.tree.bud(thread.id))
+        XCTAssertEqual(store.tree.trashed.map(\.id), [thread.id], "the bud keeps its id across the move")
+        XCTAssertEqual(store.toasts.current?.action.message, "Trashed Launch the newsletter")
+        let record = try await vault.snapshot().first { $0.path == "Threads/Launch the newsletter.md" }
+        XCTAssertEqual(record?.place, .trash)
+        XCTAssertTrue(inside.allSatisfy { store.tree.bud($0) == nil })
+
+        store.toasts.undo()
+        for _ in 0..<200 where store.tree.bud(thread.id) == nil { try? await Task.sleep(for: .milliseconds(10)) }
+        await store.settle()
+        XCTAssertNotNil(store.tree.bud(thread.id), "Undo restores it at the path the vault gave it")
+        XCTAssertTrue(store.tree.trashed.isEmpty)
+    }
+
+    /// A bud the vault no longer has anywhere: the trash says so and the bud shows as the vault
+    /// holds it.
+    func testATrashOfABudTheVaultCannotFindSaysSo() async throws {
+        let (store, vault) = await loaded()
+        let thread = try XCTUnwrap(store.tree.children(of: rootID).first { $0.text == "Launch the newsletter" })
+        await vault.refuseNextTrash(.notFound(thread.id.uuidString))
+        store.trash(thread.id)
+        await store.settle()
+        XCTAssertNotNil(store.tree.bud(thread.id))
+        XCTAssertEqual(
+            store.toasts.current?.action.message,
+            "Couldn't trash Launch the newsletter: it is no longer where Bud last saw it."
+        )
+    }
+
+    /// Today from Left from: a plan the vault refuses says why, and the drop's toast with its
+    /// Undo shows only for one it took.
+    func testPlanningForTodayShowsItsUndoOnlyOnceTheVaultTookIt() async throws {
+        let (store, _) = await loaded()
+        let name = try XCTUnwrap(store.tree.walk(under: rootID).first { $0.text == "Pick a name" && $0.isTodo })
+        var landed = false
+        store.planToday(name.id) { landed = true }
+        XCTAssertFalse(landed)
+        await store.settle()
+        XCTAssertTrue(landed)
+        XCTAssertNotNil(store.tree.bud(name.id)?.when)
+    }
 }
 #endif
