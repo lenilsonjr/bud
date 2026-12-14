@@ -303,7 +303,7 @@ final class SavedLensTests: XCTestCase {
         _ = tree.add("Captured", todo: true, under: inboxID)
         let groups = LensQuery.todos.hitsByThread(tree)
         XCTAssertEqual(groups.map(\.thread.id), [launch.id, open.id])
-        XCTAssertEqual(groups.map { $0.hits.map(\.id) }, [[deep.id, near.id], [open.id, inside.id]])
+        XCTAssertEqual(groups.map { $0.hits.map(\.id) }, [[near.id, deep.id], [open.id, inside.id]], "Siblings by name")
         XCTAssertEqual(groups.flatMap(\.hits), LensQuery.todos.hits(tree), "Every hit, in reading order")
         XCTAssertEqual(LensQuery(pinned: true).hitsByThread(tree), [])
     }

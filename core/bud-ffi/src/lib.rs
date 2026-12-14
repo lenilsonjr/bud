@@ -100,6 +100,8 @@ pub struct BudRecord {
     pub closed: Option<String>,
     /// The path of the area it left for the Archive.
     pub closed_from: Option<String>,
+    /// Where it stands among its siblings; none sorts it by name after the numbered ones.
+    pub order: Option<i64>,
     pub body: String,
     pub place: BudPlace,
     /// The tags of its frontmatter list; the `#tags` in its body are read from the body.
@@ -899,6 +901,18 @@ impl Vault {
         Ok(self.core().set_length(&path, minutes)?)
     }
 
+    /// Puts the children of `under` (a bud's path, `Inbox`, `Archive`, `Warehouse`, or none for
+    /// the top level) in the order of `paths`, numbering them from 1; only the files whose
+    /// number changes are written. A path that is gone or not a child of `under` is skipped.
+    pub fn reorder(&self, paths: Vec<String>, under: Option<String>) -> Result<()> {
+        Ok(self.core().reorder(&paths, under.as_deref())?)
+    }
+
+    /// Takes the numbers off every child of `under`, so they sort by name.
+    pub fn clear_order(&self, under: Option<String>) -> Result<()> {
+        Ok(self.core().clear_order(under.as_deref())?)
+    }
+
     /// The day to do the bud (`YYYY-MM-DD`), or a moment with its offset
     /// (`2026-11-30T14:00:00-03:00`); none clears it.
     pub fn set_when(&self, path: String, when: Option<String>) -> Result<()> {
@@ -1384,6 +1398,7 @@ impl From<bud_core::Bud> for BudRecord {
             length: bud.length,
             closed: bud.closed,
             closed_from: bud.closed_from,
+            order: bud.order,
             body: bud.body,
             place: bud.place.into(),
             tags: bud.tags,

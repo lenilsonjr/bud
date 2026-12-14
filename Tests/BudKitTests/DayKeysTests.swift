@@ -291,6 +291,9 @@ final class DayKeysTests: XCTestCase {
         let shed = tree.add("Shed", todo: false, under: rootID)
         let top = ["Water", "Weed", "Sow"].map { tree.add($0, todo: true, under: area.id).id }
         let inside = ["Fill the can", "Find the hose"].map { tree.add($0, todo: true, under: top[0]).id }
+        // Put in order by hand, so the levels read as they were made.
+        tree.number(top, under: area.id)
+        tree.number(inside, under: top[0])
         let linked = tree.add("Oil the hinges", todo: true, under: shed.id).id
         tree.setBody(top[0], "- [[Oil the hinges]]")
         let lines = TodoLine.lines(top, in: TodoLookup(tree), unfolded: [TodoLine.id(top[0], under: nil)])

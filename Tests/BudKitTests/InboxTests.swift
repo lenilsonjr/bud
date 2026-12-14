@@ -10,8 +10,8 @@ final class InboxTests: XCTestCase {
         XCTAssertNil(first.state, "A capture is a note until it is enriched")
         XCTAssertEqual(first.source, "mac")
         XCTAssertEqual(second.source, "iphone")
-        XCTAssertGreaterThan(second.order, first.order, "Order after the last")
-        XCTAssertEqual(t.inbox().map(\.text), ["Call about the venue", "Buy seed packets"])
+        XCTAssertNil(second.order, "No numbers in the Inbox: it sorts by name")
+        XCTAssertEqual(t.inbox().map(\.text), ["Buy seed packets", "Call about the venue"])
         XCTAssertNotEqual(inboxID, rootID)
     }
 
@@ -64,11 +64,17 @@ final class InboxTests: XCTestCase {
         let child = t.add("Detail", todo: false, under: captured.id)
         XCTAssertTrue(t.move(captured.id, under: thread.id))
         XCTAssertEqual(t.bud(captured.id)?.parent, thread.id)
-        XCTAssertEqual(t.children(of: thread.id).map(\.text), ["Existing", "Captured"])
-        XCTAssertGreaterThan(try XCTUnwrap(t.bud(captured.id)).order, existing.order)
+        XCTAssertEqual(t.children(of: thread.id).map(\.text), ["Captured", "Existing"], "By name in a level with no numbers")
+        XCTAssertNil(t.bud(captured.id)?.order)
         XCTAssertEqual(t.bud(child.id)?.parent, captured.id, "The branch travels with it")
         XCTAssertTrue(t.inbox().isEmpty)
-        XCTAssertEqual(t.walk(under: thread.id).map(\.text), ["Existing", "Captured", "Detail"])
+        XCTAssertEqual(t.walk(under: thread.id).map(\.text), ["Captured", "Detail", "Existing"])
+        // In a level put in order by hand it lands after the last number.
+        t.number([existing.id], under: thread.id)
+        let later = t.capture("Later", source: "mac")
+        XCTAssertTrue(t.move(later.id, under: thread.id))
+        XCTAssertEqual(t.children(of: thread.id).map(\.text), ["Existing", "Later", "Captured"])
+        XCTAssertEqual(t.bud(later.id)?.order, 2)
     }
 
     func testMoveToTheRootIsAllowed() throws {

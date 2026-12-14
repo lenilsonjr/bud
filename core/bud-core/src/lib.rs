@@ -62,7 +62,7 @@ pub use tags::{TagCount, TagEdit, TagOrigin};
 pub use watch::{VaultListener, Watch};
 
 const SCHEMA: &str = include_str!("schema.sql");
-const SCHEMA_VERSION: i64 = 11;
+const SCHEMA_VERSION: i64 = 12;
 /// How many entries of the change log are kept: the newest. A revision older than what is left
 /// gets no answer from [`Vault::changes_since`], and its caller reads everything again.
 const CHANGES_KEPT: i64 = 10_000;
@@ -209,6 +209,8 @@ pub struct Bud {
     pub closed: Option<String>,
     /// `closed-from:`: the path of the area it left for the Archive.
     pub closed_from: Option<String>,
+    /// `order:`: where it stands among its siblings; none sorts it by name after the numbered.
+    pub order: Option<i64>,
     pub body: String,
     pub mtime: i64,
     pub place: Place,
@@ -456,33 +458,10 @@ impl Vault {
         let absolute = self.root.join(&file_path);
         edit::write_atomic(&absolute, written)?;
         let mtime = edit::mtime_of(&absolute);
-        let (yaml, body) = frontmatter::split(written);
-        let read = yaml.map(frontmatter::parse).unwrap_or_default();
-        let props = props.unwrap_or(&read);
-        let row = Placement {
-            path: &file_path,
-            parent: bud.parent.as_deref(),
-            title: &bud.title,
-            place: bud.place,
-            mtime,
-        };
         lock(&self.written).insert(file_path.clone(), mtime);
         let mut conn = lock(&self.conn);
         let tx = conn.transaction()?;
-        if is_folder {
-            tx.execute("DELETE FROM buds WHERE path = ?1", params![path])?;
-            tx.execute(
-                "UPDATE buds SET parent = ?1 WHERE parent = ?2",
-                params![file_path, path],
-            )?;
-            // The bud's sync document moves with it, so a sync sees the same bud at its file
-            // and not a folder gone and a new bud come.
-            tx.execute(
-                "UPDATE docs SET path = ?1 WHERE path = ?2",
-                params![file_path, path],
-            )?;
-        }
-        insert_row(&tx, &row, props, yaml, body)?;
+        index_written(&tx, &bud, written, props, mtime)?;
         tx.commit()?;
         Ok(())
     }
@@ -580,6 +559,49 @@ fn prune_changes(conn: &Connection, keep: i64) -> Result<()> {
     Ok(())
 }
 
+/// The row of `bud` after `written` became the whole text of its file: its properties (`props`,
+/// or what the text says), links and tags. A bud that was only a folder now has `Name.md` beside
+/// the folder, and its children and its sync document belong to that file.
+pub(crate) fn index_written(
+    conn: &Connection,
+    bud: &Bud,
+    written: &str,
+    props: Option<&Properties>,
+    mtime: i64,
+) -> Result<()> {
+    let path = bud.path.as_str();
+    let is_folder = !path.ends_with(".md");
+    let file_path = if is_folder {
+        format!("{path}.md")
+    } else {
+        path.to_string()
+    };
+    let (yaml, body) = frontmatter::split(written);
+    let read = yaml.map(frontmatter::parse).unwrap_or_default();
+    let props = props.unwrap_or(&read);
+    let row = Placement {
+        path: &file_path,
+        parent: bud.parent.as_deref(),
+        title: &bud.title,
+        place: bud.place,
+        mtime,
+    };
+    if is_folder {
+        conn.execute("DELETE FROM buds WHERE path = ?1", params![path])?;
+        conn.execute(
+            "UPDATE buds SET parent = ?1 WHERE parent = ?2",
+            params![file_path, path],
+        )?;
+        // The bud's sync document moves with it, so a sync sees the same bud at its file
+        // and not a folder gone and a new bud come.
+        conn.execute(
+            "UPDATE docs SET path = ?1 WHERE path = ?2",
+            params![file_path, path],
+        )?;
+    }
+    insert_row(conn, &row, props, yaml, body)
+}
+
 /// Read the file behind `item` (a folder has none) and write its row.
 pub(crate) fn index_found(conn: &Connection, item: &scan::Found) -> Result<()> {
     let text = if item.is_folder {
@@ -624,8 +646,8 @@ fn insert_row(
     conn.execute(
         "INSERT INTO buds
          (path, parent, title, kind, state, when_date, due, pinned, created, source, body, mtime, place,
-          planted_from, from_state, emoji, length, closed, closed_from)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)
+          planted_from, from_state, emoji, length, closed, closed_from, sort_order)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)
          ON CONFLICT(path) DO UPDATE SET
             parent = excluded.parent, title = excluded.title, kind = excluded.kind,
             state = excluded.state, when_date = excluded.when_date, due = excluded.due,
@@ -633,7 +655,8 @@ fn insert_row(
             body = excluded.body, mtime = excluded.mtime, place = excluded.place,
             planted_from = excluded.planted_from, from_state = excluded.from_state,
             emoji = excluded.emoji, length = excluded.length,
-            closed = excluded.closed, closed_from = excluded.closed_from",
+            closed = excluded.closed, closed_from = excluded.closed_from,
+            sort_order = excluded.sort_order",
         params![
             row.path,
             row.parent,
@@ -654,6 +677,7 @@ fn insert_row(
             props.length,
             props.closed,
             props.closed_from,
+            props.order,
         ],
     )?;
     links::relink(conn, row.path, body)?;
@@ -663,7 +687,7 @@ fn insert_row(
 pub(crate) const SELECT: &str = "SELECT path, parent, title, kind, state, when_date, due, pinned, created, source, body, mtime, place,
     (SELECT group_concat(tag, char(31) ORDER BY position) FROM bud_tags
      WHERE bud_tags.source = buds.rowid AND origin = 'frontmatter'), planted_from, from_state, emoji, length,
-    closed, closed_from FROM buds";
+    closed, closed_from, sort_order FROM buds";
 const ORDER: &str = "ORDER BY created IS NULL, created, title COLLATE NOCASE";
 
 pub(crate) fn read_bud(row: &SqlRow<'_>) -> rusqlite::Result<Bud> {
@@ -689,6 +713,7 @@ pub(crate) fn read_bud(row: &SqlRow<'_>) -> rusqlite::Result<Bud> {
         length: row.get(17)?,
         closed: row.get(18)?,
         closed_from: row.get(19)?,
+        order: row.get(20)?,
         body: row.get(10)?,
         mtime: row.get(11)?,
         place: Place::from_column(&place),

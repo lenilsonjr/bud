@@ -29,7 +29,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
-const KEYS: [&str; 12] = [
+const KEYS: [&str; 13] = [
     "state",
     "when",
     "due",
@@ -42,6 +42,7 @@ const KEYS: [&str; 12] = [
     "length",
     "closed",
     "closed-from",
+    "order",
 ];
 
 /// A middle part longer than this (in characters, both sides multiplied) is replaced in one
@@ -228,7 +229,7 @@ fn flag_of(value: Option<ValueOrContainer>) -> bool {
 }
 
 /// The text of each key as the document keeps it; none means the key is absent.
-fn wanted(props: &Properties) -> [Option<String>; 12] {
+fn wanted(props: &Properties) -> [Option<String>; 13] {
     [
         props.state.map(|s| s.as_str().to_string()),
         props.when.clone(),
@@ -242,6 +243,7 @@ fn wanted(props: &Properties) -> [Option<String>; 12] {
         props.length.map(|n| n.to_string()),
         props.closed.clone(),
         props.closed_from.clone(),
+        props.order.map(|n| n.to_string()),
     ]
 }
 
@@ -260,6 +262,7 @@ fn props_of(map: &LoroMap) -> Properties {
         length: get("length").and_then(|n| frontmatter::length(&n)),
         closed: get("closed"),
         closed_from: get("closed-from"),
+        order: get("order").and_then(|n| frontmatter::order(&n)),
     }
 }
 
@@ -302,6 +305,15 @@ fn read_doc(doc: &LoroDoc) -> (Properties, frontmatter::Layout) {
             let read = frontmatter::parse(&layout.extras.remove(i).1);
             props.closed = props.closed.or(read.closed);
             props.closed_from = props.closed_from.or(read.closed_from);
+        }
+    }
+    // A replica made before siblings kept their order keeps it among the unknown keys; one that
+    // reads as a number moves over here, so a file writes it once.
+    if let Some(i) = layout.extras.iter().position(|(k, _)| k == "order") {
+        if props.order.is_some() {
+            layout.extras.remove(i);
+        } else if frontmatter::is_known("order", &layout.extras[i].1) {
+            props.order = frontmatter::parse(&layout.extras.remove(i).1).order;
         }
     }
     (props, layout)

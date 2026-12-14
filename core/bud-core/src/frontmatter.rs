@@ -32,6 +32,9 @@ pub struct Properties {
     /// The path of the area a finished chapter left when it was closed into the Archive, as in
     /// `Home.md`. None when it was an area of its own or came from no area.
     pub closed_from: Option<String>,
+    /// Where the bud stands among its siblings, as in `3`: numbered buds come first, in their
+    /// numbers, and the rest by name. A value that is not a whole number reads as none.
+    pub order: Option<i64>,
 }
 
 /// Split a file into its frontmatter YAML (without the `---` fences) and its body.
@@ -92,6 +95,7 @@ pub fn parse(yaml: &str) -> Properties {
         length: text("length").and_then(|n| length(&n)),
         closed: text("closed"),
         closed_from: text("closed-from"),
+        order: text("order").and_then(|n| order(&n)),
     }
 }
 
@@ -106,13 +110,19 @@ pub(crate) fn length(text: &str) -> Option<u32> {
         .filter(|n| (1..=MAX_LENGTH).contains(n))
 }
 
-/// Whether a key and its lines are one [`Properties`] carries. `emoji` and `length` count only
+/// A place among siblings as `order:` holds it: a whole number.
+pub(crate) fn order(text: &str) -> Option<i64> {
+    text.trim().parse().ok()
+}
+
+/// Whether a key and its lines are one [`Properties`] carries. `emoji`, `length` and `order` count only
 /// with a value they read: a file that holds another keeps it as an unknown key, so it travels
 /// and comes back as written instead of being lost.
 pub(crate) fn is_known(key: &str, chunk: &str) -> bool {
     match key {
         "emoji" => parse(chunk).emoji.is_some(),
         "length" => parse(chunk).length.is_some(),
+        "order" => parse(chunk).order.is_some(),
         _ => KEYS.contains(&key),
     }
 }
@@ -222,7 +232,7 @@ pub fn write_layout(text: &str, layout: &Layout) -> String {
 }
 
 /// The keys this module writes, in the order new ones are appended.
-const KEYS: [&str; 12] = [
+const KEYS: [&str; 13] = [
     "state",
     "when",
     "due",
@@ -235,10 +245,11 @@ const KEYS: [&str; 12] = [
     "length",
     "closed",
     "closed-from",
+    "order",
 ];
 
 /// The text of each key as it is written; none means the key is absent.
-fn wanted(props: &Properties) -> [Option<String>; 12] {
+fn wanted(props: &Properties) -> [Option<String>; 13] {
     [
         props.state.map(|s| s.as_str().to_string()),
         props.when.as_deref().map(scalar),
@@ -252,6 +263,7 @@ fn wanted(props: &Properties) -> [Option<String>; 12] {
         props.length.map(|n| n.to_string()),
         props.closed.as_deref().map(scalar),
         props.closed_from.as_deref().map(scalar),
+        props.order.map(|n| n.to_string()),
     ]
 }
 
@@ -359,14 +371,15 @@ fn unchanged(key: usize, chunk: &str, current: &Properties) -> bool {
         8 => existing.emoji == current.emoji,
         9 => existing.length == current.length,
         10 => existing.closed == current.closed,
-        _ => existing.closed_from == current.closed_from,
+        11 => existing.closed_from == current.closed_from,
+        _ => existing.order == current.order,
     }
 }
 
 fn edit_block(
     yaml: &str,
     current: &Properties,
-    wanted: &[Option<String>; 12],
+    wanted: &[Option<String>; 13],
     eol: &str,
 ) -> String {
     let mut out = String::with_capacity(yaml.len() + 64);
@@ -434,6 +447,7 @@ mod tests {
             length: None,
             closed: None,
             closed_from: None,
+            order: None,
         }
     }
 
@@ -617,6 +631,7 @@ mod tests {
                 length: None,
                 closed: None,
                 closed_from: None,
+                order: None,
             }
         );
     }
@@ -774,6 +789,52 @@ mod tests {
         let read = parse(split(text).0.unwrap());
         assert_eq!(read.length, Some(30));
         assert_eq!(write(text, &read), text);
+    }
+
+    #[test]
+    fn an_order_is_written_last_and_read_back() {
+        let props = Properties {
+            state: Some(State::Open),
+            closed_from: Some("Home.md".into()),
+            order: Some(3),
+            ..Default::default()
+        };
+        let out = write("Body\n", &props);
+        assert_eq!(
+            out,
+            "---\nstate: open\nclosed-from: Home.md\norder: 3\n---\nBody\n"
+        );
+        assert_eq!(parse(split(&out).0.unwrap()), props);
+        assert_eq!(write(&out, &props), out, "a second write changes nothing");
+    }
+
+    #[test]
+    fn an_order_untouched_keeps_its_own_text() {
+        let text = "---\ntags: [a]\norder: \"2\" # second\nstate: open\n---\nB\n";
+        let mut props = parse(split(text).0.unwrap());
+        assert_eq!(props.order, Some(2));
+        assert_eq!(write(text, &props), text);
+        props.state = Some(State::Done);
+        assert_eq!(
+            write(text, &props),
+            "---\ntags: [a]\norder: \"2\" # second\nstate: done\n---\nB\n"
+        );
+        props.order = None;
+        assert_eq!(write(text, &props), "---\ntags: [a]\nstate: done\n---\nB\n");
+    }
+
+    #[test]
+    fn an_order_that_is_not_a_whole_number_stays_an_unknown_key() {
+        assert_eq!(parse("order: first\n").order, None);
+        assert_eq!(parse("order: 1.5\n").order, None);
+        assert_eq!(parse("order: -2\n").order, Some(-2));
+        let text = "---\norder: first\n---\nB\n";
+        let found = layout(split(text).0.unwrap());
+        assert_eq!(
+            found.extras,
+            [("order".to_string(), "order: first\n".to_string())]
+        );
+        assert_eq!(write(text, &Properties::default()), text);
     }
 
     #[test]

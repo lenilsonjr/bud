@@ -14,10 +14,43 @@ use crate::{
 };
 use crate::{read_bud, Bud, SELECT};
 use rusqlite::{params, Connection, OptionalExtension};
+use std::collections::HashSet;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const TRASH: &str = ".trash";
+
+/// The properties a bud's row holds, as its file writes them.
+fn properties(bud: &Bud) -> Properties {
+    Properties {
+        state: bud.state,
+        when: bud.when.clone(),
+        due: bud.due.clone(),
+        pinned: bud.pinned,
+        created: bud.created.clone(),
+        source: bud.source.clone(),
+        from: bud.from.clone(),
+        from_state: bud.from_state.clone(),
+        emoji: bud.emoji.clone(),
+        length: bud.length,
+        closed: bud.closed.clone(),
+        closed_from: bud.closed_from.clone(),
+        order: bud.order,
+    }
+}
+
+/// Whether `bud` is a child of `under`: a bud's path, a place's name, or none for the top of
+/// Everything, where finished chapters stand among the areas.
+fn is_child(bud: &Bud, under: Option<&str>) -> bool {
+    let top = bud.parent.is_none();
+    match under {
+        None => top && matches!(bud.place, Place::Everything | Place::Archive),
+        Some("Inbox") => top && bud.place == Place::Inbox,
+        Some("Archive") => top && bud.place == Place::Archive,
+        Some("Warehouse") => top && bud.place == Place::Warehouse,
+        Some(path) => bud.parent.as_deref() == Some(path),
+    }
+}
 
 /// The longest file name, in bytes, less room for a taken name's " 99", the ".md" and the dot and
 /// ".tmp" of the file [`write_atomic`] writes first.
@@ -533,20 +566,112 @@ impl Vault {
         let bud = self
             .bud(path)?
             .ok_or_else(|| Error::NoSuchBud(path.to_string()))?;
-        Ok(Properties {
-            state: bud.state,
-            when: bud.when,
-            due: bud.due,
-            pinned: bud.pinned,
-            created: bud.created,
-            source: bud.source,
-            from: bud.from,
-            from_state: bud.from_state,
-            emoji: bud.emoji,
-            length: bud.length,
-            closed: bud.closed,
-            closed_from: bud.closed_from,
+        Ok(properties(&bud))
+    }
+
+    /// Put the children of `under` in the order of `paths`: each gets `order: 1..n` in that
+    /// sequence, and only the files whose number changes are written. `under` is a bud's path,
+    /// `Inbox`, `Archive`, `Warehouse`, or none for the top of Everything, whose finished
+    /// chapters stand among the areas. A path that is gone, or not a child of `under`, is
+    /// skipped; a child left out keeps what it has. A bud that is only a folder gets its file
+    /// beside the folder, frontmatter only.
+    pub fn reorder(&mut self, paths: &[String], under: Option<&str>) -> Result<()> {
+        let mut seen = HashSet::new();
+        let mut changes = Vec::new();
+        let mut number = 0;
+        for path in paths {
+            let Some(bud) = self.bud(path)? else {
+                continue;
+            };
+            if !is_child(&bud, under) || !seen.insert(path.as_str()) {
+                continue;
+            }
+            number += 1;
+            if bud.order != Some(number) {
+                let mut props = properties(&bud);
+                props.order = Some(number);
+                changes.push((bud, props));
+            }
+        }
+        self.write_orders(changes)
+    }
+
+    /// Take `order` off every child of `under` (as in [`Vault::reorder`]), so they sort by name
+    /// again. Only the files that had it are written.
+    pub fn clear_order(&mut self, under: Option<&str>) -> Result<()> {
+        let changes = self
+            .children_of(under)?
+            .into_iter()
+            .filter(|bud| bud.order.is_some())
+            .map(|bud| {
+                let mut props = properties(&bud);
+                props.order = None;
+                (bud, props)
+            })
+            .collect();
+        self.write_orders(changes)
+    }
+
+    /// The children of `under`, as [`Vault::reorder`] reads it.
+    fn children_of(&self, under: Option<&str>) -> Result<Vec<Bud>> {
+        Ok(match under {
+            None => {
+                let mut top = self.roots(Place::Everything)?;
+                top.extend(self.roots(Place::Archive)?);
+                top
+            }
+            Some("Inbox") => self.roots(Place::Inbox)?,
+            Some("Archive") => self.roots(Place::Archive)?,
+            Some("Warehouse") => self.roots(Place::Warehouse)?,
+            Some(path) => self.children(path)?,
         })
+    }
+
+    /// Write each bud's file with its new properties, then let their rows follow in one
+    /// transaction. When a file cannot be written, the ones written before it still get their
+    /// rows and the error is returned.
+    fn write_orders(&mut self, changes: Vec<(Bud, Properties)>) -> Result<()> {
+        let mut written = Vec::with_capacity(changes.len());
+        let mut failed = None;
+        for (bud, props) in changes {
+            let file_path = if bud.path.ends_with(".md") {
+                bud.path.clone()
+            } else {
+                format!("{}.md", bud.path)
+            };
+            let absolute = self.root.join(&file_path);
+            let text = if bud.path.ends_with(".md") {
+                match std::fs::read_to_string(&absolute) {
+                    Ok(text) => text,
+                    Err(err) => {
+                        failed = Some(err);
+                        break;
+                    }
+                }
+            } else {
+                String::new()
+            };
+            let text = frontmatter::write(&text, &props);
+            if let Err(err) = write_atomic(&absolute, &text) {
+                failed = Some(err);
+                break;
+            }
+            let mtime = mtime_of(&absolute);
+            lock(&self.written).insert(file_path, mtime);
+            written.push((bud, text, props, mtime));
+        }
+        if !written.is_empty() {
+            let mut conn = lock(&self.conn);
+            let tx = conn.transaction()?;
+            for (bud, text, props, mtime) in &written {
+                crate::index_written(&tx, bud, text, Some(props), *mtime)?;
+            }
+            tx.commit()?;
+        }
+        match failed {
+            Some(err) => Err(err.into()),
+            None => Ok(()),
+        }
     }
 
     /// The bud planted from a source item, by its `from:` key (`mail:M1234`), if there is one

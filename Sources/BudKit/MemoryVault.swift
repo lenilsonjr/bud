@@ -22,7 +22,7 @@ public actor MemoryVault: Vault {
     /// either is a change to the path.
     private struct Print: Hashable {
         var record: BudRecord
-        var order: Double
+        var order: Double?
     }
 
     private var printed: [String: Print]
@@ -66,7 +66,7 @@ public actor MemoryVault: Vault {
         )
         var out: [String: Print] = [:]
         for record in records(of: tree, aliases: aliases) where out[record.path] == nil {
-            out[record.path] = Print(record: record, order: orders[record.path] ?? 0)
+            out[record.path] = Print(record: record, order: orders[record.path] ?? nil)
         }
         return out
     }
@@ -444,6 +444,11 @@ public actor MemoryVault: Vault {
     public func reorder(_ paths: [String], under parent: String?) async throws {
         let ids = paths.compactMap { try? known($0) }
         tree.reorder(ids, under: try parentID(parent))
+        save()
+    }
+
+    public func clearOrder(under parent: String?) async throws {
+        tree.clearOrder(under: try parentID(parent))
         save()
     }
 

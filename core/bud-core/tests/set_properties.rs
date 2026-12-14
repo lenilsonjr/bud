@@ -64,6 +64,7 @@ fn the_row_follows_every_property() {
         length: Some(90),
         closed: None,
         closed_from: None,
+        order: None,
     };
     vault.set_properties("Note.md", &props).unwrap();
     let bud = vault.bud("Note.md").unwrap().unwrap();

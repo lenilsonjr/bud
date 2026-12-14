@@ -78,7 +78,7 @@ extension Tree {
             kind: bud.isTodo ? .todo : .note, state: bud.state, when: bud.when, due: bud.due,
             pinned: bud.pinned, created: bud.created, source: bud.source, from: bud.from, fromState: bud.fromState, body: bud.body, place: place,
             tags: bud.tags, emoji: bud.emoji, length: bud.length, closed: bud.closed,
-            closedFrom: bud.closedFrom.map(path(of:))
+            closedFrom: bud.closedFrom.map(path(of:)), order: bud.order.map { Int($0.rounded()) }
         )
     }
 
@@ -90,7 +90,8 @@ extension Tree {
         return live + gone
     }
 
-    /// A tree from a vault's records. Siblings keep the order the records came in. A branch in the
+    /// A tree from a vault's records. Siblings take the numbers their records carry, and sort by
+    /// name without one (`Tree.siblingOrder`). A branch in the
     /// Trash is one the records place there whose parent is not in the Trash with it; `trashedAt`
     /// says when each went in, for a branch the caller has seen before. `id` names the bud at a
     /// path, so one a vault moved can keep the id it had.
@@ -106,7 +107,7 @@ extension Tree {
     public init(
         records: [BudRecord], trashedAt: (UUID) -> Date? = { _ in nil }, id: (String) -> UUID = Bud.id(forPath:)
     ) {
-        func bud(from record: BudRecord, order: Double) -> Bud {
+        func bud(from record: BudRecord) -> Bud {
             let parent: UUID
             if let up = record.parent {
                 parent = id(up)
@@ -115,7 +116,7 @@ extension Tree {
             }
             return Bud(
                 id: id(record.path), text: record.title,
-                state: record.state ?? (record.kind == .todo ? .open : nil), parent: parent, order: order,
+                state: record.state ?? (record.kind == .todo ? .open : nil), parent: parent, order: record.order.map(Double.init),
                 body: record.body, when: record.when, due: record.due, pinned: record.pinned,
                 created: record.created ?? Date(timeIntervalSince1970: 0), source: record.source,
                 from: record.from, fromState: record.fromState, tags: record.tags,
@@ -123,17 +124,11 @@ extension Tree {
                 closedFrom: record.closedFrom.map(id)
             )
         }
-        var counters: [Bool: [UUID: Double]] = [false: [:], true: [:]]
-        func next(under parent: UUID, trashed: Bool) -> Double {
-            counters[trashed]![parent, default: 0] += 1
-            return counters[trashed]![parent]!
-        }
         var live: [Bud] = []
         var gone: [Bud] = []
         for record in records {
             let isGone = record.place == .trash
-            let parent = record.parent.map(id) ?? Self.home(of: record.place)
-            let made = bud(from: record, order: next(under: parent, trashed: isGone))
+            let made = bud(from: record)
             if isGone { gone.append(made) } else { live.append(made) }
         }
         let goneIDs = Set(gone.map(\.id))
