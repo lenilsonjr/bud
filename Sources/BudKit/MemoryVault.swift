@@ -208,7 +208,7 @@ public actor MemoryVault: Vault {
         guard tree.bud(id) == nil else { throw VaultError.refused("A bud is already at \(id.uuidString)") }
         let home = try parentID(parent)
         if home == inboxID, let source {
-            tree.capture(title, source: source, id: id)
+            tree.capture(title, source: source, todo: kind == .todo, id: id)
         } else {
             tree.add(title, todo: kind == .todo, under: home, id: id)
             if let source, let i = tree.buds.firstIndex(where: { $0.id == id }) { tree.buds[i].source = source }

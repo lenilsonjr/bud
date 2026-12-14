@@ -1125,28 +1125,41 @@ public final class BudStore: ObservableObject {
         #endif
     }
 
-    /// Captures one line into the Inbox and offers to take it back, saying so with `message`. A
-    /// blank line captures nothing.
+    /// Captures one line into the Inbox, a note or an open to-do, and offers to take it back,
+    /// saying so with `message`; a nil message captures quietly. A blank line captures nothing.
     @discardableResult
-    public func capture(_ text: String, source: String = BudStore.platformSource, message: String = "Captured to the Inbox") -> Bud? {
+    public func capture(
+        _ text: String, source: String = BudStore.platformSource, todo: Bool = false, created: Date? = nil,
+        message: String? = "Captured to the Inbox"
+    ) -> Bud? {
         dayChanged()
         let line = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !line.isEmpty else { return nil }
         var captured: Bud?
-        commit { captured = $0.capture(line, source: source, created: now) }
+        commit { captured = $0.capture(line, source: source, todo: todo, created: created ?? now) }
         guard let captured else { return nil }
         let id = captured.id
         write("capture \(line)") { [self] vault in
             let path = try await vault.create(
-                parent: vault.inboxPath, title: line, kind: .note, source: source, preferredPath: id.uuidString
+                parent: vault.inboxPath, title: line, kind: todo ? .todo : .note, source: source, preferredPath: id.uuidString
             )
             book.learn(id, at: path)
         }
         lastPlanted = Planted(id: id, at: now)
-        toasts.show(Undoable(message: message) { [weak self] in
-            Task { @MainActor in self?.remove(id) }
-        })
+        if let message {
+            toasts.show(Undoable(message: message) { [weak self] in
+                Task { @MainActor in self?.remove(id) }
+            })
+        }
         return captured
+    }
+
+    /// A line from the watch: an open to-do in the Inbox with no `when`, carrying the watch's
+    /// word and the instant it was said. The toast shows only when `announce`, as when the app
+    /// is in front.
+    @discardableResult
+    public func capture(_ line: WatchLine, announce: Bool) -> Bud? {
+        capture(line.text, source: WatchLine.source, todo: true, created: line.at, message: announce ? "Added to the Inbox" : nil)
     }
 
     /// A line from the ⌥Space panel, onto today's page: a to-do when asked or typed as one,

@@ -97,13 +97,15 @@ public enum PlaceText {
 /// The word a capture carries for its device, and the name a person calls that device by: one
 /// table for the Inbox's rows and the device's own name.
 public enum CaptureSource {
-    /// "Mac", "iPad", "iPhone" or "TV"; a word this table does not know reads as it was recorded.
+    /// "Mac", "iPad", "iPhone", "TV" or "Apple Watch"; a word this table does not know reads as it
+    /// was recorded.
     public static func deviceName(_ source: String) -> String {
         switch source.lowercased() {
         case "mac": return "Mac"
         case "ipad": return "iPad"
         case "iphone": return "iPhone"
         case "tv": return "TV"
+        case "watch": return "Apple Watch"
         default: return source
         }
     }

@@ -37,6 +37,7 @@ final class PlacePageTests: XCTestCase {
         XCTAssertEqual(PlaceText.captureCaption(source: "iphone", time: "09:14"), "from iPhone · 09:14")
         XCTAssertEqual(PlaceText.captureCaption(source: "mac", time: "08:10"), "from Mac · 08:10")
         XCTAssertEqual(PlaceText.captureCaption(source: "tv", time: "08:10"), "from TV · 08:10")
+        XCTAssertEqual(PlaceText.captureCaption(source: "watch", time: "08:10"), "from Apple Watch · 08:10")
         XCTAssertEqual(CaptureSource.deviceName("share"), "share", "An unknown word reads as recorded")
         XCTAssertEqual(PlaceText.captureCaption(source: "ipad", time: "08:10"), "from iPad · 08:10")
         XCTAssertEqual(PlaceText.captureCaption(source: nil, time: "21:05"), "21:05")
