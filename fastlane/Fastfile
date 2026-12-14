@@ -26,7 +26,8 @@ PROJECT        = "Bud.xcodeproj"
 # Profile names exactly as scripts/bootstrap-signing.py creates them. PROVISIONING_PROFILE_SPECIFIER and
 # the export options both key off this hash, so it is the single place they are spelled.
 PROFILE_NAMES = {
-  ios: "Bud iOS App Store", watch: "Bud watchOS App Store", mac: "Bud macOS App Store", tvos: "Bud tvOS App Store"
+  ios: "Bud iOS App Store", watch: "Bud watchOS App Store", mac: "Bud macOS App Store", tvos: "Bud tvOS App Store",
+  widgets: "Bud widgets App Store"
 }.freeze
 
 # The watch app ships inside the iOS app under its own bundle id, so it signs with a profile of its own.
@@ -108,6 +109,8 @@ def export_options_for(platform)
     provisioningProfiles: { APP_IDENTIFIER => PROFILE_NAMES.fetch(platform) }
   }
   o[:provisioningProfiles][WATCH_IDENTIFIER] = PROFILE_NAMES[:watch] if platform == :ios   # the embedded watch app
+  # The iPhone app carries the widgets' extension, signed with a profile of its own.
+  o[:provisioningProfiles]["#{APP_IDENTIFIER}.widgets"] = PROFILE_NAMES[:widgets] if platform == :ios
   o[:installerSigningCertificate] = mac_installer_cert if platform == :mac   # signs the .pkg
   o
 end
