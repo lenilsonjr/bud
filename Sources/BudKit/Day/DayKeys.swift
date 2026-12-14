@@ -28,15 +28,15 @@ public enum DayKeys {
     /// Whether a list of to-dos that shares its ring with other lists, as the To-dos view's
     /// groups do, takes the keyboard for `cause`: only the list that holds the ringed line, `ring`
     /// among its `own` lines, so the lists never fight over it. With no ring, the one that takes
-    /// keys on showing answers a call for them.
+    /// keys on showing takes it as it shows or is asked; with one, the list holding it does, also
+    /// as it shows again.
     public static func sharedListTakesKeys(
         _ cause: ListKeyCause, ring: String?, own: [String], takesKeys: Bool, paused: Bool
     ) -> Bool {
         guard !paused else { return false }
         let mine = ring.map(own.contains) ?? false
         switch cause {
-        case .appearing: return takesKeys && (ring == nil || mine)
-        case .asked: return mine || (ring == nil && takesKeys)
+        case .appearing, .asked: return mine || (ring == nil && takesKeys)
         case .ringed(let onALine): return onALine && mine
         }
     }

@@ -154,6 +154,12 @@ final class DayKeysTests: XCTestCase {
         let first = ["/a", "/b"], second = ["/c"]
         XCTAssertTrue(DayKeys.sharedListTakesKeys(.appearing, ring: nil, own: first, takesKeys: true, paused: false))
         XCTAssertFalse(DayKeys.sharedListTakesKeys(.appearing, ring: nil, own: second, takesKeys: false, paused: false))
+        XCTAssertTrue(
+            DayKeys.sharedListTakesKeys(.appearing, ring: "/c", own: second, takesKeys: false, paused: false),
+            "A group shown again while it holds the ring takes the keyboard")
+        XCTAssertFalse(
+            DayKeys.sharedListTakesKeys(.appearing, ring: "/c", own: first, takesKeys: true, paused: false),
+            "The first group leaves it to the ring's group")
         XCTAssertTrue(DayKeys.sharedListTakesKeys(.ringed(true), ring: "/c", own: second, takesKeys: false, paused: false))
         XCTAssertFalse(DayKeys.sharedListTakesKeys(.ringed(true), ring: "/c", own: first, takesKeys: true, paused: false))
         XCTAssertTrue(DayKeys.sharedListTakesKeys(.asked, ring: "/c", own: second, takesKeys: false, paused: false), "The ring's list answers")

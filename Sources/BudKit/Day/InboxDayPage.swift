@@ -44,12 +44,7 @@ struct InboxDayPage: View {
             guard now?.command == .newTodo, now?.bud == nil, store.newTodoTarget == .inboxLine else { return }
             // A ringed line in the list that has the keyboard: the new to-do goes right after it,
             // in the Inbox with no day, as Today's ⌘N does.
-            let lines = TodoList.lines(ids, store: store, focus: focus).1
-            let place = DayKeys.newPlace(
-                ring: focus.selected, listHasKeys: focus.listHasKeys || focus.editing != nil, lines: lines.map(\.id))
-            if case .after(let ring) = place, let line = lines.first(where: { $0.id == ring }) {
-                TodoList.add(after: line, store: store, focus: focus)
-            } else {
+            if !TodoList.addAfterRing(TodoList.lines(ids, store: store, focus: focus).1, store: store, focus: focus) {
                 wantsAddLine = true
             }
         }
