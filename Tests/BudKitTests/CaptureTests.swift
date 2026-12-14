@@ -53,7 +53,7 @@ final class CaptureStoreVaultTests: XCTestCase {
 
     func testAPlainLineIsAnOpenToDoInTheInboxWithNoDay() async throws {
         let (store, vault) = try await loaded()
-        let before = SidebarItem.count(of: .inbox, in: store.tree)
+        let before = SidebarItem.count(of: .inbox, in: store.tree) ?? 0
         let bud = try XCTUnwrap(store.capture(CaptureRelay.Line(text: "Ask about the spring fair", from: "Safari", source: "mac")))
         XCTAssertEqual(bud.parent, inboxID)
         XCTAssertTrue(bud.isTodo)
