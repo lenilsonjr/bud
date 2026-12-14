@@ -55,6 +55,37 @@ final class InboxListTests: XCTestCase {
         XCTAssertEqual(tree.day(on: now).map(\.id), [typed.id], "It is on Today")
     }
 
+    func testANoteStaysInTheInboxWhateverItsWhen() {
+        var tree = Tree()
+        let note = tree.capture("Paper samples", source: "mac", created: now)
+        tree.setWhen(note.id, now)
+        XCTAssertEqual(tree.inboxWaiting().map(\.id), [note.id], "A note has no day to go to")
+        XCTAssertEqual(tree.inboxWaitingCount(), 1)
+        XCTAssertEqual(tree.day(on: now), [], "And no day lists it")
+    }
+
+    func testTheCountMatchesTheList() {
+        var tree = Tree.seed(now: now)
+        let todo = tree.add("Call the printer", todo: true, under: inboxID, created: now)
+        tree.add("Choose the paper weight", todo: true, under: inboxID, created: now)
+        _ = tree.close(todo.id, cascade: false)
+        XCTAssertEqual(tree.inboxWaitingCount(), tree.inboxWaiting().count)
+        XCTAssertEqual(tree.inboxWaitingCount(), 3)
+    }
+
+    func testANotesCardShowsNoDayParts() throws {
+        var tree = Tree()
+        let note = tree.capture("Paper samples", source: "mac", created: now)
+        let todo = tree.add("Call the printer", todo: true, under: inboxID, created: now)
+        let lookup = TodoLookup(tree)
+        let kinds = { (bud: Bud) in
+            TodoCardPart.parts(for: bud, row: TodoRowParts(bud, in: lookup, mixesAreas: false, now: self.now), now: self.now).map(\.kind)
+        }
+        XCTAssertEqual(kinds(note), [.tags, .area, .link], "No When, Deadline or repeat on a note")
+        XCTAssertEqual(kinds(todo), TodoCardPart.Kind.allCases)
+        XCTAssertFalse(TodoRowParts(note, in: lookup, mixesAreas: false, now: now).todo, "Its row draws no box")
+    }
+
     func testOnlyTheInboxRowCarriesACount() {
         let seed = Tree.seed(now: now)
         for item in SidebarItem.items(in: seed) where item != .inbox {
@@ -94,6 +125,19 @@ final class InboxListStoreTests: XCTestCase {
         XCTAssertEqual(store.inboxList.first?.id, added.id)
         XCTAssertEqual(store.toasts.current?.action.message, "Added to the Inbox")
         XCTAssertNil(store.addToInbox("   "), "A blank line adds nothing")
+    }
+
+    func testADropOnTheInboxRowMovesABudInAndTakesItsDayOff() throws {
+        let store = sidebarStore()
+        let area = try XCTUnwrap(SidebarItem.areas(in: store.tree).first).id
+        let todo = try XCTUnwrap(store.add("Order the sticker proofs", todo: true, under: area))
+        store.planToday(todo.id)
+        XCTAssertTrue(store.fileInInbox(todo.id))
+        XCTAssertEqual(store.tree.bud(todo.id)?.parent, inboxID)
+        XCTAssertNil(store.tree.bud(todo.id)?.when)
+        XCTAssertEqual(store.inboxList.first?.id, todo.id)
+        XCTAssertEqual(store.toasts.current?.action.message, "Moved to the Inbox")
+        XCTAssertFalse(store.fileInInbox(todo.id), "Already there with no day")
     }
 
     func testMoveToTakesABudOut() throws {

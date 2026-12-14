@@ -55,11 +55,23 @@ extension Tree {
         comesFirst(a, before: b) || (!comesFirst(b, before: a) && tie(a, b))
     }
 
-    /// What the Inbox page lists: the buds right in the Inbox that are open, a note counting as
-    /// open, and have no `when`, newest first. A day, an area or a project, Done or the Trash
-    /// takes a bud out; what sits inside one of them stays with it.
+    /// What the Inbox page lists: the buds right in the Inbox that are open, newest first: every
+    /// note, which has no day to go to and counts as open, and the to-dos with no `when`. A day,
+    /// an area or a project, Done or the Trash takes a bud out; what sits inside one of them
+    /// stays with it.
     public func inboxWaiting() -> [Bud] {
-        children(of: inboxID).filter { !$0.isDone && $0.when == nil }.sorted(by: Self.newestFirst)
+        children(of: inboxID).filter(Self.waitsInInbox).sorted(by: Self.newestFirst)
+    }
+
+    /// How many buds `inboxWaiting` lists, counted without sorting them.
+    public func inboxWaitingCount() -> Int {
+        children(of: inboxID).reduce(0) { $0 + (Self.waitsInInbox($1) ? 1 : 0) }
+    }
+
+    /// Whether a bud right in the Inbox stays on its page: a note always, a to-do while open
+    /// with no `when`.
+    static func waitsInInbox(_ bud: Bud) -> Bool {
+        bud.isTodo ? bud.state == .open && bud.when == nil : true
     }
 
     /// Newest created first, then the core's tie break.

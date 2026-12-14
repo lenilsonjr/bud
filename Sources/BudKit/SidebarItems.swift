@@ -11,16 +11,19 @@ public enum SidebarItem: Hashable, Sendable {
     case area(UUID)
     case archive
 
+    /// The rows above the areas, in their order.
+    public static let views: [SidebarItem] = [.today, .inbox, .calendar, .projects]
+
     /// Every row in the order the sidebar draws them.
     public static func items(in tree: Tree) -> [SidebarItem] {
-        [.today, .inbox, .calendar, .projects] + areas(in: tree).map { .area($0.id) } + [.archive]
+        views + areas(in: tree).map { .area($0.id) } + [.archive]
     }
 
     /// The number a row shows at its end: what is in the Inbox, `Tree.inboxWaiting`. Nil at
     /// zero and for every other row.
     public static func count(of item: SidebarItem, in tree: Tree) -> Int? {
         guard item == .inbox else { return nil }
-        let count = tree.inboxWaiting().count
+        let count = tree.inboxWaitingCount()
         return count > 0 ? count : nil
     }
 
