@@ -973,7 +973,7 @@ fn reorder_at_the_top_numbers_the_areas() {
 fn clear_order_takes_the_numbers_off_and_leaves_the_rest() {
     let (mut vault, dir, _index) = vault_with(&LEVEL);
     let glue = read(dir.path(), "Studio/Glue.md");
-    vault.clear_order(Some("Studio.md")).unwrap();
+    vault.clear_order(Some("Studio.md"), None).unwrap();
     assert_eq!(
         read(dir.path(), "Studio/Ink.md"),
         "---\ntags: [print]\n---\nInk body\n"
@@ -987,5 +987,42 @@ fn clear_order_takes_the_numbers_off_and_leaves_the_rest() {
     for bud in vault.children("Studio.md").unwrap() {
         assert_eq!(bud.order, None, "{}", bud.path);
     }
+    assert_matches_rescan(&mut vault);
+}
+
+#[test]
+fn reorder_keeps_an_edit_made_on_disk_since_the_last_scan() {
+    let (mut vault, dir, _index) = vault_with(&LEVEL);
+    // Closed in another editor; the index has not read it yet.
+    std::fs::write(
+        dir.path().join("Studio/Glue.md"),
+        "---\nstate: done\n---\nGlue body, edited\n",
+    )
+    .unwrap();
+    let paths = ["Studio/Glue.md", "Studio/Ink.md"].map(String::from);
+    vault.reorder(&paths, Some("Studio.md")).unwrap();
+    assert_eq!(
+        read(dir.path(), "Studio/Glue.md"),
+        "---\nstate: done\norder: 1\n---\nGlue body, edited\n"
+    );
+    let glue = vault.bud("Studio/Glue.md").unwrap().unwrap();
+    assert!(
+        glue.is_done(),
+        "the row follows the file, not the other way"
+    );
+    assert_matches_rescan(&mut vault);
+}
+
+#[test]
+fn clear_order_can_take_the_number_off_some_children_only() {
+    let (mut vault, dir, _index) = vault_with(&LEVEL);
+    let paper = read(dir.path(), "Studio/Paper.md");
+    let only = ["Studio/Ink.md".to_string()];
+    vault.clear_order(Some("Studio.md"), Some(&only)).unwrap();
+    assert_eq!(
+        read(dir.path(), "Studio/Ink.md"),
+        "---\ntags: [print]\n---\nInk body\n"
+    );
+    assert_eq!(read(dir.path(), "Studio/Paper.md"), paper);
     assert_matches_rescan(&mut vault);
 }

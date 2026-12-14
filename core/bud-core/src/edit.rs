@@ -570,8 +570,9 @@ impl Vault {
     }
 
     /// Put the children of `under` in the order of `paths`: each gets `order: 1..n` in that
-    /// sequence, and only the files whose number changes are written. `under` is a bud's path,
-    /// `Inbox`, `Archive`, `Warehouse`, or none for the top of Everything, whose finished
+    /// sequence, and only the files whose number changes are written, each with only its
+    /// `order` line changed: what else the file says stays as it is on disk. `under` is a bud's
+    /// path, `Inbox`, `Archive`, `Warehouse`, or none for the top of Everything, whose finished
     /// chapters stand among the areas. A path that is gone, or not a child of `under`, is
     /// skipped; a child left out keeps what it has. A bud that is only a folder gets its file
     /// beside the folder, frontmatter only.
@@ -587,27 +588,20 @@ impl Vault {
                 continue;
             }
             number += 1;
-            if bud.order != Some(number) {
-                let mut props = properties(&bud);
-                props.order = Some(number);
-                changes.push((bud, props));
-            }
+            changes.push((bud, Some(number)));
         }
         self.write_orders(changes)
     }
 
-    /// Take `order` off every child of `under` (as in [`Vault::reorder`]), so they sort by name
-    /// again. Only the files that had it are written.
-    pub fn clear_order(&mut self, under: Option<&str>) -> Result<()> {
+    /// Take `order` off the children of `under` (as in [`Vault::reorder`]), so they sort by name
+    /// again: every child, or only the ones `only` names. Only the files that have it are
+    /// written.
+    pub fn clear_order(&mut self, under: Option<&str>, only: Option<&[String]>) -> Result<()> {
         let changes = self
             .children_of(under)?
             .into_iter()
-            .filter(|bud| bud.order.is_some())
-            .map(|bud| {
-                let mut props = properties(&bud);
-                props.order = None;
-                (bud, props)
-            })
+            .filter(|bud| only.is_none_or(|paths| paths.contains(&bud.path)))
+            .map(|bud| (bud, None))
             .collect();
         self.write_orders(changes)
     }
@@ -627,38 +621,41 @@ impl Vault {
         })
     }
 
-    /// Write each bud's file with its new properties, then let their rows follow in one
-    /// transaction. When a file cannot be written, the ones written before it still get their
-    /// rows and the error is returned.
-    fn write_orders(&mut self, changes: Vec<(Bud, Properties)>) -> Result<()> {
+    /// Set `order` on each bud's file as its own frontmatter reads it, so an edit made on disk
+    /// since the last scan is kept, then let their rows follow in one transaction. A file whose
+    /// number is already the one wanted is not written. When a file cannot be read or written,
+    /// the ones written before it still get their rows and the error is returned.
+    fn write_orders(&mut self, changes: Vec<(Bud, Option<i64>)>) -> Result<()> {
         let mut written = Vec::with_capacity(changes.len());
         let mut failed = None;
-        for (bud, props) in changes {
-            let file_path = if bud.path.ends_with(".md") {
-                bud.path.clone()
-            } else {
-                format!("{}.md", bud.path)
-            };
-            let absolute = self.root.join(&file_path);
+        for (bud, order) in changes {
             let text = if bud.path.ends_with(".md") {
-                match std::fs::read_to_string(&absolute) {
+                match std::fs::read_to_string(self.root.join(&bud.path)) {
                     Ok(text) => text,
                     Err(err) => {
-                        failed = Some(err);
+                        failed = Some(err.into());
                         break;
                     }
                 }
             } else {
                 String::new()
             };
-            let text = frontmatter::write(&text, &props);
-            if let Err(err) = write_atomic(&absolute, &text) {
-                failed = Some(err);
-                break;
+            let mut props = frontmatter::split(&text)
+                .0
+                .map(frontmatter::parse)
+                .unwrap_or_default();
+            if props.order == order {
+                continue;
             }
-            let mtime = mtime_of(&absolute);
-            lock(&self.written).insert(file_path, mtime);
-            written.push((bud, text, props, mtime));
+            props.order = order;
+            let text = frontmatter::write(&text, &props);
+            match self.put_file(&bud.path, &text) {
+                Ok(mtime) => written.push((bud, text, props, mtime)),
+                Err(err) => {
+                    failed = Some(err);
+                    break;
+                }
+            }
         }
         if !written.is_empty() {
             let mut conn = lock(&self.conn);
@@ -669,7 +666,7 @@ impl Vault {
             tx.commit()?;
         }
         match failed {
-            Some(err) => Err(err.into()),
+            Some(err) => Err(err),
             None => Ok(()),
         }
     }

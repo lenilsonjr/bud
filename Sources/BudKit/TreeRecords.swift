@@ -78,8 +78,15 @@ extension Tree {
             kind: bud.isTodo ? .todo : .note, state: bud.state, when: bud.when, due: bud.due,
             pinned: bud.pinned, created: bud.created, source: bud.source, from: bud.from, fromState: bud.fromState, body: bud.body, place: place,
             tags: bud.tags, emoji: bud.emoji, length: bud.length, closed: bud.closed,
-            closedFrom: bud.closedFrom.map(path(of:)), order: bud.order.map { Int($0.rounded()) }
+            closedFrom: bud.closedFrom.map(path(of:)), order: bud.order.map(Self.whole)
         )
+    }
+
+    /// A number as a record holds it: the nearest whole one, held within `Int`'s range.
+    static func whole(_ order: Double) -> Int {
+        if order >= Double(Int.max) { return .max }
+        if order <= Double(Int.min) { return .min }
+        return Int(order.rounded())
     }
 
     /// Every bud as a record: Everything's tree in reading order, then the Inbox, the Warehouse,
@@ -91,7 +98,7 @@ extension Tree {
     }
 
     /// A tree from a vault's records. Siblings take the numbers their records carry, and sort by
-    /// name without one (`Tree.siblingOrder`). A branch in the
+    /// name without one (`SiblingKey`). A branch in the
     /// Trash is one the records place there whose parent is not in the Trash with it; `trashedAt`
     /// says when each went in, for a branch the caller has seen before. `id` names the bud at a
     /// path, so one a vault moved can keep the id it had.

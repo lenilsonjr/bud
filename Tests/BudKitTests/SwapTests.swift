@@ -89,9 +89,9 @@ final class SwapTests: XCTestCase {
             "The numbered ones first, in their numbers"
         )
         let added = t.add("Chard", todo: false, under: rootID)
-        XCTAssertEqual(added.order, 3, "A level with numbers gives the next one")
-        XCTAssertEqual(t.children(of: rootID).map(\.text).prefix(3), ["Mint", "zinnia", "Chard"])
-        XCTAssertEqual(t.clearOrder(under: rootID), [ids["Mint"]!, ids["zinnia"]!, added.id])
+        XCTAssertNil(added.order, "Numbered in part: a new bud sorts by name")
+        XCTAssertEqual(t.children(of: rootID).map(\.text).prefix(4), ["Mint", "zinnia", "Apple", "basil"])
+        XCTAssertEqual(t.clearOrder(under: rootID), [ids["Mint"]!, ids["zinnia"]!])
         XCTAssertEqual(t.children(of: rootID).first?.text, "Apple")
         XCTAssertNil(t.add("Sage", todo: false, under: rootID).order, "A level by name stays by name")
     }
@@ -131,15 +131,88 @@ final class SwapTests: XCTestCase {
         }
         let byName = try await top()
         XCTAssertEqual(byName, ["Attic", "Pantry", "Studio"])
+        try await vault.reorder([paths[2], UUID().uuidString, paths[0]], under: nil)
+        let part = try await vault.snapshot().map(\.order)
+        XCTAssertEqual(part, [1, 2, nil], "Only the paths given are numbered")
         try await vault.reorder([paths[2], UUID().uuidString, paths[0], paths[1]], under: nil)
         let records = try await vault.snapshot()
         XCTAssertEqual(records.map(\.order), [1, 2, 3], "Numbered from 1, a path that is gone skipped")
         let manual = try await top()
         XCTAssertEqual(manual, ["Studio", "Pantry", "Attic"])
+        try await vault.clearOrder(under: nil, only: [paths[0]])
+        let some = try await vault.snapshot().map(\.order)
+        XCTAssertEqual(some, [1, 3, nil], "Pantry alone loses its number")
         try await vault.clearOrder(under: nil)
         let unnumbered = try await vault.snapshot().map(\.order)
         XCTAssertEqual(unnumbered, [nil, nil, nil])
         let cleared = try await top()
         XCTAssertEqual(cleared, ["Attic", "Pantry", "Studio"])
+    }
+
+    // MARK: The numbered part of a level
+
+    private func level(_ names: [String]) -> (Tree, [UUID]) {
+        var t = Tree()
+        let ids = names.map { t.add($0, todo: false, under: rootID).id }
+        return (t, ids)
+    }
+
+    private func orders(_ t: Tree) -> [Double?] { t.children(of: rootID).map(\.order) }
+
+    func testATradeNumbersOnlyThePartOfTheLevelItReaches() {
+        var (t, ids) = level(["Attic", "Barn", "Cellar", "Dock", "Eaves"])
+        XCTAssertTrue(t.swap(ids[2], ids[1]), "Move Cellar earlier")
+        XCTAssertEqual(t.children(of: rootID).map(\.text), ["Attic", "Cellar", "Barn", "Dock", "Eaves"])
+        XCTAssertEqual(orders(t), [1, 2, 3, nil, nil], "Numbered through the farther of the two")
+        XCTAssertTrue(t.swap(ids[0], ids[2]), "Inside the numbered part")
+        XCTAssertEqual(t.children(of: rootID).map(\.text), ["Cellar", "Attic", "Barn", "Dock", "Eaves"])
+        XCTAssertEqual(orders(t), [1, 2, 3, nil, nil])
+        XCTAssertTrue(t.swap(ids[1], ids[4]), "Reaching past it grows it")
+        XCTAssertEqual(t.children(of: rootID).map(\.text), ["Cellar", "Attic", "Eaves", "Dock", "Barn"])
+        XCTAssertEqual(orders(t), [1, 2, 3, 4, 5])
+    }
+
+    func testANewBudTakesTheNextNumberOnlyInALevelNumberedAllThrough() {
+        var (t, ids) = level(["Attic", "Barn", "Cellar"])
+        t.number([ids[1]], under: rootID)
+        XCTAssertNil(t.add("Annex", todo: false, under: rootID).order, "Part by hand, part by name: by name")
+        XCTAssertEqual(t.children(of: rootID).map(\.text), ["Barn", "Annex", "Attic", "Cellar"])
+        var manual = Tree()
+        let all = ["Attic", "Barn"].map { manual.add($0, todo: false, under: rootID).id }
+        manual.number(all.reversed(), under: rootID)
+        XCTAssertEqual(manual.add("Annex", todo: false, under: rootID).order, 3)
+        XCTAssertEqual(manual.children(of: rootID).map(\.text), ["Barn", "Attic", "Annex"])
+    }
+
+    func testPlacingABudNumbersThroughWhereItLands() {
+        var (t, ids) = level(["Attic", "Barn", "Cellar", "Dock"])
+        let made = t.add("New to-do", todo: true, under: rootID)
+        t.place(made.id, after: ids[0])
+        XCTAssertEqual(t.children(of: rootID).map(\.text), ["Attic", "New to-do", "Barn", "Cellar", "Dock"])
+        XCTAssertEqual(orders(t), [1, 2, nil, nil, nil])
+    }
+
+    func testNumbersInNamesReadByTheirValue() {
+        let (t, _) = level(["Week 10", "Week 9", "week 1"])
+        XCTAssertEqual(t.children(of: rootID).map(\.text), ["week 1", "Week 9", "Week 10"])
+    }
+
+    func testOrdersComeBackAsTheyWere() {
+        var (t, ids) = level(["Attic", "Barn", "Cellar"])
+        let before = t.orders(under: rootID)
+        XCTAssertTrue(t.swap(ids[2], ids[0]))
+        t.setOrders(before, under: rootID)
+        XCTAssertEqual(orders(t), [nil, nil, nil])
+        XCTAssertEqual(t.children(of: rootID).map(\.text), ["Attic", "Barn", "Cellar"])
+        t.number([ids[1], ids[0]], under: rootID)
+        t.clearOrder([ids[1]], under: rootID)
+        XCTAssertEqual(t.children(of: rootID).map(\.text), ["Attic", "Barn", "Cellar"])
+        XCTAssertEqual(t.bud(ids[0])?.order, 2)
+    }
+
+    func testARecordHoldsAnyNumberAFileCarries() {
+        XCTAssertEqual(Tree.whole(3), 3)
+        XCTAssertEqual(Tree.whole(9.3e18), .max)
+        XCTAssertEqual(Tree.whole(-9.3e18), .min)
     }
 }

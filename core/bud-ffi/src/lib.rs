@@ -908,9 +908,10 @@ impl Vault {
         Ok(self.core().reorder(&paths, under.as_deref())?)
     }
 
-    /// Takes the numbers off every child of `under`, so they sort by name.
-    pub fn clear_order(&self, under: Option<String>) -> Result<()> {
-        Ok(self.core().clear_order(under.as_deref())?)
+    /// Takes the numbers off the children of `under`, so they sort by name: every child, or
+    /// only the ones `only` names.
+    pub fn clear_order(&self, under: Option<String>, only: Option<Vec<String>>) -> Result<()> {
+        Ok(self.core().clear_order(under.as_deref(), only.as_deref())?)
     }
 
     /// The day to do the bud (`YYYY-MM-DD`), or a moment with its offset

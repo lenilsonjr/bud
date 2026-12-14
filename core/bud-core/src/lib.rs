@@ -449,21 +449,28 @@ impl Vault {
         let bud = self
             .bud(path)?
             .ok_or_else(|| Error::NoSuchBud(path.to_string()))?;
-        let is_folder = !path.ends_with(".md");
-        let file_path = if is_folder {
-            format!("{path}.md")
-        } else {
-            path.to_string()
-        };
-        let absolute = self.root.join(&file_path);
-        edit::write_atomic(&absolute, written)?;
-        let mtime = edit::mtime_of(&absolute);
-        lock(&self.written).insert(file_path.clone(), mtime);
+        let mtime = self.put_file(path, written)?;
         let mut conn = lock(&self.conn);
         let tx = conn.transaction()?;
         index_written(&tx, &bud, written, props, mtime)?;
         tx.commit()?;
         Ok(())
+    }
+
+    /// Write `written` as the whole text of the file of the bud at `path`, `Name.md` beside the
+    /// folder for a bud that is only a folder, and note it as this vault's own write so the
+    /// watcher skips its echo. Returns the file's modification time; the row is the caller's.
+    pub(crate) fn put_file(&self, path: &str, written: &str) -> Result<i64> {
+        let file_path = if path.ends_with(".md") {
+            path.to_string()
+        } else {
+            format!("{path}.md")
+        };
+        let absolute = self.root.join(&file_path);
+        edit::write_atomic(&absolute, written)?;
+        let mtime = edit::mtime_of(&absolute);
+        lock(&self.written).insert(file_path, mtime);
+        Ok(mtime)
     }
 
     /// The bud's file as it is on disk, front matter and body. A bud that is only a folder has

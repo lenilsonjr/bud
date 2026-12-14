@@ -1756,34 +1756,37 @@ final class StoreVaultTests: XCTestCase {
 
     // MARK: The order of a level
 
-    /// Move earlier lands in the vault: a store read again over it, as after a relaunch, has the
-    /// same order, and Undo lands the old one there too.
+    /// Move earlier lands in the vault, numbering the level only as far as the move reaches: a
+    /// store read again over it, as after a relaunch, has the same order, and Undo takes the
+    /// numbers off again, there too.
     func testMoveEarlierLandsInTheVaultSurvivesAReloadAndUndoLandsTheOldOrder() async throws {
         let vault = MemoryVault(tree: Tree())
-        for name in ["Studio", "Attic", "Pantry"] {
+        for name in ["Studio", "Attic", "Pantry", "Cellar"] {
             _ = try await vault.create(parent: nil, title: name, kind: .note, source: nil, preferredPath: nil)
         }
         let store = BudStore(vault: vault)
         await store.reload()
         await store.started()
         let areas = store.tree.children(of: rootID)
-        XCTAssertEqual(areas.map(\.text), ["Attic", "Pantry", "Studio"], "No numbers: by name")
+        XCTAssertEqual(areas.map(\.text), ["Attic", "Cellar", "Pantry", "Studio"], "No numbers: by name")
         XCTAssertTrue(store.shift(areas[2].id, by: -1))
         XCTAssertEqual(store.toasts.current?.action.message, "Moved earlier")
         await store.settle()
         let numbers = try await vault.snapshot().map(\.order)
-        XCTAssertEqual(numbers, [1, 2, 3], "The whole level is numbered")
+        XCTAssertEqual(numbers, [1, 2, 3, nil], "Numbered through the farther of the two, the rest by name")
 
         let relaunched = BudStore(vault: vault)
         await relaunched.reload()
-        XCTAssertEqual(relaunched.tree.children(of: rootID).map(\.text), ["Attic", "Studio", "Pantry"])
+        XCTAssertEqual(relaunched.tree.children(of: rootID).map(\.text), ["Attic", "Pantry", "Cellar", "Studio"])
 
         store.toasts.current?.action.undo?()
-        await until { store.tree.children(of: rootID).map(\.text) == ["Attic", "Pantry", "Studio"] }
+        await until { store.tree.children(of: rootID).map(\.text) == ["Attic", "Cellar", "Pantry", "Studio"] }
         await store.settle()
+        let cleared = try await vault.snapshot().map(\.order)
+        XCTAssertEqual(cleared, [nil, nil, nil, nil], "Undo takes off the numbers the move gave")
         let again = BudStore(vault: vault)
         await again.reload()
-        XCTAssertEqual(again.tree.children(of: rootID).map(\.text), ["Attic", "Pantry", "Studio"])
+        XCTAssertEqual(again.tree.children(of: rootID).map(\.text), ["Attic", "Cellar", "Pantry", "Studio"])
     }
 
     /// A bud planted in a level put in order by hand takes the next number, in the vault too.
