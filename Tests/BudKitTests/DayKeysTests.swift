@@ -113,6 +113,55 @@ final class DayKeysTests: XCTestCase {
         }
     }
 
+    func testARingedToDoKeepsTheListsKeysAndTheAreaKeepsUpALevelAndTheGallery() {
+        for key in [Key(.downArrow), Key(.upArrow), Key(.return), Key(.downArrow, .command), Key(.delete, .command), Key(.space)] {
+            XCTAssertNil(DayKeys.areaAction(for: key, gallery: false, ringed: true, in: keys), "\(key) is the list's")
+            XCTAssertEqual(
+                DayKeys.areaAction(for: key, gallery: false, ringed: false, in: keys), DayKeys.areaAction(for: key, gallery: false, in: keys),
+                "With no ring the rows keep \(key)")
+        }
+        XCTAssertEqual(DayKeys.areaAction(for: Key(.upArrow, .command), gallery: false, ringed: true, in: keys), .up)
+        XCTAssertEqual(DayKeys.areaAction(for: Key(.rightArrow), gallery: true, ringed: true, in: keys), .step(1))
+        XCTAssertEqual(DayKeys.areaAction(for: Key(.leftArrow), gallery: true, ringed: true, in: keys), .step(-1))
+        XCTAssertNil(DayKeys.areaAction(for: Key(.delete, .command), gallery: true, ringed: true, in: keys))
+    }
+
+    func testOneSelectionStepsThroughAnAreasToDosThenItsRows() {
+        let todos = ["/a", "/b"], rows = ["folder", "file"]
+        XCTAssertEqual(DayKeys.areaStep(row: nil, ring: nil, by: 1, todos: todos, rows: rows), .ring("/a"), "Down from the top rings the first to-do")
+        XCTAssertEqual(DayKeys.areaStep(row: nil, ring: "/a", by: 1, todos: todos, rows: rows), .ring("/b"))
+        XCTAssertEqual(DayKeys.areaStep(row: nil, ring: "/b", by: 1, todos: todos, rows: rows), .row("folder"), "Past the last to-do, the first row")
+        XCTAssertEqual(DayKeys.areaStep(row: "folder", ring: nil, by: -1, todos: todos, rows: rows), .ring("/b"), "Up from the first row, the last to-do")
+        XCTAssertEqual(DayKeys.areaStep(row: "folder", ring: nil, by: 1, todos: todos, rows: rows), .row("file"))
+        XCTAssertEqual(DayKeys.areaStep(row: "file", ring: nil, by: 1, todos: todos, rows: rows), .row("file"), "Held at the end")
+        XCTAssertEqual(DayKeys.areaStep(row: nil, ring: "/a", by: -1, todos: todos, rows: rows), .ring("/a"), "Held at the top")
+        XCTAssertEqual(DayKeys.areaStep(row: nil, ring: nil, by: 1, todos: [], rows: rows), .row("folder"), "No to-dos, the rows alone")
+        XCTAssertEqual(DayKeys.areaStep(row: nil, ring: nil, by: 1, todos: [], rows: []), .row(nil))
+        XCTAssertEqual(DayKeys.areaStep(row: nil, ring: "/gone", by: -1, todos: todos, rows: rows), .row("file"), "A ring on no line counts as none")
+    }
+
+    func testTheRingStepsOutOfAListOnlyPastItsEnds() {
+        let order = ["/a", "/b", "/c"]
+        XCTAssertTrue(DayKeys.stepsOut("/c", by: 1, in: order))
+        XCTAssertTrue(DayKeys.stepsOut("/a", by: -1, in: order))
+        XCTAssertFalse(DayKeys.stepsOut("/b", by: 1, in: order))
+        XCTAssertFalse(DayKeys.stepsOut("/a", by: 1, in: order))
+        XCTAssertFalse(DayKeys.stepsOut(nil, by: 1, in: order), "From no ring the list rings its own first line")
+        XCTAssertFalse(DayKeys.stepsOut("/elsewhere", by: 1, in: order))
+    }
+
+    func testOnlyTheListHoldingTheSharedRingTakesTheKeyboard() {
+        let first = ["/a", "/b"], second = ["/c"]
+        XCTAssertTrue(DayKeys.sharedListTakesKeys(.appearing, ring: nil, own: first, takesKeys: true, paused: false))
+        XCTAssertFalse(DayKeys.sharedListTakesKeys(.appearing, ring: nil, own: second, takesKeys: false, paused: false))
+        XCTAssertTrue(DayKeys.sharedListTakesKeys(.ringed(true), ring: "/c", own: second, takesKeys: false, paused: false))
+        XCTAssertFalse(DayKeys.sharedListTakesKeys(.ringed(true), ring: "/c", own: first, takesKeys: true, paused: false))
+        XCTAssertTrue(DayKeys.sharedListTakesKeys(.asked, ring: "/c", own: second, takesKeys: false, paused: false), "The ring's list answers")
+        XCTAssertFalse(DayKeys.sharedListTakesKeys(.asked, ring: "/c", own: first, takesKeys: true, paused: false))
+        XCTAssertTrue(DayKeys.sharedListTakesKeys(.asked, ring: nil, own: first, takesKeys: true, paused: false))
+        XCTAssertFalse(DayKeys.sharedListTakesKeys(.ringed(true), ring: "/c", own: second, takesKeys: false, paused: true))
+    }
+
     func testAHeldKeyRepeatsAStepAndNothingElse() {
         XCTAssertTrue(DayKeys.ListAction.step(1).repeats)
         for action in [DayKeys.ListAction.open, .close, .check, .trash, .closeProject] {

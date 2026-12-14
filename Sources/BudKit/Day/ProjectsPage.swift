@@ -209,7 +209,11 @@ struct ProjectPage: View {
                         switch view {
                         case .page:
                             // While the title is typed the list takes no keys, so it cannot end the rename.
-                            TodoList(store: store, focus: focus, ids: parts.inside, takesKeys: true, paused: naming)
+                            // The ring's whole table of keys, as on Today; ⌘↑ and ⌘↓ move only the
+                            // lines under an unfolded to-do.
+                            TodoList(
+                                store: store, focus: focus, ids: parts.inside, takesKeys: true, paused: naming, ringKeys: true,
+                                sortedTop: true)
                         case .board:
                             ProjectBoard(id: id, lookup: lookup, now: store.now, store: store, onCheck: { store.toggle($0) }) { bud, done in
                                 store.land(bud, on: .board(project: id, done: done))
@@ -230,6 +234,7 @@ struct ProjectPage: View {
                 .padding(.vertical, 40)
                 .frame(maxWidth: 880, alignment: .topLeading)
                 .frame(maxWidth: .infinity, alignment: .topLeading)
+                .background { emptyRoom }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .focusable(!naming)
@@ -243,8 +248,28 @@ struct ProjectPage: View {
             }
             .onChange(of: view) { _, now in if now == .board { pageKeys = true } }
             .onChange(of: store.lastCommand) { _, now in
-                if now?.command == .newTodo, now?.bud == id { addTodo() }
+                if now?.command == .newTodo, now?.bud == id { newTodo(parts.inside) }
             }
+        }
+    }
+
+    /// The page's empty room: a click there gives the list the keyboard back.
+    private var emptyRoom: some View {
+        Color.clear
+            .contentShape(Rectangle())
+            .onTapGesture { if view == .page { focus.askKeys() } }
+    }
+
+    /// ⌘N on the page: a to-do right after the ringed one while the list has the keyboard, else
+    /// one at the foot of the project with its card open.
+    private func newTodo(_ inside: [UUID]) {
+        let lines = TodoList.lines(inside, store: store, focus: focus).1
+        let place = DayKeys.newPlace(
+            ring: focus.selected, listHasKeys: view == .page && (focus.listHasKeys || focus.editing != nil), lines: lines.map(\.id))
+        if case .after(let ring) = place, let line = lines.first(where: { $0.id == ring }) {
+            TodoList.add(after: line, store: store, focus: focus)
+        } else {
+            addTodo()
         }
     }
 

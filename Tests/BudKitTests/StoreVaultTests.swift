@@ -66,6 +66,77 @@ final class StoreVaultTests: XCTestCase {
         XCTAssertEqual(again.text, "New to-do 2", "A free name beside the first")
     }
 
+    /// The lines an area's to-dos list draws, as the area page reads them.
+    private func areaLines(_ store: BudStore, _ area: UUID, _ focus: TodoFocus) -> [TodoLine] {
+        let ids = store.areaListing(area, contents: FolderContents()).todos
+        return TodoLine.lines(ids, in: TodoLookup(store.tree), unfolded: focus.unfolded, open: focus.open)
+    }
+
+    private func routines(_ store: BudStore) throws -> Bud {
+        try XCTUnwrap(store.tree.children(of: rootID).first { $0.text == "Routines" })
+    }
+
+    func testCommandDeleteOnARingedToDoInAnAreaTrashesItAndTheRingMovesOn() async throws {
+        let (store, _) = await loaded()
+        let area = try routines(store)
+        let water = try XCTUnwrap(store.add("Water the ferns", todo: true, under: area.id))
+        _ = try XCTUnwrap(store.add("Sweep the porch", todo: true, under: area.id))
+        let focus = TodoFocus()
+        let areaKeys = KeyLayout(defaults: UserDefaults(suiteName: "area-list-keys-\(UUID())")!, desktop: false)
+        var shown = areaLines(store, area.id, focus)
+        let ids = shown.map(\.id)
+        XCTAssertTrue(ids.contains(TodoLine.id(water.id, under: nil)))
+        // ↓ from the top of the page rings the first to-do; the page leaves ⌘⌫ to the list then.
+        guard case .ring(let ring) = DayKeys.areaStep(row: nil, ring: nil, by: 1, todos: ids, rows: ["folder"]) else {
+            return XCTFail("Down from the top rings a to-do")
+        }
+        focus.selected = ring
+        XCTAssertNil(DayKeys.areaAction(for: Key(.delete, .command), gallery: false, ringed: focus.selected != nil, in: areaKeys))
+        XCTAssertEqual(DayKeys.listAction(for: Key(.delete, .command), in: areaKeys, ringKeys: true), .trash)
+        let line = try XCTUnwrap(focus.selectedLine(in: shown))
+        let next = DayKeys.after(removing: line.id, in: ids)
+        let title = store.tree.title(of: line.bud.id)
+        focus.letGo(line, in: shown)
+        store.trash(line.bud.id)
+        XCTAssertEqual(focus.selected, next, "The ring moves to the next line")
+        XCTAssertNil(store.tree.bud(line.bud.id))
+        XCTAssertEqual(store.toasts.current?.action.message, "Trashed \(title)")
+        await store.settle()
+        shown = areaLines(store, area.id, focus)
+        XCTAssertFalse(shown.contains { $0.bud.id == line.bud.id })
+        XCTAssertTrue(shown.contains { $0.id == next }, "The ringed line is still shown")
+        store.toasts.undo()
+        try await Task.sleep(for: .milliseconds(100))
+        await store.settle()
+        XCTAssertNotNil(store.tree.bud(line.bud.id), "Undo puts it back")
+    }
+
+    func testCommandNOnARingedToDoInAnAreaAddsOneAfterItInTheAreaWithNoDay() async throws {
+        let (store, _) = await loaded()
+        let area = try routines(store)
+        let water = try XCTUnwrap(store.add("Water the ferns", todo: true, under: area.id))
+        let sweep = try XCTUnwrap(store.add("Sweep the porch", todo: true, under: area.id))
+        let focus = TodoFocus()
+        let shown = areaLines(store, area.id, focus)
+        focus.selected = TodoLine.id(water.id, under: nil)
+        let place = DayKeys.newPlace(ring: focus.selected, listHasKeys: true, lines: shown.map(\.id))
+        guard case .after(let ring) = place, let line = shown.first(where: { $0.id == ring }) else {
+            return XCTFail("⌘N goes after the ringed to-do")
+        }
+        let insertion = DayKeys.insertion(after: line, parent: store.tree.bud(line.bud.id)?.parent)
+        let made = try XCTUnwrap(store.addTodo(at: insertion))
+        focus.made(made.id, at: insertion, from: line)
+        XCTAssertEqual(made.parent, area.id, "In the area")
+        XCTAssertNil(made.when, "With no day")
+        let order = store.tree.children(of: area.id).map(\.id)
+        XCTAssertEqual(order.firstIndex(of: made.id), order.firstIndex(of: water.id).map { $0 + 1 })
+        XCTAssertEqual(order.firstIndex(of: sweep.id), order.firstIndex(of: made.id).map { $0 + 1 })
+        XCTAssertEqual(focus.selected, TodoLine.id(made.id, under: nil), "The ring is on the new to-do")
+        await store.settle()
+        XCTAssertEqual(store.tree.children(of: area.id).map(\.id), order)
+        XCTAssertNil(store.tree.bud(made.id)?.when)
+    }
+
     /// ⇧⌘N on a ringed to-do: a new one first inside it.
     func testAToDoMadeInsideTheRingedOneIsItsFirst() async throws {
         let (store, _) = await loaded()

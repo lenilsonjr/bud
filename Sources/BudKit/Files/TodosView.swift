@@ -239,7 +239,9 @@ struct FilterChip: View {
 }
 
 /// The To-dos view's groups: each area's emoji and name over its to-dos, drawn with the rows the
-/// day's list draws, one card open at a time across them.
+/// day's list draws, one card open at a time across them. The groups share one ring with the
+/// ring's whole table of keys: ↑ and ↓ step on from one group's last line to the next one's
+/// first, and the first group takes the keyboard as the page shows.
 private struct ViewGroups: View {
     @ObservedObject var store: BudStore
     @ObservedObject var focus: TodoFocus
@@ -247,7 +249,7 @@ private struct ViewGroups: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
-            ForEach(groups, id: \.self) { group in
+            ForEach(Array(groups.enumerated()), id: \.element) { index, group in
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
                         if let area = group.area { BudMarkView(mark: area.mark) }
@@ -255,7 +257,11 @@ private struct ViewGroups: View {
                     }
                     .textRole(.cardTitle)
                     .foregroundStyle(Theme.text2)
-                    TodoList(store: store, focus: focus, ids: group.todos)
+                    // ⌘↑ and ⌘↓ move only the lines under an unfolded to-do: the query orders the
+                    // groups' own lines.
+                    TodoList(
+                        store: store, focus: focus, ids: group.todos, takesKeys: index == 0, ringKeys: true, sortedTop: true,
+                        shared: true, onStepOut: stepOut)
                 }
             }
             if groups.isEmpty {
@@ -264,6 +270,14 @@ private struct ViewGroups: View {
                     .foregroundStyle(Theme.text3)
             }
         }
+    }
+
+    /// ↑ or ↓ past a group's first or last line: the ring goes on through every group's lines,
+    /// held at the first and the last.
+    private func stepOut(_ offset: Int) -> Bool {
+        let order = groups.flatMap { TodoList.lines($0.todos, store: store, focus: focus).1.map(\.id) }
+        focus.step(offset, through: order)
+        return true
     }
 }
 

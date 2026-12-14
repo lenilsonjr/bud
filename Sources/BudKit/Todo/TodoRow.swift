@@ -478,7 +478,7 @@ struct TodoCardIcons: View {
 /// its page when it has to-dos inside, and a
 /// click on the count unfolds the to-dos inside one level down. The list takes the keyboard:
 /// ↑ and ↓ move a ring over the lines, ↩ opens the ringed one, Esc closes its card, Space checks
-/// it and ⌘⌫ trashes it; a right click brings the bud menu. A list with `ringKeys`, Today's,
+/// it and ⌘⌫ trashes it; a right click brings the bud menu. A list with `ringKeys`, as every page's is,
 /// answers the rest of the ring's keys too: Esc with no card lets the ring go, ⇧⌘N adds a to-do
 /// inside, ⌘↑ and ⌘↓ move the line, ⌘T plans it for today, ⌘S and ⇧⌘D open its When and
 /// Deadline, ⇧⌘M its Move to… and ⌘E makes its title a field; Left from's lines above it share
@@ -502,6 +502,12 @@ struct TodoList: View {
     var leftFrom: [UUID] = []
     /// What a key does on a ringed Left from line: its Today, File or Drop.
     var onLeftFrom: (DayKeys.LeftFromAction, UUID) -> Void = { _, _ in }
+    /// Whether other lists on the page share this one's ring, as the To-dos view's groups do:
+    /// only the list that holds the ringed line takes the keyboard then.
+    var shared: Bool = false
+    /// ↑ or ↓ on the list's last or first line, handed to the page to step on past the list;
+    /// nil holds the ring there. Its result says whether the page used the key.
+    var onStepOut: ((Int) -> Bool)? = nil
     @Environment(\.keys) private var keys
     @FocusState private var hasKeys: Bool
 
@@ -554,7 +560,7 @@ struct TodoList: View {
         // A line ringed from outside gives the list the keyboard; never while a title field of
         // its own has it or is coming, as for a to-do just made: the field hands it back.
         .onChange(of: focus.selected) { _, now in
-            if DayKeys.listTakesKeys(.ringed(now != nil), takesKeys: takesKeys, paused: paused || focus.holdsField) { hasKeys = true }
+            if takes(.ringed(now != nil), own: order) { hasKeys = true }
         }
         .onChange(of: hasKeys) { _, now in focus.listHasKeys = now }
         .onDisappear { focus.listHasKeys = false }
@@ -572,8 +578,17 @@ struct TodoList: View {
 
     /// Gives the list the keyboard for `cause`, unless one of its title fields has it.
     private func takeKeys(_ cause: DayKeys.ListKeyCause) async {
-        guard DayKeys.listTakesKeys(cause, takesKeys: takesKeys, paused: paused || focus.holdsField) else { return }
+        let own = DayKeys.ringOrder(leftFrom: leftFrom, lines: Self.lines(ids, store: store, focus: focus).1.map(\.id))
+        guard takes(cause, own: own) else { return }
         await takeKeyboard($hasKeys)
+    }
+
+    /// Whether the list takes the keyboard for `cause`, its ring order `own`; among lists that
+    /// share the ring, only the one holding the ringed line does.
+    private func takes(_ cause: DayKeys.ListKeyCause, own: [String]) -> Bool {
+        let paused = paused || focus.holdsField
+        guard shared else { return DayKeys.listTakesKeys(cause, takesKeys: takesKeys, paused: paused) }
+        return DayKeys.sharedListTakesKeys(cause, ring: focus.selected, own: own, takesKeys: takesKeys, paused: paused)
     }
 
     private func select(_ line: TodoLine) {
@@ -651,6 +666,7 @@ struct TodoList: View {
     private func perform(_ action: DayKeys.ListAction, in lines: [TodoLine], order: [String]) -> Bool {
         switch action {
         case .step(let offset):
+            if let onStepOut, DayKeys.stepsOut(focus.selected, by: offset, in: order) { return onStepOut(offset) }
             focus.step(offset, through: order)
             return true
         case .close:

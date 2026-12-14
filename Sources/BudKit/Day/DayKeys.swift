@@ -25,6 +25,30 @@ public enum DayKeys {
         }
     }
 
+    /// Whether a list of to-dos that shares its ring with other lists, as the To-dos view's
+    /// groups do, takes the keyboard for `cause`: only the list that holds the ringed line, `ring`
+    /// among its `own` lines, so the lists never fight over it. With no ring, the one that takes
+    /// keys on showing answers a call for them.
+    public static func sharedListTakesKeys(
+        _ cause: ListKeyCause, ring: String?, own: [String], takesKeys: Bool, paused: Bool
+    ) -> Bool {
+        guard !paused else { return false }
+        let mine = ring.map(own.contains) ?? false
+        switch cause {
+        case .appearing: return takesKeys && (ring == nil || mine)
+        case .asked: return mine || (ring == nil && takesKeys)
+        case .ringed(let onALine): return onALine && mine
+        }
+    }
+
+    /// Whether ↑ or ↓ (`offset`) on the ringed line leaves the list: the ring is on its last
+    /// line going down or its first going up, where a step would hold it. The page around the
+    /// list takes the step then, on to what it shows beside the list.
+    public static func stepsOut(_ ring: String?, by offset: Int, in order: [String]) -> Bool {
+        guard let ring, order.contains(ring) else { return false }
+        return step(ring, by: offset, in: order) == ring
+    }
+
     /// The number ⌘ and which the first area opens: the one after the rows above the areas.
     public static var firstAreaNumber: Int { SidebarItem.views.count + 1 }
 
@@ -283,6 +307,39 @@ public enum DayKeys {
         case preview
 
         public var repeats: Bool { if case .step = self { return true } else { return false } }
+    }
+
+    /// What a key does on an area's page while a to-do of its list is ringed or not. A ringed
+    /// to-do keeps the keys the list answers it with: ↑ and ↓, ↩ and ⌘↓, Space and ⌘⌫ are the
+    /// list's then, never the listing's row's. ⌘↑ (up a level) and the gallery's ← and → stay
+    /// the page's.
+    public static func areaAction(for key: Key, gallery: Bool, ringed: Bool, in keys: KeyLayout) -> AreaAction? {
+        guard let action = areaAction(for: key, gallery: gallery, in: keys) else { return nil }
+        guard ringed else { return action }
+        switch action {
+        case .up: return action
+        case .step: return gallery ? action : nil
+        case .open, .trash, .preview: return nil
+        }
+    }
+
+    /// Where the selection lands on ↑ or ↓ on an area's page: the to-dos come first, then the
+    /// listing's rows, one selection through both. A to-do's line is ringed, a row selected.
+    public enum AreaStep: Equatable, Sendable {
+        /// The to-do's line `id` is ringed and the listing's row let go.
+        case ring(String)
+        /// The listing's row `id` is selected, nil for none, and the ring let go.
+        case row(String?)
+    }
+
+    /// The step `offset` from the ringed line `ring` or the selected row `row` through the
+    /// page's `todos` lines then its `rows`. From nothing, ↓ rings the first to-do and ↑ selects
+    /// the last row; ↓ from the last to-do selects the first row and ↑ from the first row rings
+    /// the last to-do.
+    public static func areaStep(row: String?, ring: String?, by offset: Int, todos: [String], rows: [String]) -> AreaStep {
+        let from = ring.flatMap { todos.contains($0) ? $0 : nil } ?? row.flatMap { rows.contains($0) ? $0 : nil }
+        guard let next = step(from, by: offset, in: todos + rows) else { return .row(nil) }
+        return todos.contains(next) ? .ring(next) : .row(next)
     }
 
     public static func areaAction(for key: Key, gallery: Bool, in keys: KeyLayout) -> AreaAction? {
