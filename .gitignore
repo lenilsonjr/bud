@@ -12,6 +12,9 @@ Resources/Info-macOS.plist
 Resources/Info-tvOS.plist
 Resources/Info-watchOS.plist
 Resources/Bud-macOS.entitlements
+Resources/Info-Widgets.plist
+Resources/Bud-iOS.entitlements
+Resources/Bud-Widgets.entitlements
 
 # Build artifacts.
 build/

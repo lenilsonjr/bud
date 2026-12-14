@@ -42,7 +42,14 @@ targets:
       base:
         PRODUCT_NAME: Bud
         TARGETED_DEVICE_FAMILY: "1,2"     # iPhone + iPad
+    # The widgets and the app share one folder, the app group named for the app's bundle id.
+    entitlements:
+      path: Resources/Bud-iOS.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.$(BUNDLE_ID_PREFIX).$(APP_SLUG)
     dependencies:
+      - target: Bud-Widgets               # embedded in PlugIns
       - package: BudKit
         product: BudKit
       - framework: build/BudCoreFFI.xcframework
@@ -80,6 +87,43 @@ targets:
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         NSLocalNetworkUsageDescription: Bud finds your other devices on this network to keep the vault in sync.
+        # The widgets open the app on Today, the Inbox, its add line or a bud.
+        CFBundleURLTypes:
+          - CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER)
+            CFBundleURLSchemes:
+              - bud
+  # The iPhone's widgets: BudKit draws their faces; the target holds their timelines. It links
+  # BudKit and not the core: it reads only the snapshot the app writes into the shared folder.
+  Bud-Widgets:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - Widgets
+    settings:
+      base:
+        PRODUCT_NAME: BudWidgets
+        PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_ID_PREFIX).$(APP_SLUG).widgets
+        TARGETED_DEVICE_FAMILY: "1,2"
+    entitlements:
+      path: Resources/Bud-Widgets.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.$(BUNDLE_ID_PREFIX).$(APP_SLUG)
+    dependencies:
+      - package: BudKit
+        product: BudKit
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+    info:
+      path: Resources/Info-Widgets.plist
+      properties:
+        CFBundleName: Bud
+        CFBundleDisplayName: Bud
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
   Bud-macOS:
     type: application
     platform: macOS
