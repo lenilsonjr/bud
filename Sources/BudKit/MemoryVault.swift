@@ -204,13 +204,20 @@ public actor MemoryVault: Vault {
     }
 
     public func create(parent: String?, title: String, kind: BudKind, source: String?, preferredPath: String?) async throws -> String {
+        try await create(parent: parent, title: title, kind: kind, source: source, created: nil, preferredPath: preferredPath)
+    }
+
+    public func create(
+        parent: String?, title: String, kind: BudKind, source: String?, created: Date?, preferredPath: String?
+    ) async throws -> String {
+        let made = created ?? Date()
         let id = preferredPath.flatMap { UUID(uuidString: $0) } ?? UUID()
         guard tree.bud(id) == nil else { throw VaultError.refused("A bud is already at \(id.uuidString)") }
         let home = try parentID(parent)
         if home == inboxID, let source {
-            tree.capture(title, source: source, todo: kind == .todo, id: id)
+            tree.capture(title, source: source, todo: kind == .todo, created: made, id: id)
         } else {
-            tree.add(title, todo: kind == .todo, under: home, id: id)
+            tree.add(title, todo: kind == .todo, under: home, id: id, created: made)
             if let source, let i = tree.buds.firstIndex(where: { $0.id == id }) { tree.buds[i].source = source }
         }
         save()

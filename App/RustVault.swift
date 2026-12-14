@@ -54,6 +54,14 @@ final class RustVault: BudKit.Vault {
         try core.create(parent: parent, title: title, kind: kind == .todo ? .todo : .note, source: source)
     }
 
+    func create(
+        parent: String?, title: String, kind: BudKit.BudKind, source: String?, created: Date?, preferredPath: String?
+    ) async throws -> String {
+        let path = try core.create(parent: parent, title: title, kind: kind == .todo ? .todo : .note, source: source)
+        if let created { try core.setCreated(path: path, created: ISO8601DateFormatter().string(from: created)) }
+        return path
+    }
+
     func plant(parent: String?, title: String, kind: BudKit.BudKind, from: String, preferredPath: String?) async throws -> Planting {
         let planted = try core.plant(parent: parent, title: title, kind: kind == .todo ? .todo : .note, from: from)
         return Planting(path: planted.path, new: planted.new)

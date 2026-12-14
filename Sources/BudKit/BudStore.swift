@@ -1126,22 +1126,25 @@ public final class BudStore: ObservableObject {
     }
 
     /// Captures one line into the Inbox, a note or an open to-do, and offers to take it back,
-    /// saying so with `message`; a nil message captures quietly. A blank line captures nothing.
+    /// saying so with `message`; a nil message captures quietly. `created` is the moment the line
+    /// was made elsewhere, nil for now; `id` the bud's, when the line brings one; `landed` runs
+    /// once the vault has taken it. A blank line, or an id the tree holds, captures nothing.
     @discardableResult
     public func capture(
         _ text: String, source: String = BudStore.platformSource, todo: Bool = false, created: Date? = nil,
-        message: String? = "Captured to the Inbox"
+        message: String? = "Captured to the Inbox", id: UUID? = nil, landed: (@MainActor () -> Void)? = nil
     ) -> Bud? {
         dayChanged()
         let line = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !line.isEmpty else { return nil }
+        guard !line.isEmpty, id.map({ tree.bud($0) == nil }) ?? true else { return nil }
         var captured: Bud?
-        commit { captured = $0.capture(line, source: source, todo: todo, created: created ?? now) }
+        commit { captured = $0.capture(line, source: source, todo: todo, created: created ?? now, id: id ?? UUID()) }
         guard let captured else { return nil }
         let id = captured.id
-        write("capture \(line)") { [self] vault in
+        write("capture \(line)", landed: landed) { [self] vault in
             let path = try await vault.create(
-                parent: vault.inboxPath, title: line, kind: todo ? .todo : .note, source: source, preferredPath: id.uuidString
+                parent: vault.inboxPath, title: line, kind: todo ? .todo : .note, source: source, created: created,
+                preferredPath: id.uuidString
             )
             book.learn(id, at: path)
         }
@@ -1155,11 +1158,15 @@ public final class BudStore: ObservableObject {
     }
 
     /// A line from the watch: an open to-do in the Inbox with no `when`, carrying the watch's
-    /// word and the instant it was said. The toast shows only when `announce`, as when the app
-    /// is in front.
+    /// word, the instant it was said and the line's id. The toast shows only when `announce`, as
+    /// when the app is in front; `landed` runs once the vault has taken the line, and never when
+    /// it refuses.
     @discardableResult
-    public func capture(_ line: WatchLine, announce: Bool) -> Bud? {
-        capture(line.text, source: WatchLine.source, todo: true, created: line.at, message: announce ? "Added to the Inbox" : nil)
+    public func capture(_ line: WatchLine, announce: Bool, landed: (@MainActor () -> Void)? = nil) -> Bud? {
+        capture(
+            line.text, source: WatchLine.source, todo: true, created: line.at,
+            message: announce ? "Added to the Inbox" : nil, id: line.id, landed: landed
+        )
     }
 
     /// A line from the ⌥Space panel, onto today's page: a to-do when asked or typed as one,
