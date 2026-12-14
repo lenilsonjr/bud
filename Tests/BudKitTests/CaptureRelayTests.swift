@@ -11,7 +11,7 @@ final class CaptureRelayTests: XCTestCase {
     @MainActor private func relayKeepsOrder() {
         let relay = CaptureRelay()
         relay.send(.init(text: "First", from: "Safari"))
-        relay.send(.init(text: "Second", todo: true))
+        relay.send(.init(text: "Second", landing: .today))
         XCTAssertEqual(relay.waiting, 2)
         var got: [CaptureRelay.Line] = []
         let window = relay.listen { got.append($0) }
@@ -62,8 +62,8 @@ final class CaptureRelayTests: XCTestCase {
 final class PanelCaptureStoreTests: XCTestCase {
     func testACapturedToDoLandsInTheInboxWithItsSourceAndBody() throws {
         let store = BudStore(fileURL: nil)
-        XCTAssertNil(store.capture(CaptureRelay.Line(text: "Call the printer", from: "Safari")), "a plain line is a journal line")
-        let todo = try XCTUnwrap(store.capture(CaptureRelay.Line(text: "Order paper", todo: true, from: "Safari")))
+        XCTAssertNil(store.capture(CaptureRelay.Line(text: "Call the printer", landing: .journal, from: "Safari")), "a note is a journal line")
+        let todo = try XCTUnwrap(store.capture(CaptureRelay.Line(text: "Order paper", from: "Safari")))
         XCTAssertEqual(todo.parent, inboxID)
         XCTAssertEqual(todo.source, "desktop")
         XCTAssertEqual(todo.body, "from Safari")

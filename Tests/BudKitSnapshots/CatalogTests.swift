@@ -96,6 +96,17 @@ final class CatalogTests: XCTestCase {
         }
     }
 
+    /// The ⌥Space panel on its own, as `Catalog.capturePanel` says.
+    func testTheCapturePanelMatchesItsReference() throws {
+        let out = try pictureFolder("catalog")
+        let names = Catalog.capturePanel
+        for (_, name) in names { try Catalog.note("modal.\(name)", .planned, in: out) }
+        for (scheme, name) in names {
+            let image = try stillImage(Catalog.capturePanelFace(), scheme: scheme, scale: 1)
+            try check(image, surface: "modal", name: name, into: out)
+        }
+    }
+
     // MARK: Comparing
 
     /// One picture against its reference. The picture as taken always lands in `out`. A

@@ -88,6 +88,22 @@ enum Catalog {
             .environment(\.compact, true)
     }
 
+    #if os(macOS)
+    /// The ⌥Space panel is a window of its own, which the main window's pictures cannot show: its
+    /// face alone, captured over Safari, under these names in the modal surface.
+    static let capturePanel: [(scheme: ColorScheme, name: String)] = [ColorScheme.light, .dark].map {
+        ($0, "capture-panel-mac-\($0 == .dark ? "dark" : "light")")
+    }
+
+    /// The ⌥Space panel's face on the desktop, with room around it for its shadow.
+    @MainActor
+    static func capturePanelFace() -> some View {
+        CapturePanelView(from: "Safari", onCapture: { _ in }, onClose: {})
+            .padding(32)
+            .background(Theme.canvas)
+    }
+    #endif
+
     @MainActor
     static var screens: [Screen] {
         [
