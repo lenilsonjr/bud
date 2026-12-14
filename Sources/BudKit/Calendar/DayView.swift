@@ -289,7 +289,7 @@ struct HoursView: View {
 
 /// The hours' scroll: as `MaybeScroll`, opened with the point `opensAt` down the content at the
 /// top, and scrolled back there whenever `key` changes; nil opens at the top as before. A still
-/// picture shows the hours from that point, as the window opens on them.
+/// picture shows the hours from that point, as the window opens on them, cut at the foot.
 struct HoursScroll<Content: View>: View {
     @Environment(\.stillPicture) private var still
     let opensAt: CGFloat?
@@ -299,13 +299,13 @@ struct HoursScroll<Content: View>: View {
     private static var mark: String { "hours-open" }
 
     var body: some View {
-        if still, let opensAt {
-            content()
-                .offset(y: -opensAt)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        if still {
+            // The hours over the room they are given, cut at its foot rather than pushing what
+            // is around them, as the window's scroll would hold them.
+            Color.clear
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay(alignment: .topLeading) { content().offset(y: -(opensAt ?? 0)) }
                 .clipped()
-        } else if still {
-            content().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         } else {
             ScrollViewReader { proxy in
                 ScrollView {
