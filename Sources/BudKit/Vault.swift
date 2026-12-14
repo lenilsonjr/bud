@@ -244,6 +244,9 @@ public protocol Vault: Sendable {
     /// Returns the new bud's path. A nil parent is the top level. `preferredPath` is the path the
     /// caller would like the bud to have; a vault that names its own buds may ignore it.
     func create(parent: String?, title: String, kind: BudKind, source: String?, preferredPath: String?) async throws -> String
+    /// As `create`, with the moment the bud was first made when that was elsewhere and earlier,
+    /// as a line said on the watch; nil is now.
+    func create(parent: String?, title: String, kind: BudKind, source: String?, created: Date?, preferredPath: String?) async throws -> String
     /// Plants a source item under `parent` (nil is the top level) as a bud carrying `from`, or
     /// finds the bud it was planted as before, outside the Trash. `preferredPath` is as in `create`.
     func plant(parent: String?, title: String, kind: BudKind, from: String, preferredPath: String?) async throws -> Planting
@@ -372,6 +375,12 @@ extension Vault {
     /// A vault that keeps no change log is always at revision 0 and never says what changed, so
     /// a reload over it takes the whole snapshot.
     public func revision() async throws -> UInt64 { 0 }
+    /// A vault that keeps no moment of its own makes the bud now.
+    public func create(
+        parent: String?, title: String, kind: BudKind, source: String?, created: Date?, preferredPath: String?
+    ) async throws -> String {
+        try await create(parent: parent, title: title, kind: kind, source: source, preferredPath: preferredPath)
+    }
     public func changesSince(_ rev: UInt64) async throws -> [String]? { nil }
     public func bud(_ path: String) async throws -> BudRecord? { try await snapshot().first { $0.path == path } }
     /// The order of a vault on disk: by the length of the path, then by the path, byte by byte,
