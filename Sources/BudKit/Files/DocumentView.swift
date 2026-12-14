@@ -25,8 +25,6 @@ struct DocumentView: View {
     @State private var bodyFocused = false
     /// Whether the title is a field, its name being typed: its keys are the name's own then.
     @State private var naming = false
-    /// When a to-do box in the page was last tapped, so the same tap does not open the editor.
-    @State private var tickedAt: Date?
     /// Counts the times the page asks for the keyboard back, as after a pick from the picker.
     @State private var focusAsk = 0
     #if os(iOS)
@@ -225,31 +223,34 @@ struct DocumentView: View {
                     if chapter == nil {
                         Text(Self.emptyBody)
                             .foregroundStyle(Theme.text3)
+                            .simultaneousGesture(TapGesture().onEnded(startEditing))
                     }
                 } else {
-                    RenderedBody(source: draft, tree: store.tree, open: { store.center = $0 }, toggle: chapter == nil ? tick : nil)
+                    // The words open the editor themselves, beside their links; a to-do box
+                    // keeps its tap to itself.
+                    RenderedBody(
+                        source: draft, tree: store.tree, open: { store.center = $0 },
+                        toggle: chapter == nil ? tick : nil, edit: chapter == nil ? startEditing : nil)
                 }
             }
             .textRole(.body)
             .frame(maxWidth: .infinity, minHeight: 80, alignment: .topLeading)
-            .contentShape(Rectangle())
-            // Beside the links in the text, not over them: a click on a link opens its bud.
-            .simultaneousGesture(TapGesture().onEnded {
-                guard chapter == nil else { return }
-                // A tap on a to-do box flips its mark and leaves the page reading. Asked on the
-                // next turn, so the box's own action has run whichever fires first.
-                DispatchQueue.main.async {
-                    if let tickedAt, Date().timeIntervalSince(tickedAt) < 0.5 { return }
-                    editing = true
-                }
-            })
+            // The room around the words opens the editor too.
+            .background {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture { if chapter == nil { startEditing() } }
+            }
         }
+    }
+
+    private func startEditing() {
+        editing = true
     }
 
     /// Flips the to-do mark on a line of the body through the draft, so it saves as a typed
     /// edit does.
     private func tick(_ line: Int) {
-        tickedAt = Date()
         draft = MarkdownBlocks.toggleTask(in: draft, line: line)
     }
 
@@ -471,6 +472,8 @@ struct RenderedBody: View {
     var open: (UUID) -> Void = { _ in }
     /// Flips the task mark on a source line, counted from zero; nil where the page only reads.
     var toggle: ((Int) -> Void)?
+    /// Opens the editor, from a tap on the words; nil where the page only reads.
+    var edit: (() -> Void)?
     /// Opens the web links in the text, for the actions VoiceOver offers.
     @Environment(\.openURL) private var openURL
 
@@ -497,26 +500,26 @@ struct RenderedBody: View {
     @ViewBuilder private func block(_ block: MarkdownBlocks.Block, ink: Color) -> some View {
         switch block {
         case .heading(let level, let text):
-            readable(linked(text), text)
+            tappable(readable(linked(text), text)
                 .tint(tint(for: text))
                 .textRole(SourceLook.headingRole(level: level))
-                .foregroundStyle(ink)
+                .foregroundStyle(ink))
                 .padding(.top, level == 1 ? 4 : 2)
         case .list(let items, _):
             list(items, ink: ink)
         case .table(let header, let aligns, let rows):
             table(header: header, aligns: aligns, rows: rows, ink: ink)
         case .code(_, let lines):
-            code(lines)
+            tappable(code(lines))
         case .quote(let inner):
             // The same switch inside; type-erased, as a view cannot hold its own kind.
             AnyView(blocks(inner, ink: Theme.text2))
                 .padding(.leading, 14)
                 .overlay(alignment: .leading) { Theme.leaf.frame(width: 2) }
         case .rule:
-            Theme.line
+            tappable(Theme.line
                 .frame(height: 1)
-                .padding(.vertical, 8)
+                .padding(.vertical, 8))
         case .paragraph(let text):
             paragraph(text, ink: ink)
         }
@@ -528,7 +531,7 @@ struct RenderedBody: View {
     /// to-do box, which flips the mark in the source.
     private func list(_ items: [MarkdownBlocks.Item], ink: Color) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            ForEach(Array(Self.flatten(items).enumerated()), id: \.offset) { _, item in
+            ForEach(Array(MarkdownBlocks.flatten(items).enumerated()), id: \.offset) { _, item in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     marker(item)
                     paragraph(item.text, ink: item.task == .done ? Theme.text3 : ink)
@@ -540,9 +543,16 @@ struct RenderedBody: View {
 
     @ViewBuilder private func marker(_ item: MarkdownBlocks.Item) -> some View {
         if let task = item.task {
-            TodoCheckbox(done: task == .done) { toggle?(item.line) }
-                .allowsHitTesting(toggle != nil)
-                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
+            if let toggle {
+                TodoCheckbox(done: task == .done) { toggle(item.line) }
+                    .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
+            } else {
+                // Read only: the look without a button VoiceOver would offer to press.
+                TodoCheckbox(done: task == .done) {}
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                    .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
+            }
         } else if let number = item.number {
             Text(verbatim: "\(number).")
                 .textRole(.body)
@@ -556,8 +566,10 @@ struct RenderedBody: View {
         }
     }
 
-    private static func flatten(_ items: [MarkdownBlocks.Item]) -> [MarkdownBlocks.Item] {
-        items.flatMap { [$0] + flatten($0.children) }
+    /// A tap on `view` opens the editor, beside whatever the view does with it: a link still
+    /// opens its bud.
+    private func tappable(_ view: some View) -> some View {
+        view.simultaneousGesture(TapGesture().onEnded { edit?() }, including: edit == nil ? .subviews : .all)
     }
 
     // MARK: tables and code
@@ -568,7 +580,7 @@ struct RenderedBody: View {
         var headerStyle = TextRole.display.style
         headerStyle.size = TextRole.body.style.size
         return ScrollView(.horizontal, showsIndicators: false) {
-            Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
+            tappable(Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
                 GridRow {
                     ForEach(Array(header.enumerated()), id: \.offset) { column, text in
                         cell(text, ink: ink, style: headerStyle)
@@ -585,7 +597,7 @@ struct RenderedBody: View {
                         }
                     }
                 }
-            }
+            })
         }
     }
 
@@ -701,12 +713,12 @@ struct RenderedBody: View {
     }
 
     private func paragraph(_ text: String, ink: Color) -> some View {
-        readable(linked(text), text)
+        tappable(readable(linked(text), text)
             .tint(tint(for: text))
             .textRole(.body)
             .lineSpacing(14 * 0.55)
             .foregroundStyle(ink)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading))
     }
 }
 #endif
