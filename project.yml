@@ -161,6 +161,8 @@ targets:
     type: application.watchapp2
     platform: watchOS
     deploymentTarget: "10.0"
+    # Watch/ carries the watch's own asset catalog: the accent colour, the same values as the
+    # phone's, and the icon slot the picture goes into.
     sources:
       - Watch
       - Sources/BudKit/Capture/WatchLine.swift
