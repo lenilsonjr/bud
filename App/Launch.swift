@@ -138,10 +138,13 @@ enum Launch {
     }
 
     /// Captures made outside a window land in the store every window shows while the app runs,
-    /// whichever windows come and go.
+    /// whichever windows come and go. On the iPhone that takes in the watch's lines too.
     private static func listenForCaptures(into store: BudStore) {
         #if !os(tvOS)
         CaptureRelay.shared.listen { line in store.capture(line) }
+        #endif
+        #if os(iOS)
+        WatchCaptures.shared.listen(into: store)
         #endif
     }
 
