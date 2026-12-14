@@ -4,10 +4,10 @@ import XCTest
 final class SidebarTests: XCTestCase {
     private let seed = Tree.seed(now: Tree.stillNow)
 
-    func testTheSidebarListsTheThreeViewsThenTheAreasThenTheArchive() {
+    func testTheSidebarListsTheFourViewsThenTheAreasThenTheArchive() {
         let areas = seed.children(of: rootID).filter { !$0.isDone }.map { SidebarItem.area($0.id) }
         XCTAssertFalse(areas.isEmpty)
-        XCTAssertEqual(SidebarItem.items(in: seed), [.today, .calendar, .projects] + areas + [.archive])
+        XCTAssertEqual(SidebarItem.items(in: seed), [.today, .inbox, .calendar, .projects] + areas + [.archive])
     }
 
     func testOnlyTheRootsChildrenHaveARow() {
@@ -112,7 +112,7 @@ final class SidebarStoreTests: XCTestCase {
         }
         store.surface = .canvas
         XCTAssertEqual(store.surface, .files, "The canvas is not drawn here")
-        XCTAssertFalse(store.perform(.calendar), "⌘4 is an area's here")
+        XCTAssertFalse(store.perform(.calendar), "⌘4 is Projects' here")
         XCTAssertTrue(store.perform(.dayCalendar))
         XCTAssertEqual(store.opened, .calendar)
         store.show(.today)

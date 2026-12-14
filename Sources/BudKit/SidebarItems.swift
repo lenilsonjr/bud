@@ -1,10 +1,11 @@
 import Foundation
 
-/// The rows of the Mac's sidebar, top to bottom: Today, Calendar and Projects, then the areas,
-/// then the Archive. An area is a bud right under the root and still open; nothing below the
-/// root has a row, and no row carries a count.
+/// The rows of the Mac's sidebar, top to bottom: Today, the Inbox, Calendar and Projects, then
+/// the areas, then the Archive. An area is a bud right under the root and still open; nothing
+/// below the root has a row, and only the Inbox carries a count.
 public enum SidebarItem: Hashable, Sendable {
     case today
+    case inbox
     case calendar
     case projects
     case area(UUID)
@@ -12,7 +13,15 @@ public enum SidebarItem: Hashable, Sendable {
 
     /// Every row in the order the sidebar draws them.
     public static func items(in tree: Tree) -> [SidebarItem] {
-        [.today, .calendar, .projects] + areas(in: tree).map { .area($0.id) } + [.archive]
+        [.today, .inbox, .calendar, .projects] + areas(in: tree).map { .area($0.id) } + [.archive]
+    }
+
+    /// The number a row shows at its end: what is in the Inbox, `Tree.inboxWaiting`. Nil at
+    /// zero and for every other row.
+    public static func count(of item: SidebarItem, in tree: Tree) -> Int? {
+        guard item == .inbox else { return nil }
+        let count = tree.inboxWaiting().count
+        return count > 0 ? count : nil
     }
 
     /// The areas: the open buds right under the root, in their order. A closed one is in the
