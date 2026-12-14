@@ -159,6 +159,7 @@ struct PageCrumb: Equatable {
         if let project = store.project, tree.bud(project) != nil { return places(to: project) }
         switch store.opened {
         case .today: return [PageCrumb(name: "Today")]
+        case .inbox: return [PageCrumb(name: "Inbox")]
         case .calendar: return [PageCrumb(name: "Calendar")]
         case .projects: return [PageCrumb(name: "Projects")]
         case .archive:

@@ -114,6 +114,7 @@ struct PhoneDayFace: View {
     private func title(_ route: Route) -> String {
         switch route {
         case .row(.today): return "Today"
+        case .row(.inbox): return "Inbox"
         case .row(.calendar): return "Calendar"
         case .row(.projects): return "Projects"
         case .row(.archive): return "Archive"
