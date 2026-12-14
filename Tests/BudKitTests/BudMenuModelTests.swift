@@ -101,6 +101,15 @@ final class BudMenuModelTests: XCTestCase {
         XCTAssertEqual(BudMenuItem.addTodoInside.label.title, "Add a to-do inside")
     }
 
+    func testMoveEarlierAndLaterInARingedListFollowTheKeysNotTheTreesSiblings() {
+        let only = BudMenuPlace(dayFace: true, reorder: true, template: false, ringKeys: true, ringMoves: .init(earlier: false, later: true))
+        let shown = items(sender, kind: .document, at: only)
+        XCTAssertFalse(shown.contains(.moveEarlier), "No line to trade with above it on its level")
+        XCTAssertTrue(shown.contains(.moveLater))
+        let none = BudMenuPlace(dayFace: true, reorder: true, template: false, ringKeys: true, ringMoves: .init(earlier: false, later: false))
+        XCTAssertFalse(items(voice, kind: .document, at: none).contains(.moveLater), "A note beside it in the tree is no line to trade with")
+    }
+
     func testSwipingARowOffersArchiveInADayListAndTodayInAnArea() {
         func swipe(_ bud: Bud, dayList: Bool) -> [BudMenuItem] {
             RowSwipe.actions(for: bud.id, in: tree(), dayList: dayList, today: today, calendar: utc)

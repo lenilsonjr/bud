@@ -158,9 +158,9 @@ public final class TodoFocus: ObservableObject {
     @Published public var renaming: UUID?
     /// The line whose title is a field in its row, by ⌘E or a to-do just made by a key.
     @Published public var editing: String?
-    /// A to-do just made by ⌘N or ⇧⌘N whose name is still the one it was made with: leaving
-    /// its field with Esc takes it away again.
-    @Published public var fresh: UUID?
+    /// A to-do just made by ⌘N or ⇧⌘N whose first name is still being typed, in its row or its
+    /// card. It stops being fresh as soon as that field is left by any route, or its card closes.
+    @Published public private(set) var fresh: UUID?
     /// The picker a key asked the open card to show, by ⌘S or ⇧⌘D; the card clears it.
     @Published public var asking: PickerAsk?
     /// Whether the list has the keyboard, so the page draws the ring on its Left from lines too.
@@ -187,10 +187,32 @@ public final class TodoFocus: ObservableObject {
         selected = DayKeys.step(selected, by: offset, in: order)
     }
 
-    /// Keeps the ring on its line as the tree reloads, and lets it go once the line is gone.
-    public func keep(in order: [String]) {
-        let kept = DayKeys.kept(selected, in: order)
+    /// Keeps the ring on its line as one list's lines change from `old` to `new`, and lets it
+    /// go once that list loses it. A ring on another list's line, sharing this focus, stays.
+    public func keep(was old: [String], now new: [String]) {
+        let kept = DayKeys.kept(selected, was: old, now: new)
         if kept != selected { selected = kept }
+    }
+
+    /// What leaving a to-do's title field does to it.
+    public enum Leaving: Equatable, Sendable {
+        /// The name typed lands, nil for nothing to rename.
+        case keep(rename: String?)
+        /// A fresh to-do left with Esc and its title empty: it goes without a trace.
+        case remove
+        /// A fresh to-do left with Esc and a title still in it: it goes to the Trash, with Undo.
+        case trash
+    }
+
+    /// The title field of `bud` is left: with the name typed (Return, a click away, the card
+    /// closing, a picker taking the keyboard), or with Esc (`name` nil) and `draft` as the field
+    /// held it. Only the fresh to-do's Esc takes it away; leaving clears it either way.
+    public func leave(_ bud: UUID, name: String?, draft: String) -> Leaving {
+        let wasFresh = fresh == bud
+        if wasFresh { fresh = nil }
+        if let name { return .keep(rename: name) }
+        guard wasFresh else { return .keep(rename: nil) }
+        return draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .remove : .trash
     }
 
     /// Asks the list to take the keyboard.
@@ -199,6 +221,7 @@ public final class TodoFocus: ObservableObject {
     /// ⌘E: rings `line` and makes its title a field in the row, its card closed.
     public func edit(_ line: TodoLine) {
         if open == line.id { close() }
+        if fresh != line.bud.id { fresh = nil }
         selected = line.id
         editing = line.id
     }
@@ -208,6 +231,10 @@ public final class TodoFocus: ObservableObject {
         editing = nil
         fresh = nil
     }
+
+    /// Whether a title field of the list's has the keyboard or is asked for, in a row or a
+    /// card: the list asks for no keys then, so it cannot take them from the field.
+    public var holdsField: Bool { editing != nil || renaming != nil }
 
     /// ⌘S or ⇧⌘D: rings `line`, opens its card and asks for the picker `kind`.
     public func ask(_ kind: TodoCardPart.Kind, on line: TodoLine) {
@@ -221,11 +248,11 @@ public final class TodoFocus: ObservableObject {
     /// one a level down, which never unfolds, its card opens on the new one with the title a
     /// field.
     public func made(_ bud: UUID, at insertion: DayKeys.Insertion, from line: TodoLine) {
-        fresh = bud
         if insertion.holder == line.bud.id, line.depth > 0 {
-            selected = line.id
-            (open, card) = (line.id, bud)
             renaming = bud
+            fresh = bud
+            (open, card) = (line.id, bud)
+            selected = line.id
             return
         }
         if insertion.holder == line.bud.id {
@@ -233,8 +260,9 @@ public final class TodoFocus: ObservableObject {
             unfolded.insert(line.id)
         }
         let id = DayKeys.lineID(of: bud, at: insertion, from: line)
-        selected = id
         editing = id
+        fresh = bud
+        selected = id
     }
 
     /// The selected line among `lines`, if it is still one of them.
@@ -268,7 +296,11 @@ public final class TodoFocus: ObservableObject {
         card = id
     }
 
-    public func close() { (open, card, renaming) = (nil, nil, nil) }
+    public func close() {
+        // A fresh to-do's card closing names it as it stands.
+        if let card, fresh == card { fresh = nil }
+        (open, card, renaming) = (nil, nil, nil)
+    }
 
     /// Rename from the menu: rings `line` and opens its card, the one open before closing,
     /// with its title asked to be a field.

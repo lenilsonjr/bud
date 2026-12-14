@@ -14,8 +14,9 @@ struct TodoRow: View {
     var onLink: (TimeFor) -> Void = { _ in }
     /// Whether the title is a field in the row, by ⌘E or for a to-do just made by a key.
     var editing = false
-    /// The field is left: the name typed on Return or a click away, nil on Esc.
-    var onEdited: (String?) -> Void = { _ in }
+    /// The field is left: the name typed on Return or a click away, nil on Esc, then the
+    /// title as the field held it.
+    var onEdited: (String?, String) -> Void = { _, _ in }
 
     @Environment(\.openURL) private var openURL
 
@@ -83,7 +84,7 @@ struct TodoRow: View {
 private struct RowTitleField: View {
     let title: String
     let done: Bool
-    let onEdited: (String?) -> Void
+    let onEdited: (String?, String) -> Void
 
     @State private var draft: String?
     @State private var left = false
@@ -98,7 +99,7 @@ private struct RowTitleField: View {
     private func leave(_ name: String?) {
         guard !left else { return }
         left = true
-        onEdited(name)
+        onEdited(name, draft ?? title)
     }
 }
 
@@ -330,7 +331,7 @@ struct TodoCard: View {
             let id = bud.id
             NameField(
                 text: Binding(get: { draft ?? "" }, set: { draft = $0 }), role: .heading,
-                onCommit: { commit(on: id) }, onCancel: { draft = nil })
+                onCommit: { commit(on: id) }, onCancel: { cancel(on: id) })
         } else {
             Text(AreaRow(bud).shown)
                 .textRole(.heading)
@@ -353,7 +354,27 @@ struct TodoCard: View {
     private func commit(on id: UUID? = nil) {
         guard let text = draft else { return }
         draft = nil
-        store?.rename(id ?? bud.id, to: text)
+        let named = id ?? bud.id
+        _ = focus.leave(named, name: text, draft: text)
+        store?.rename(named, to: text)
+    }
+
+    /// Esc in the field: the name stays as it was. A to-do just made by a key and left so goes
+    /// again: without a trace when its title was emptied, else to the Trash with Undo.
+    private func cancel(on id: UUID) {
+        let typed = draft ?? ""
+        draft = nil
+        guard let store else { return }
+        switch focus.leave(id, name: nil, draft: typed) {
+        case .keep:
+            break
+        case .remove:
+            focus.close()
+            store.remove(id)
+        case .trash:
+            focus.close()
+            store.trash(id)
+        }
     }
 }
 
@@ -475,8 +496,7 @@ struct TodoList: View {
     @FocusState private var hasKeys: Bool
 
     var body: some View {
-        let lookup = TodoLookup(store.tree, places: store.vaultPlaces), now = store.now
-        let lines = TodoLine.lines(ids, in: lookup, unfolded: focus.unfolded, open: focus.open)
+        let (lookup, lines) = Self.lines(ids, store: store, focus: focus), now = store.now
         let order = DayKeys.ringOrder(leftFrom: leftFrom, lines: lines.map(\.id))
         VStack(alignment: .leading, spacing: 0) {
             ForEach(lines) { line in
@@ -498,13 +518,13 @@ struct TodoList: View {
                             onCount: { line.depth == 0 ? focus.toggleFold(line.id) : focus.toggleOpen(line) },
                             onLink: { _ = store.open($0) },
                             editing: focus.editing == line.id,
-                            onEdited: { edited(line, to: $0, in: lines) }
+                            onEdited: { edited(line, to: $0, draft: $1, in: lines) }
                         )
                         // A plain to-do renames in its card; a project on its page, as Rename… does
                         // without a field of its own. A list with the ring's keys renames in the row.
                         .budMenu(
-                            line.bud.id, store: store, reorder: ringKeys && line.depth > 0, onRename: renamer(line),
-                            ring: ringKeys ? ringMenu(line) : nil)
+                            line.bud.id, store: store, onRename: renamer(line),
+                            ring: ringKeys ? ringMenu(line, in: lines) : nil)
                         // iPhone swipe actions: the day's list mixes areas, an area's list does not.
                         .rowSwipe(line.bud.id, store: store, dayList: mixesAreas)
                     }
@@ -521,26 +541,29 @@ struct TodoList: View {
         }
         // As the list shows, and whenever the page asks for it back.
         .task(id: focus.keysAsked) { await takeKeys(focus.keysAsked == 0 ? .appearing : .asked) }
-        // A line ringed from outside, as a to-do just made, gives the list the keyboard.
+        // A line ringed from outside gives the list the keyboard; never while a title field of
+        // its own has it or is coming, as for a to-do just made: the field hands it back.
         .onChange(of: focus.selected) { _, now in
-            if DayKeys.listTakesKeys(.ringed(now != nil), takesKeys: takesKeys, paused: paused) { hasKeys = true }
+            if DayKeys.listTakesKeys(.ringed(now != nil), takesKeys: takesKeys, paused: paused || focus.holdsField) { hasKeys = true }
         }
         .onChange(of: hasKeys) { _, now in focus.listHasKeys = now }
         .onDisappear { focus.listHasKeys = false }
-        // A sync or a write reloads the tree: the ring stays on its line while it is there.
-        .onChange(of: order) { _, now in focus.keep(in: now) }
+        // A sync or a write reloads the tree: the ring stays on its line while it is there, and
+        // a ring on another list's line that shares this focus is not this list's to drop.
+        .onChange(of: order) { old, now in focus.keep(was: old, now: now) }
     }
 
-    /// Gives the list the keyboard for `cause`. A focus set as the view comes up is lost when
-    /// the window is not ready for it yet, so the ask repeats on a short beat until it holds, a
-    /// few times at most.
+    /// The lines a list of `ids` draws, folded and opened as `focus` has them, with the lookup
+    /// they were read through: the list itself and ⌘N on its page read them the one way.
+    static func lines(_ ids: [UUID], store: BudStore, focus: TodoFocus) -> (TodoLookup, [TodoLine]) {
+        let lookup = TodoLookup(store.tree, places: store.vaultPlaces)
+        return (lookup, TodoLine.lines(ids, in: lookup, unfolded: focus.unfolded, open: focus.open))
+    }
+
+    /// Gives the list the keyboard for `cause`, unless one of its title fields has it.
     private func takeKeys(_ cause: DayKeys.ListKeyCause) async {
-        guard DayKeys.listTakesKeys(cause, takesKeys: takesKeys, paused: paused) else { return }
-        for _ in 0..<5 {
-            hasKeys = true
-            try? await Task.sleep(for: .milliseconds(50))
-            if hasKeys || Task.isCancelled { return }
-        }
+        guard DayKeys.listTakesKeys(cause, takesKeys: takesKeys, paused: paused || focus.holdsField) else { return }
+        await takeKeyboard($hasKeys)
     }
 
     private func select(_ line: TodoLine) {
@@ -560,11 +583,25 @@ struct TodoList: View {
         return store.isProject(line.bud.id) ? nil : { focus.rename(line) }
     }
 
-    private func ringMenu(_ line: TodoLine) -> RingMenu {
-        RingMenu(
+    /// The menu lines for the ring's keys on `line`. Move earlier and Move later move it as ⌘↑
+    /// and ⌘↓ do, through the level shown, and show only where there is a line to trade with.
+    private func ringMenu(_ line: TodoLine, in lines: [TodoLine]) -> RingMenu {
+        let level = DayKeys.level(of: line.id, in: lines, sortedTop: sortedTop)
+        let can = { (offset: Int) in level.map { store.tree.partner(of: line.bud.id, by: offset, in: $0) != nil } ?? false }
+        return RingMenu(
             addAfter: { Self.add(after: line, store: store, focus: focus) },
             addInside: { Self.add(inside: line, store: store, focus: focus) },
-            pick: { focus.ask($0, on: line) })
+            pick: { pick($0, on: line) },
+            moves: BudMenuPlace.RingMoves(earlier: can(-1), later: can(1)),
+            move: { offset in
+                if let level { _ = store.moveLine(line.bud.id, by: offset, in: level) }
+            })
+    }
+
+    /// ⌘S or ⇧⌘D, or When… and Deadline… from the menu: the picker on the to-do's card. A
+    /// project never opens in place: it opens its page, as ↩ does.
+    private func pick(_ kind: TodoCardPart.Kind, on line: TodoLine) {
+        if store.isProject(line.bud.id) { store.openProject(line.bud.id) } else { focus.ask(kind, on: line) }
     }
 
     /// ⌘N on a ringed line: a to-do right after it, ringed, its title a field.
@@ -584,12 +621,16 @@ struct TodoList: View {
 
     /// The title field in a row is left: the name typed lands, and Esc on a to-do just made
     /// takes it away again. The list takes the keyboard back unless another field took it.
-    private func edited(_ line: TodoLine, to name: String?, in lines: [TodoLine]) {
-        if let name {
-            _ = store.rename(line.bud.id, to: name)
-        } else if focus.fresh == line.bud.id {
+    private func edited(_ line: TodoLine, to name: String?, draft: String, in lines: [TodoLine]) {
+        switch focus.leave(line.bud.id, name: name, draft: draft) {
+        case .keep(let rename):
+            if let rename { _ = store.rename(line.bud.id, to: rename) }
+        case .remove:
             focus.letGo(line, in: lines)
             store.remove(line.bud.id)
+        case .trash:
+            focus.letGo(line, in: lines)
+            store.trash(line.bud.id)
         }
         guard focus.editing == line.id else { return }
         focus.endEditing()
@@ -641,9 +682,9 @@ struct TodoList: View {
         case .today:
             _ = store.land(line.bud.id, on: .today)
         case .when:
-            focus.ask(.when, on: line)
+            pick(.when, on: line)
         case .deadline:
-            focus.ask(.deadline, on: line)
+            pick(.deadline, on: line)
         case .moveTo:
             store.modal = .moveTo(id: line.bud.id)
         case .rename:

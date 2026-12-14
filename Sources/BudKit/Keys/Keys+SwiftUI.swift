@@ -141,19 +141,25 @@ extension UIResponder {
 }
 #endif
 
+/// Gives `field` the keyboard, asking again on a short beat until the focus reads back, a few
+/// times at most: a focus set once is lost while the view is still coming in, inside a
+/// transition or before its window is ready. `takesKeyboard` and a list of to-dos both ask
+/// through it.
+@MainActor public func takeKeyboard(_ field: FocusState<Bool>.Binding) async {
+    for _ in 0..<5 {
+        field.wrappedValue = true
+        try? await Task.sleep(for: .milliseconds(50))
+        if field.wrappedValue || Task.isCancelled { return }
+    }
+}
+
 extension View {
     /// Gives `field` the keyboard as this view comes up, so typing goes to it without a click.
     /// A focus set once in `onAppear` is lost when the view arrives inside a transition, before
     /// the field can take it, so the ask repeats on a short beat until the focus reads back, a
     /// few times at most. A view that opens a scope of its own, a sheet, may add `defaultFocus`.
     public func takesKeyboard(_ field: FocusState<Bool>.Binding) -> some View {
-        task { @MainActor in
-            for _ in 0..<5 {
-                field.wrappedValue = true
-                try? await Task.sleep(for: .milliseconds(50))
-                if field.wrappedValue || Task.isCancelled { return }
-            }
-        }
+        task { @MainActor in await takeKeyboard(field) }
     }
 
     /// Runs `action` on a command's key while this view or one inside it has focus; the key's

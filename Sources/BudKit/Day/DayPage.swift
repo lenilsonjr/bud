@@ -115,10 +115,10 @@ struct DayPage: View {
         }
     }
 
-    /// The lines of the shown day's list as the list draws them, for ⌘N to find the ringed one.
+    /// The lines of the shown day's list, read as the list reads them, for ⌘N to find the
+    /// ringed one.
     private var shownLines: [TodoLine] {
-        let lookup = TodoLookup(store.tree, places: store.vaultPlaces)
-        return TodoLine.lines(store.shownPage.list.map(\.id), in: lookup, unfolded: focus.unfolded, open: focus.open)
+        TodoList.lines(store.shownPage.list.map(\.id), store: store, focus: focus).1
     }
 
     /// The page's empty room: a click there gives the list the keyboard back.
@@ -128,12 +128,12 @@ struct DayPage: View {
             .onTapGesture { focus.askKeys() }
     }
 
-    /// A key on a ringed Left from line: Today plans it for today and the ring follows it into
-    /// the list, File opens Move to…, Drop trashes it.
+    /// A key on a ringed Left from line: Today plans it for today, as a list line's ⌘T does with
+    /// its Undo, and the ring follows it into the list; File opens Move to…, Drop trashes it.
     private func leftFromKey(_ action: DayKeys.LeftFromAction, _ id: UUID) {
         switch action {
         case .today:
-            store.planToday(id)
+            guard store.land(id, on: .today) else { return }
             focus.selected = TodoLine.id(id, under: nil)
         case .file:
             filing = store.tree.bud(id)

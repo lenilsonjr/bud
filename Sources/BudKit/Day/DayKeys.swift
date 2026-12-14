@@ -176,10 +176,12 @@ public enum DayKeys {
         leftFrom.map(leftFromID) + lines
     }
 
-    /// The ring once the tree reloads: kept while its line is still there, else none.
-    public static func kept(_ ring: String?, in order: [String]) -> String? {
-        guard let ring, order.contains(ring) else { return nil }
-        return ring
+    /// The ring once one list's lines change from `old` to `new`, as a reload or a write does:
+    /// gone when that list had its line and no longer has it, else kept. Lists that share one
+    /// ring each answer for their own lines only.
+    public static func kept(_ ring: String?, was old: [String], now new: [String]) -> String? {
+        guard let ring else { return nil }
+        return old.contains(ring) && !new.contains(ring) ? nil : ring
     }
 
     /// What a Left from line does on a key: its Today, File and Drop. Nothing else acts on it.

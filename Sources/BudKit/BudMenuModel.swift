@@ -58,13 +58,28 @@ public struct BudMenuPlace: Hashable, Sendable {
     /// A row of a list that answers the ring's keys, Today's: the menu offers a line for each
     /// key the row does not have one for yet.
     public var ringKeys: Bool
+    /// In a list with the ring's keys, whether ⌘↑ and ⌘↓ find a line to trade places with on
+    /// the level shown: Move earlier and Move later follow them there, in place of `reorder`.
+    public var ringMoves: RingMoves?
+
+    /// Which way a ringed line can move on its level.
+    public struct RingMoves: Hashable, Sendable {
+        public var earlier: Bool
+        public var later: Bool
+
+        public init(earlier: Bool, later: Bool) {
+            self.earlier = earlier
+            self.later = later
+        }
+    }
     /// What a block made for a thing links to, `Tree.madeTime`, read once by the menu: Open
     /// opens it and Open to-do the to-do. Nil for any other block or row.
     public var made: TimeFor?
 
     public init(
         dayFace: Bool, inFiles: Bool = true, renamesInPlace: Bool = false, reorder: Bool = false, tags: Bool = true,
-        template: Bool = true, block: Bool = false, made: TimeFor? = nil, ringKeys: Bool = false
+        template: Bool = true, block: Bool = false, made: TimeFor? = nil, ringKeys: Bool = false,
+        ringMoves: RingMoves? = nil
     ) {
         self.dayFace = dayFace
         self.inFiles = inFiles
@@ -75,6 +90,7 @@ public struct BudMenuPlace: Hashable, Sendable {
         self.block = block
         self.made = block ? made : nil
         self.ringKeys = ringKeys
+        self.ringMoves = ringMoves
     }
 }
 
@@ -106,7 +122,10 @@ public enum BudMenuModel {
         if place.block, bud.isTodo, bud.when != nil { items.append(.moveToTomorrow) }
         if !bud.isTodo { items.append(.makeTodo) }
         items += ringed ? [.addAfter, .addTodoInside] : [.addInside]
-        if place.reorder {
+        if let moves = place.ringMoves {
+            if moves.earlier { items.append(.moveEarlier) }
+            if moves.later { items.append(.moveLater) }
+        } else if place.reorder {
             if tree.sibling(of: id, offset: -1) != nil { items.append(.moveEarlier) }
             if tree.sibling(of: id, offset: 1) != nil { items.append(.moveLater) }
         }
