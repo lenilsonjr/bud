@@ -18,6 +18,25 @@ final class WriteRefusalTests: XCTestCase {
         XCTAssertEqual(WriteRefusal.message("pin Test", Odd()), "Couldn't pin Test: the vault refused it.")
     }
 
+    func testTheVaultOnDiskSaysItsRefusalsWithoutTheirKindOrAWholePath() {
+        XCTAssertEqual(WriteRefusal.plain("not a folder: /Volumes/Notes/Gardening/Inbox"), "Inbox is not a folder")
+        XCTAssertEqual(WriteRefusal.plain("not a folder: /Volumes/Notes/Inbox/"), "Inbox is not a folder")
+        XCTAssertEqual(WriteRefusal.plain("not a folder: "), "it is not a folder")
+        XCTAssertEqual(WriteRefusal.plain("not allowed: holds a repository: Projects/Site.md"), "holds a repository: Projects/Site.md")
+        XCTAssertEqual(WriteRefusal.plain("peer: the link failed: timed out"), "timed out")
+        XCTAssertEqual(WriteRefusal.plain("io: Permission denied (os error 13)"), "Permission denied (os error 13)")
+        XCTAssertEqual(WriteRefusal.plain("watch: too many files"), "too many files")
+        XCTAssertEqual(WriteRefusal.plain("Something else"), "Something else")
+    }
+
+    func testTheFirstLetterLowersUnlessTheWordIsInCapitals() {
+        XCTAssertEqual("Every weekday".loweringFirst, "every weekday")
+        XCTAssertEqual("IO error".loweringFirst, "IO error")
+        XCTAssertEqual("A".loweringFirst, "a")
+        XCTAssertEqual("".loweringFirst, "")
+        XCTAssertEqual("already there".loweringFirst, "already there")
+    }
+
     func testOnlyAMissingPathAsksForTheBudToBeLookedForAgain() {
         XCTAssertTrue(WriteRefusal.unknownPath(VaultError.notFound("Inbox/Test.md")))
         XCTAssertFalse(WriteRefusal.unknownPath(VaultError.refused("Already there: Test")))

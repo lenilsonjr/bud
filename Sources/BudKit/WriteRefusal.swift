@@ -29,7 +29,7 @@ public enum WriteRefusal {
         var why = (error as? VaultFailure)?.reason.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if why.isEmpty { why = "the vault refused it" }
         while let last = why.last, ".!".contains(last) { why.removeLast() }
-        return "Couldn't \(action): \(lowered(why))."
+        return "Couldn't \(action): \(why.loweringFirst)."
     }
 
     /// Whether the error says the vault does not know the path it was given.
@@ -37,11 +37,17 @@ public enum WriteRefusal {
         (error as? VaultFailure)?.unknownPath ?? false
     }
 
-    /// A sentence's first letter in lower case, to follow a colon; a word in capitals stays.
-    private static func lowered(_ text: String) -> String {
-        let letters = Array(text)
-        guard let first = letters.first, first.isUppercase else { return text }
-        if letters.count > 1, letters[1].isUppercase { return text }
-        return first.lowercased() + String(letters.dropFirst())
+    /// A message of the vault on disk as a toast says it: without the kind it starts with, and a
+    /// folder named by its last part, never by its whole path on this device.
+    public static func plain(_ message: String) -> String {
+        let notAFolder = "not a folder: "
+        if message.hasPrefix(notAFolder) {
+            let path = message.dropFirst(notAFolder.count).split(separator: "/").last.map(String.init) ?? ""
+            return path.isEmpty ? "it is not a folder" : "\(path) is not a folder"
+        }
+        for kind in ["not allowed: ", "peer: the link failed: ", "io: ", "watch: ", "sqlite: "] where message.hasPrefix(kind) {
+            return String(message.dropFirst(kind.count))
+        }
+        return message
     }
 }

@@ -367,20 +367,14 @@ extension VaultError: BudKit.VaultFailure {
         switch self {
         case .NoSuchBud: return "it is no longer where Bud last saw it"
         case .Exists: return "a file with that name is already there"
-        case .Invalid(let message): return Self.sentence(message, after: "not allowed: ")
-        case .Io(let message): return Self.sentence(message, after: "io: ")
-        case .NotAFolder(let message): return Self.sentence(message, after: "")
+        case .Invalid(let message), .Io(let message), .NotAFolder(let message), .Watch(let message):
+            return WriteRefusal.plain(message)
         case .Sqlite: return "the index could not be written"
-        case .Watch(let message): return Self.sentence(message, after: "watch: ")
         }
     }
 
     public var unknownPath: Bool {
         if case .NoSuchBud = self { return true }
         return false
-    }
-
-    private static func sentence(_ message: String, after kind: String) -> String {
-        message.hasPrefix(kind) ? String(message.dropFirst(kind.count)) : message
     }
 }
