@@ -295,13 +295,13 @@ enum Catalog {
         /// comparing library keeps no dot inside a picture's own name.
         func name(_ scheme: ColorScheme) -> String { "widget.\(name)-\(scheme == .dark ? "dark" : "light")" }
 
-        /// The face at its size on the widget's ground, as the Home Screen draws it.
+        /// The face at its size on the widget's ground, white in light, as the Home Screen draws it.
         @MainActor
         func view(_ snapshot: WidgetSnapshot, at date: Date, calendar: Calendar) -> some View {
             face(snapshot, date, calendar)
                 .padding(margin)
                 .frame(width: size.width, height: size.height)
-                .background(Theme.window)
+                .background(Theme.surface)
                 .clipShape(RoundedRectangle(cornerRadius: margin > 0 ? Radius.xl : Radius.md, style: .continuous))
         }
     }

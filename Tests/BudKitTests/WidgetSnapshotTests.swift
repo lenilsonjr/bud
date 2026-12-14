@@ -70,8 +70,8 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertEqual(snapshot.inbox.count, 10)
         XCTAssertEqual(snapshot.inboxCount, 14)
         let large = WidgetLines(.inbox, snapshot, at: now, size: .large, calendar: calendar)
-        XCTAssertEqual(large.rows.count, 9)
-        XCTAssertEqual(large.moreLine, "and 5 more")
+        XCTAssertEqual(large.rows.count, 10)
+        XCTAssertEqual(large.moreLine, "and 4 more")
     }
 
     func testTheFileRoundTrips() throws {
@@ -124,13 +124,14 @@ final class WidgetSnapshotTests: XCTestCase {
         }
         let snapshot = WidgetSnapshot.make(from: tree, on: now, calendar: calendar)
         let medium = WidgetLines(.today, snapshot, at: now, size: .medium, calendar: calendar)
-        XCTAssertEqual(medium.rows.count, 3)
-        XCTAssertEqual(medium.moreLine, "and 3 more")
+        XCTAssertEqual(medium.rows.count, 4)
+        XCTAssertEqual(medium.moreLine, "and 2 more")
         let large = WidgetLines(.today, snapshot, at: now, size: .large, calendar: calendar)
         XCTAssertEqual(large.rows.count, 6)
         XCTAssertNil(large.moreLine)
         let small = WidgetLines(.today, snapshot, at: now, size: .small, calendar: calendar)
         XCTAssertEqual(small.rows.count, 2)
+        XCTAssertEqual(small.moreLine, "and 4 more")
         XCTAssertEqual(small.count, 6)
         XCTAssertEqual(small.inline, "6 for today")
     }
