@@ -384,6 +384,105 @@ fn trash_a_top_level_bud_and_restore_it() {
 }
 
 #[test]
+fn trash_takes_a_number_when_the_trash_holds_the_name_and_restore_gives_it_back() {
+    let (mut vault, dir, _index) = vault_with(&[("Inbox/Test.md", "first")]);
+    assert_eq!(
+        vault.trash("Inbox/Test.md").unwrap(),
+        ".trash/Inbox/Test.md"
+    );
+    let again = vault
+        .create(Some("Inbox"), "Test", Kind::Todo, None)
+        .unwrap();
+    assert_eq!(again, "Inbox/Test.md");
+    assert_eq!(vault.trash(&again).unwrap(), ".trash/Inbox/Test 2.md");
+    assert_eq!(read(dir.path(), ".trash/Inbox/Test.md"), "first");
+    assert!(dir.path().join(".trash/Inbox/Test 2.md").is_file());
+    assert!(!dir.path().join("Inbox/Test.md").exists());
+    let numbered = vault.bud(".trash/Inbox/Test 2.md").unwrap().unwrap();
+    assert_eq!(numbered.place, Place::Trash);
+    assert_matches_rescan(&mut vault);
+
+    // Its own name is free again: it goes back under it.
+    assert_eq!(
+        vault.restore(".trash/Inbox/Test 2.md").unwrap(),
+        "Inbox/Test.md"
+    );
+    let back = vault.bud("Inbox/Test.md").unwrap().unwrap();
+    assert_eq!(back.title, "Test");
+    assert_eq!(back.state, Some(State::Open));
+    // The first one finds its name taken and takes a number.
+    assert_eq!(
+        vault.restore(".trash/Inbox/Test.md").unwrap(),
+        "Inbox/Test 2.md"
+    );
+    assert_eq!(read(dir.path(), "Inbox/Test 2.md"), "first");
+    assert!(!dir.path().join(".trash/Inbox").exists());
+    assert_matches_rescan(&mut vault);
+}
+
+#[test]
+fn a_numbered_bud_keeps_its_number_when_its_own_name_is_taken() {
+    let (mut vault, dir, _index) = vault_with(&[("Inbox/Test.md", "first")]);
+    vault.trash("Inbox/Test.md").unwrap();
+    let second = vault
+        .create(Some("Inbox"), "Test", Kind::Note, None)
+        .unwrap();
+    assert_eq!(vault.trash(&second).unwrap(), ".trash/Inbox/Test 2.md");
+    let third = vault
+        .create(Some("Inbox"), "Test", Kind::Note, None)
+        .unwrap();
+    assert_eq!(third, "Inbox/Test.md");
+    assert_eq!(
+        vault.restore(".trash/Inbox/Test 2.md").unwrap(),
+        "Inbox/Test 2.md"
+    );
+    assert!(dir.path().join("Inbox/Test.md").is_file());
+    assert!(dir.path().join("Inbox/Test 2.md").is_file());
+    assert_matches_rescan(&mut vault);
+}
+
+#[test]
+fn trash_counts_a_folder_of_that_name_as_taken_and_moves_the_bud_folder_along() {
+    let (mut vault, dir, _index) = vault_with(&[
+        ("Launch/Name.md", "kept"),
+        ("Launch/Name/Shortlist.md", "a"),
+        (".trash/Launch/Name/Old.md", "b"),
+        (".trash/Launch/Name 2.md", "c"),
+    ]);
+    assert_eq!(
+        vault.trash("Launch/Name.md").unwrap(),
+        ".trash/Launch/Name 3.md"
+    );
+    assert_eq!(read(dir.path(), ".trash/Launch/Name 3.md"), "kept");
+    assert!(dir
+        .path()
+        .join(".trash/Launch/Name 3/Shortlist.md")
+        .is_file());
+    let leaf = vault
+        .bud(".trash/Launch/Name 3/Shortlist.md")
+        .unwrap()
+        .unwrap();
+    assert_eq!(leaf.parent.as_deref(), Some(".trash/Launch/Name 3.md"));
+    assert_matches_rescan(&mut vault);
+    assert_eq!(
+        vault.restore(".trash/Launch/Name 3.md").unwrap(),
+        "Launch/Name.md"
+    );
+    assert!(dir.path().join("Launch/Name/Shortlist.md").is_file());
+    assert_matches_rescan(&mut vault);
+}
+
+#[test]
+fn a_deleted_numbered_bud_leaves_no_name_behind_for_the_next_one() {
+    let (mut vault, _dir, _index) = vault_with(&[("Note.md", "1"), (".trash/Note.md", "0")]);
+    assert_eq!(vault.trash("Note.md").unwrap(), ".trash/Note 2.md");
+    vault.delete_forever(".trash/Note 2.md").unwrap();
+    let other = vault.create(None, "Note 2", Kind::Note, None).unwrap();
+    assert_eq!(vault.trash(&other).unwrap(), ".trash/Note 2.md");
+    assert_eq!(vault.restore(".trash/Note 2.md").unwrap(), "Note 2.md");
+}
+
+#[test]
 fn trash_and_restore_refuse_the_wrong_place() {
     let (mut vault, _dir, _index) = vault_with(&[("Note.md", "x"), (".trash/Old.md", "y")]);
     assert!(matches!(

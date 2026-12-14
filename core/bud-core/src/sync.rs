@@ -1597,7 +1597,9 @@ impl Vault {
                     match self.trash(&path) {
                         // A bud whose folder is a repository here stays where it is.
                         Err(Error::Invalid(_)) => continue,
-                        done => done?,
+                        done => {
+                            done?;
+                        }
                     }
                     report.moved += 1;
                 }

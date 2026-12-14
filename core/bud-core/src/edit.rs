@@ -281,7 +281,10 @@ impl Vault {
     }
 
     /// Move a bud and its folder to `.trash/<same relative path>`. The rows get `place = trash`.
-    pub fn trash(&mut self, path: &str) -> Result<()> {
+    /// When the trash already holds that name, the bud takes the first free one with a number,
+    /// " 2", " 3", as a move in the Finder does, and the trash keeps the name it had for its
+    /// restore. Returns the trashed path.
+    pub fn trash(&mut self, path: &str) -> Result<String> {
         if dir_of(path) == TRASH || path.starts_with(".trash/") {
             return Err(Error::Invalid(format!("already in the trash: {path}")));
         }
@@ -289,17 +292,48 @@ impl Vault {
         if scan::is_repository(&self.root.join(dir_of(path))) {
             return Err(Error::Invalid(format!("holds a repository: {path}")));
         }
-        self.relocate(path, &join(TRASH, dir_of(path)))?;
-        Ok(())
+        let wanted = join(TRASH, dir_of(path));
+        let free = self.free_dir(&wanted);
+        let trashed = self.relocate(path, &free)?;
+        let conn = lock(&self.conn);
+        conn.execute("DELETE FROM trash_names WHERE path = ?1", params![trashed])?;
+        if free != wanted {
+            let name = wanted
+                .rsplit_once('/')
+                .map_or(wanted.as_str(), |(_, leaf)| leaf);
+            conn.execute(
+                "INSERT INTO trash_names (path, name) VALUES (?1, ?2)",
+                params![trashed, name],
+            )?;
+        }
+        Ok(trashed)
     }
 
-    /// Move a trashed bud and its folder back to where it was. Returns the restored path.
+    /// Move a trashed bud and its folder back to where it was. A bud the trash gave a number goes
+    /// back under its own name when that is free, else under the numbered one; a name taken
+    /// there gets the next free number. Returns the restored path.
     pub fn restore(&mut self, path: &str) -> Result<String> {
         let old_dir = dir_of(path);
-        let Some(new_dir) = old_dir.strip_prefix(".trash/") else {
+        let Some(trashed_dir) = old_dir.strip_prefix(".trash/") else {
             return Err(Error::Invalid(format!("not in the trash: {path}")));
         };
-        let restored = self.relocate(path, new_dir)?;
+        let own: Option<String> = lock(&self.conn)
+            .query_row(
+                "SELECT name FROM trash_names WHERE path = ?1",
+                params![path],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let own_dir = own.map(|name| match trashed_dir.rsplit_once('/') {
+            Some((parent, _)) => join(parent, &name),
+            None => name,
+        });
+        let new_dir = match own_dir {
+            Some(dir) if !self.taken(&dir) => dir,
+            _ => self.free_dir(trashed_dir),
+        };
+        let restored = self.relocate(path, &new_dir)?;
+        lock(&self.conn).execute("DELETE FROM trash_names WHERE path = ?1", params![path])?;
         self.prune_trash(old_dir)?;
         Ok(restored)
     }
@@ -344,6 +378,11 @@ impl Vault {
                     params![path, dir],
                 )?;
                 attachments::remove_under(&tx, dir)?;
+                tx.execute(
+                    "DELETE FROM trash_names WHERE path = ?1
+                     OR substr(path, 1, length(?2) + 1) = ?2 || '/'",
+                    params![path, dir],
+                )?;
             } else {
                 let rows: Vec<String> = {
                     let mut stmt = tx.prepare(
@@ -543,6 +582,22 @@ impl Vault {
     fn taken(&self, path_without_ext: &str) -> bool {
         self.root.join(format!("{path_without_ext}.md")).exists()
             || self.root.join(path_without_ext).exists()
+    }
+
+    /// `dir` when no file or folder has its name, else the first free one with a number after
+    /// it: `a/Test` → `a/Test 2`, `a/Test 3`.
+    fn free_dir(&self, dir: &str) -> String {
+        if !self.taken(dir) {
+            return dir.to_string();
+        }
+        let mut n = 2;
+        loop {
+            let numbered = format!("{dir} {n}");
+            if !self.taken(&numbered) {
+                return numbered;
+            }
+            n += 1;
+        }
     }
 
     /// Move a bud so its folder is `new_dir`. The files move first and the rows only once they

@@ -189,3 +189,10 @@ CREATE TABLE IF NOT EXISTS peer_label (
     node  TEXT PRIMARY KEY NOT NULL,
     label TEXT NOT NULL
 );
+
+-- The name a bud had before the Trash gave it a number because the name was taken there, by its
+-- path in the Trash, so a restore puts it back under that name when it is free.
+CREATE TABLE IF NOT EXISTS trash_names (
+    path TEXT PRIMARY KEY NOT NULL,
+    name TEXT NOT NULL
+);

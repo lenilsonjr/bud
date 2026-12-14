@@ -994,7 +994,8 @@ impl Vault {
         Ok(self.core().move_to(&path, new_parent.as_deref())?)
     }
 
-    pub fn trash(&self, path: String) -> Result<()> {
+    /// Returns the trashed path: under `.trash/`, with a number when the Trash held the name.
+    pub fn trash(&self, path: String) -> Result<String> {
         Ok(self.core().trash(&path)?)
     }
 
