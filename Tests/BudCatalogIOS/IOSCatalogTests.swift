@@ -71,22 +71,28 @@ final class IOSCatalogTests: XCTestCase {
         }
     }
 
-    /// The day face: today's page and an area pushed on the iPhone, as the rows push them, and
-    /// the sidebar beside today's page and an area on the iPad.
+    /// The day face: today's page, the Inbox and an area pushed on the iPhone, as the rows push
+    /// them, and the sidebar beside each on the iPad.
     func testTheDayFace() throws {
         let out = try pictureFolder("catalog")
         let room = try orient(.portrait)
         for scheme in [ColorScheme.light, .dark] {
             let suffix = scheme == .dark ? "dark" : "light"
-            for (name, open) in [("today", false), ("area", true)] {
+            for name in ["today", "inbox", "area"] {
                 let store = stillStore()
                 store.sidebar = SidebarVisibility(followsWindow: true)
                 store.dayFace = true
                 let area = try Catalog.newsletter(in: store).id
-                let item: SidebarItem = open ? .area(area) : .today
-                if open { store.add("Order the sticker proofs", todo: true, under: area) }
+                switch name {
+                case "area":
+                    store.add("Order the sticker proofs", todo: true, under: area)
+                    store.show(.area(area))
+                case "inbox":
+                    try Catalog.inbox(store)
+                default:
+                    store.show(.today)
+                }
                 store.addJournalLine("Proofreading before lunch.")
-                store.show(item)
                 let flags = stillFlags(scheme)
                 flags.classic = false
                 let phone = Catalog.Window.phone

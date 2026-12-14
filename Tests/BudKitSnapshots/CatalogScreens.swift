@@ -217,7 +217,27 @@ enum Catalog {
                 store.calendarState = CalendarState(range: .month)
                 store.railOpen = true
             },
+            // The Inbox on the sidebar's face: a captured note, a to-do and a to-do with to-dos
+            // inside, newest first.
+            Screen(surface: "day", state: "inbox", shots: Shot.both([.mac]), classic: false) { store in
+                try inbox(store)
+            },
         ]
+    }
+
+    /// The sample vault's Inbox with three rows: the printer capture made a to-do with one
+    /// inside, the recipe capture as it came, and a to-do typed on the Inbox page. The Inbox
+    /// row is open.
+    @MainActor
+    static func inbox(_ store: BudStore) throws {
+        store.dayFace = true
+        let printer = try XCTUnwrap(store.tree.inbox().first { $0.text == "Ask the printer about paper samples" })
+        store.makeTodo(printer.id)
+        store.add("Ask for the heavier stock", todo: true, under: printer.id)
+        store.addToInbox("Call the framer about the cover print")
+        store.toasts.dismiss()
+        store.show(.inbox)
+        XCTAssertEqual(store.inboxList.count, 3)
     }
 
     @MainActor
