@@ -1046,8 +1046,9 @@ public final class BudStore: ObservableObject {
         commit { planted = $0.add(line, todo: todo, under: parent, created: now) }
         guard let planted else { return nil }
         let id = planted.id
-        // A level put in order by hand stays so: the new bud takes the next number there.
-        let level = planted.order == nil ? nil : tree.children(of: parent).map(\.id)
+        // A level put in order by hand all through stays so: the new bud takes the next number
+        // there, and no other file changes. Anywhere else it has none and sorts by name.
+        let level = planted.order == nil ? nil : tree.numbered(under: parent)
         write("plant \(line)") { [self] vault in
             let path = try await vault.create(
                 parent: parentPath(parent), title: line, kind: todo ? .todo : .note, source: nil, preferredPath: id.uuidString
@@ -1407,15 +1408,15 @@ public final class BudStore: ObservableObject {
         guard moved else { return false }
         let closeNow = close
         // The bud takes its place in the new level: the next number in one put in order by
-        // hand, none in one sorted by name, where the number it carried would put it first.
-        let level = tree.isNumbered(parent) ? tree.children(of: parent).map(\.id) : nil
+        // hand all through, else none, where the number it carried would put it first.
+        let level = tree.bud(id)?.order == nil ? nil : tree.numbered(under: parent)
         write("move \(tree.title(of: id))", landed: landed) { [self] vault in
             let up = parentPath(parent)
             try await relocate(id) { try await $0.move($1, to: up) }
             if let level {
                 try await reorder(level, under: parent)
             } else if numberedBefore {
-                try await vault.clearOrder(under: up)
+                try await vault.clearOrder(under: up, only: [path(id)])
             }
             if let closeNow { try await writeClosed(id, closeNow.closed, from: closeNow.area) }
         }
@@ -1976,9 +1977,11 @@ public final class BudStore: ObservableObject {
     /// Trades the places of two siblings in the orbit and offers to trade them back.
     @discardableResult
     public func swap(_ a: UUID, _ b: UUID, message: String = "Swapped") -> Bool {
+        guard let parent = tree.bud(a)?.parent else { return false }
+        let before = tree.orders(under: parent)
         guard trade(a, b) else { return false }
         toasts.show(Undoable(message: message) { [weak self] in
-            Task { @MainActor in _ = self?.trade(a, b) }
+            Task { @MainActor in self?.putBack(before, under: parent) }
         })
         return true
     }
@@ -2013,6 +2016,9 @@ public final class BudStore: ObservableObject {
         let parent: UUID
         var after: UUID? = nil
         var day: Date? = nil
+        // Last in a level is where `add` puts a bud already: by its number in a level put in
+        // order by hand, by its name in one that sorts so. Nothing is numbered for it.
+        var places = true
         switch insertion {
         case .after(let id):
             guard let bud = tree.bud(id) else { return nil }
@@ -2025,25 +2031,28 @@ public final class BudStore: ObservableObject {
         case .last(let holder):
             guard tree.bud(holder) != nil else { return nil }
             parent = holder
-            after = tree.children(of: holder).last?.id
+            places = false
         }
         let name = AreaListing.freeName(ListingNew.todo.name, taken: tree.children(of: parent).map(\.text))
         guard let made = add(name, todo: true, under: parent) else { return nil }
         var order: [UUID]?
-        commit { order = $0.place(made.id, after: after) }
-        if let order {
-            write("reorder \(tree.title(of: parent))") { [self] _ in try await reorder(order, under: parent) }
+        if places { commit { order = $0.place(made.id, after: after) } }
+        if order != nil {
+            let numbered = tree.numbered(under: parent)
+            write("reorder \(tree.title(of: parent))") { [self] _ in try await reorder(numbered, under: parent) }
         }
         if let day { setWhen(made.id, day) }
         return tree.bud(made.id)
     }
 
+    /// Trades two siblings: the numbered part of the level grows to hold the farther of them,
+    /// and only the files whose number changes are written.
     private func trade(_ a: UUID, _ b: UUID) -> Bool {
         var traded = false
         commit { traded = $0.swap(a, b) }
         guard traded, let parent = tree.bud(a)?.parent else { return false }
-        let order = tree.children(of: parent).map(\.id)
-        write("reorder \(tree.title(of: parent))") { [self] _ in try await reorder(order, under: parent) }
+        let numbered = tree.numbered(under: parent)
+        write("reorder \(tree.title(of: parent))") { [self] _ in try await reorder(numbered, under: parent) }
         return true
     }
 
@@ -2058,23 +2067,27 @@ public final class BudStore: ObservableObject {
     /// Takes the numbers off a level, so its buds sort by name, and offers to put them back. A
     /// level with no numbers is sorted already: nothing is written.
     public func sortByName(under parent: UUID) {
-        let numbered = tree.children(of: parent).filter { $0.order != nil }.map(\.id)
-        guard !numbered.isEmpty else { return }
+        guard !tree.numbered(under: parent).isEmpty else { return }
+        let before = tree.orders(under: parent)
         commit { _ = $0.clearOrder(under: parent) }
         write("sort \(tree.title(of: parent)) by name", landed: { [self] in
             toasts.show(Undoable(message: "Sorted by name") { [weak self] in
-                Task { @MainActor in self?.putBackOrder(numbered, under: parent) }
+                Task { @MainActor in self?.putBack(before, under: parent) }
             })
         }) { [self] vault in try await vault.clearOrder(under: parentPath(parent)) }
     }
 
-    /// Numbers `ids` from 1 again, in their sequence, as they were before a sort by name; the
-    /// rest of the level stays sorted by name after them.
-    private func putBackOrder(_ ids: [UUID], under parent: UUID) {
-        let here = ids.filter { tree.bud($0)?.parent == parent }
-        guard !here.isEmpty else { return }
-        commit { $0.number(here, under: parent) }
-        write("reorder \(tree.title(of: parent))") { [self] _ in try await reorder(here, under: parent) }
+    /// Puts a level's numbers back as `before` had them, for an Undo: the numbered part is
+    /// written again, and the buds that had none lose the one a change gave them. A bud that
+    /// left the level since is left alone.
+    private func putBack(_ before: [UUID: Double?], under parent: UUID) {
+        commit { $0.setOrders(before, under: parent) }
+        let numbered = tree.numbered(under: parent)
+        let unnumbered = before.filter { $0.value == nil }.map { $0.key }.filter { tree.bud($0)?.parent == parent }
+        write("reorder \(tree.title(of: parent))") { [self] vault in
+            try await reorder(numbered, under: parent)
+            if !unnumbered.isEmpty { try await vault.clearOrder(under: parentPath(parent), only: unnumbered.map(path)) }
+        }
     }
 
     /// Takes a bud and its branch away without a trace: no Trash, no toast.

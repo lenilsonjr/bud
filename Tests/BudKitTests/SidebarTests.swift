@@ -34,11 +34,11 @@ final class SidebarTests: XCTestCase {
         let area = tree.add("🚀 Launch", todo: false, under: rootID)
         let plain = tree.add("Garden", todo: false, under: rootID)
         let rows = SidebarItem.areas(in: tree)
-        // By name, as the files are: a title that starts with an emoji sorts after the letters.
-        XCTAssertEqual(rows.map(\.emoji), [nil, "🚀"])
-        XCTAssertEqual(rows.map(\.name), ["Garden", "Launch"])
-        XCTAssertEqual(rows.map(\.id), [plain.id, area.id])
-        XCTAssertEqual(Mirror(reflecting: rows[1]).children.map(\.label), ["id", "emoji", "name"], "No count and no badge")
+        // By name, as the Finder has them: a title that starts with an emoji sorts first.
+        XCTAssertEqual(rows.map(\.emoji), ["🚀", nil])
+        XCTAssertEqual(rows.map(\.name), ["Launch", "Garden"])
+        XCTAssertEqual(rows.map(\.id), [area.id, plain.id])
+        XCTAssertEqual(Mirror(reflecting: rows[0]).children.map(\.label), ["id", "emoji", "name"], "No count and no badge")
     }
 
     func testAnAreasOwnEmojiComesBeforeItsName() {
@@ -48,8 +48,9 @@ final class SidebarTests: XCTestCase {
         let named = tree.add("🚀 Launch", todo: false, under: rootID)
         tree.setEmoji(named.id, "📦")
         let rows = SidebarItem.areas(in: tree)
-        XCTAssertEqual(rows.map(\.emoji), ["🌱", "📦"])
-        XCTAssertEqual(rows.map(\.name), ["Garden", "Launch"], "one emoji only")
+        // By name: the title that starts with an emoji sorts first.
+        XCTAssertEqual(rows.map(\.emoji), ["📦", "🌱"])
+        XCTAssertEqual(rows.map(\.name), ["Launch", "Garden"], "one emoji only")
         tree.setEmoji(area.id, "two words")
         XCTAssertEqual(tree.bud(area.id)?.emoji, "🌱", "a text that is not one emoji changes nothing")
         tree.setEmoji(area.id, "")

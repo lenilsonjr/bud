@@ -188,22 +188,28 @@ public struct Tree: Codable, Equatable, Sendable {
         index.lookups(of: buds).children[id] ?? []
     }
 
-    /// Siblings as Obsidian's explorer has them: the numbered ones first, in their numbers, then
-    /// the rest by name, folded for case and diacritics, then by id so a tie reads the same
-    /// everywhere.
-    static func siblingOrder(_ a: Bud, _ b: Bud) -> Bool {
-        SiblingKey(a) < SiblingKey(b)
-    }
-
-    /// The number the next bud added at the end of a level gets: one after the highest there,
-    /// or none when the level has no numbers and sorts by name, so a manual level stays manual.
+    /// The number the next bud added at the end of a level gets: one after the highest when
+    /// every bud there has one, a level put in order by hand all through; none otherwise, and it
+    /// sorts by name with the rest.
     func nextOrder(under parent: UUID) -> Double? {
-        children(of: parent).compactMap(\.order).max().map { $0 + 1 }
+        let kids = children(of: parent)
+        guard !kids.isEmpty, kids.allSatisfy({ $0.order != nil }) else { return nil }
+        return kids.compactMap(\.order).max().map { $0 + 1 }
     }
 
-    /// Whether a parent's children carry numbers: a level put in order by hand.
-    public func isNumbered(_ parent: UUID) -> Bool {
-        children(of: parent).contains { $0.order != nil }
+    /// The numbered children of a parent, in their numbers: the part of the level put in order
+    /// by hand, before the ones that sort by name.
+    public func numbered(under parent: UUID) -> [UUID] {
+        children(of: parent).filter { $0.order != nil }.map(\.id)
+    }
+
+    /// Puts a level in the sequence of `ids`, all of the parent's children, numbering the
+    /// shortest part from the top that holds it: through the position `reach` and through every
+    /// bud that had a number. The rest keep no number and sort by name.
+    private mutating func arrange(_ ids: [UUID], under parent: UUID, reach: Int) {
+        let had = Set(numbered(under: parent))
+        let last = ids.indices.filter { had.contains(ids[$0]) }.max() ?? -1
+        number(Array(ids.prefix(max(reach, last) + 1)), under: parent)
     }
 
     /// Every bud's children in their order: what a walk reads, so it does not filter the whole
@@ -423,7 +429,7 @@ public struct Tree: Codable, Equatable, Sendable {
         var ids = children(of: first.parent).map(\.id)
         guard let i = ids.firstIndex(of: a), let j = ids.firstIndex(of: b) else { return false }
         ids.swapAt(i, j)
-        reorder(ids, under: first.parent)
+        arrange(ids, under: first.parent, reach: max(i, j))
         return true
     }
 
@@ -452,13 +458,33 @@ public struct Tree: Codable, Equatable, Sendable {
     /// took, in their order before.
     @discardableResult
     public mutating func clearOrder(under parent: UUID) -> [UUID] {
-        let numbered = children(of: parent).filter { $0.order != nil }.map(\.id)
+        let ids = numbered(under: parent)
+        clearOrder(Set(ids), under: parent)
+        return ids
+    }
+
+    /// Takes the numbers off the children of a parent that `ids` names; the rest keep theirs.
+    public mutating func clearOrder(_ ids: Set<UUID>, under parent: UUID) {
         let at = index.lookups(of: buds).byID
-        for id in numbered {
-            guard let i = at[id] else { continue }
+        for id in ids {
+            guard let i = at[id], buds[i].parent == parent, buds[i].order != nil else { continue }
             buds[i].order = nil
         }
-        return numbered
+    }
+
+    /// The number each child of a parent has, none included: what `setOrders` puts back.
+    public func orders(under parent: UUID) -> [UUID: Double?] {
+        Dictionary(children(of: parent).map { ($0.id, $0.order) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    /// Gives each bud named the number it had, none included, while it is still a child of
+    /// `parent`.
+    public mutating func setOrders(_ orders: [UUID: Double?], under parent: UUID) {
+        let at = index.lookups(of: buds).byID
+        for (id, order) in orders {
+            guard let i = at[id], buds[i].parent == parent, buds[i].order != order else { continue }
+            buds[i].order = order
+        }
     }
 
     /// Numbers `ids` from 1 in their sequence, as a vault's `reorder` does; the rest of the
@@ -482,7 +508,7 @@ public struct Tree: Codable, Equatable, Sendable {
         var ids = children(of: parent).map(\.id).filter { $0 != id }
         let at = other.flatMap { ids.firstIndex(of: $0) }.map { $0 + 1 } ?? 0
         ids.insert(id, at: at)
-        reorder(ids, under: parent)
+        arrange(ids, under: parent, reach: at)
         return ids
     }
 
@@ -779,8 +805,9 @@ public struct Tree: Codable, Equatable, Sendable {
     }
 }
 
-/// Where a bud sorts among its siblings: its number, none after every number, then its name
-/// folded for case and diacritics, then its id.
+/// Where a bud sorts among its siblings, as Obsidian's explorer has them: its number, none after
+/// every number, then its name folded for case and diacritics, then its id so a tie reads the
+/// same everywhere.
 struct SiblingKey: Comparable {
     let order: Double
     let name: String
@@ -792,8 +819,15 @@ struct SiblingKey: Comparable {
         id = bud.id.uuidString
     }
 
+    /// Names compare as the Finder and Obsidian do, numbers by their value: "Week 9" before
+    /// "Week 10".
     static func < (a: SiblingKey, b: SiblingKey) -> Bool {
-        (a.order, a.name, a.id) < (b.order, b.name, b.id)
+        if a.order != b.order { return a.order < b.order }
+        switch a.name.localizedStandardCompare(b.name) {
+        case .orderedAscending: return true
+        case .orderedDescending: return false
+        case .orderedSame: return a.id < b.id
+        }
     }
 }
 

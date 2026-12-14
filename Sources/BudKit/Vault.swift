@@ -283,8 +283,9 @@ public protocol Vault: Sendable {
     /// level. A vault on disk writes `order` only to the files whose number changes. A path that
     /// is gone, or not a child of the parent, is skipped.
     func reorder(_ paths: [String], under parent: String?) async throws
-    /// Takes the numbers off a parent's children, so they sort by name; nil is the top level.
-    func clearOrder(under parent: String?) async throws
+    /// Takes the numbers off a parent's children, so they sort by name: every child, or only the
+    /// ones `paths` names. Nil is the top level.
+    func clearOrder(under parent: String?, only paths: [String]?) async throws
     /// Returns the path in the Trash.
     @discardableResult
     func trash(_ path: String) async throws -> String
@@ -388,6 +389,8 @@ extension Vault {
     ) async throws -> String {
         try await create(parent: parent, title: title, kind: kind, source: source, preferredPath: preferredPath)
     }
+    /// Takes the numbers off every child of a parent.
+    public func clearOrder(under parent: String?) async throws { try await clearOrder(under: parent, only: nil) }
     public func changesSince(_ rev: UInt64) async throws -> [String]? { nil }
     public func bud(_ path: String) async throws -> BudRecord? { try await snapshot().first { $0.path == path } }
     /// The order of a vault on disk: by the length of the path, then by the path, byte by byte,

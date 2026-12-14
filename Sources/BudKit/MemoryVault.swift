@@ -439,16 +439,22 @@ public actor MemoryVault: Vault {
         return path
     }
 
-    /// A path the vault no longer knows, a bud deleted outside the app, is skipped rather than
-    /// refusing the whole order.
+    /// Numbers the paths given from 1, as the vault on disk does; the rest of the level keeps
+    /// what it has. A path the vault no longer knows, a bud deleted outside the app, is skipped
+    /// rather than refusing the whole order.
     public func reorder(_ paths: [String], under parent: String?) async throws {
         let ids = paths.compactMap { try? known($0) }
-        tree.reorder(ids, under: try parentID(parent))
+        tree.number(ids, under: try parentID(parent))
         save()
     }
 
-    public func clearOrder(under parent: String?) async throws {
-        tree.clearOrder(under: try parentID(parent))
+    public func clearOrder(under parent: String?, only paths: [String]?) async throws {
+        let home = try parentID(parent)
+        if let paths {
+            tree.clearOrder(Set(paths.compactMap { try? known($0) }), under: home)
+        } else {
+            tree.clearOrder(under: home)
+        }
         save()
     }
 

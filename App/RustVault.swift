@@ -167,7 +167,7 @@ final class RustVault: BudKit.Vault {
     func move(_ path: String, to parent: String?) async throws -> String { try core.moveTo(path: path, newParent: parent) }
 
     func reorder(_ paths: [String], under parent: String?) async throws { try core.reorder(paths: paths, under: parent) }
-    func clearOrder(under parent: String?) async throws { try core.clearOrder(under: parent) }
+    func clearOrder(under parent: String?, only paths: [String]?) async throws { try core.clearOrder(under: parent, only: paths) }
 
     func trash(_ path: String) async throws -> String { try core.trash(path: path) }
 

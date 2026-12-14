@@ -69,12 +69,12 @@ final class InboxTests: XCTestCase {
         XCTAssertEqual(t.bud(child.id)?.parent, captured.id, "The branch travels with it")
         XCTAssertTrue(t.inbox().isEmpty)
         XCTAssertEqual(t.walk(under: thread.id).map(\.text), ["Captured", "Detail", "Existing"])
-        // In a level put in order by hand it lands after the last number.
-        t.number([existing.id], under: thread.id)
+        // In a level put in order by hand all through it lands after the last number.
+        t.number([existing.id, captured.id], under: thread.id)
         let later = t.capture("Later", source: "mac")
         XCTAssertTrue(t.move(later.id, under: thread.id))
-        XCTAssertEqual(t.children(of: thread.id).map(\.text), ["Existing", "Later", "Captured"])
-        XCTAssertEqual(t.bud(later.id)?.order, 2)
+        XCTAssertEqual(t.children(of: thread.id).map(\.text), ["Existing", "Captured", "Later"])
+        XCTAssertEqual(t.bud(later.id)?.order, 3)
     }
 
     func testMoveToTheRootIsAllowed() throws {

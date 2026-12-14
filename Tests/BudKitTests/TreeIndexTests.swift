@@ -6,10 +6,13 @@ import XCTest
 final class TreeIndexTests: XCTestCase {
     // MARK: The plain answers
 
-    /// Numbered first in their numbers, then by name folded for case and diacritics, then by id.
+    /// Numbered first in their numbers, then by name folded for case and diacritics and read
+    /// as the Finder does, then by id.
     private func plainSiblingOrder(_ a: Bud, _ b: Bud) -> Bool {
+        if (a.order ?? .infinity) != (b.order ?? .infinity) { return (a.order ?? .infinity) < (b.order ?? .infinity) }
         let fold = { (bud: Bud) in bud.text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil) }
-        return (a.order ?? .infinity, fold(a), a.id.uuidString) < (b.order ?? .infinity, fold(b), b.id.uuidString)
+        let names = fold(a).localizedStandardCompare(fold(b))
+        return names == .orderedSame ? a.id.uuidString < b.id.uuidString : names == .orderedAscending
     }
 
     private func plainChildren(_ tree: Tree, _ id: UUID) -> [Bud] {
