@@ -51,6 +51,8 @@ targets:
       - sdk: Security.framework
       - sdk: Network.framework
       - sdk: libresolv.tbd
+      # The watch app, embedded under Watch/ in the phone app so the archive carries it.
+      - target: Bud-watchOS
     info:
       path: Resources/Info-iOS.plist
       properties:
@@ -152,6 +154,32 @@ targets:
         UIUserInterfaceStyle: Automatic
         ITSAppUsesNonExemptEncryption: false
         NSLocalNetworkUsageDescription: Bud finds your other devices on this network to keep the vault in sync.
+  # Capture from the wrist: a single-target watch app, embedded in Bud-iOS, that sends a line to
+  # the iPhone's Inbox. It links neither BudKit nor the core (the package declares no watchOS and
+  # the watch holds no vault); it compiles the one file of the format both sides share.
+  Bud-watchOS:
+    type: application.watchapp2
+    platform: watchOS
+    deploymentTarget: "10.0"
+    sources:
+      - Watch
+      - Sources/BudKit/Capture/WatchLine.swift
+    settings:
+      base:
+        PRODUCT_NAME: Bud
+        PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_ID_PREFIX).$(APP_SLUG).watchkitapp
+        # Embedded in the phone app, never archived on its own.
+        SKIP_INSTALL: YES
+    info:
+      path: Resources/Info-watchOS.plist
+      properties:
+        CFBundleName: Bud
+        CFBundleDisplayName: Bud
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        WKApplication: true
+        WKCompanionAppBundleIdentifier: $(BUNDLE_ID_PREFIX).$(APP_SLUG)
+        ITSAppUsesNonExemptEncryption: false
   # The iOS screen catalog: unit tests hosted in the app on a simulator, which draw each screen of
   # the table in Tests/BudKitSnapshots/CatalogScreens.swift in the app's own window and keep the
   # pictures. Pictures to look at, never a gate; scripts/ios-catalog.sh runs it.
