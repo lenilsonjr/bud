@@ -37,8 +37,9 @@ public struct WatchLine: Codable, Equatable, Identifiable, Sendable {
         self.init(id: id, text: text, at: at)
     }
 
-    /// Whole seconds in UTC, as the transfer carries them.
-    private static var instant: ISO8601DateFormatter { ISO8601DateFormatter() }
+    /// Whole seconds in UTC, as the transfer carries them. One for every line: a resend reads
+    /// back every transfer still queued.
+    private static let instant = ISO8601DateFormatter()
 }
 
 /// The ids of the lines the iPhone has taken, the newest last, so a line the watch sends again is
@@ -57,6 +58,20 @@ public struct TakenWatchLines {
     /// The ids kept, oldest first.
     public var ids: [UUID] {
         (defaults.stringArray(forKey: key) ?? []).compactMap(UUID.init(uuidString:))
+    }
+
+    /// Whether `id` was taken before.
+    public func contains(_ id: UUID) -> Bool { ids.contains(id) }
+
+    /// The context the iPhone hands the watch: the ids it took, so a line whose transfer the
+    /// watch never heard back about still gets its mark and is not sent again.
+    public var context: [String: Any] { Self.context(ids) }
+
+    public static func context(_ ids: [UUID]) -> [String: Any] { ["taken": ids.map(\.uuidString)] }
+
+    /// The ids a context names; none when it names none or cannot be read.
+    public static func ids(in context: [String: Any]) -> Set<UUID> {
+        Set(((context["taken"] as? [String]) ?? []).compactMap(UUID.init(uuidString:)))
     }
 
     /// Records `id` as taken. False, and nothing changes, when it was taken before.
@@ -99,6 +114,17 @@ public struct SentWatchLines: Equatable {
     public mutating func taken(_ id: UUID) {
         guard let i = entries.firstIndex(where: { $0.id == id }) else { return }
         entries[i].taken = true
+    }
+
+    /// Marks every line the iPhone says it took. True when a mark changed.
+    @discardableResult
+    public mutating func taken(_ ids: Set<UUID>) -> Bool {
+        var changed = false
+        for i in entries.indices where !entries[i].taken && ids.contains(entries[i].id) {
+            entries[i].taken = true
+            changed = true
+        }
+        return changed
     }
 
     /// The lines the iPhone has not taken yet, oldest first: the ones to send again.
