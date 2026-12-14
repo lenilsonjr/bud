@@ -85,6 +85,10 @@ enum Launch {
         let kind = BudStore.platformSource
         let name = deviceName
         guard !forPictures else { return store }
+        #if os(iOS)
+        // The widgets draw the vault's tree, never a tour's.
+        if !onTour { WidgetSnapshots.follow(store) }
+        #endif
         Task.detached(priority: .userInitiated) {
             // The store shows the tree the index already holds first. The walk of the folder holds
             // the core while it runs, so it starts once that first read is done, and the reload
