@@ -1,6 +1,6 @@
 import Foundation
 
-/// The day page, Pull from and Projects, asked of the tree. Each day is a calendar day: a `when`
+/// The day page, the Inbox, Pull from and Projects, asked of the tree. Each day is a calendar day: a `when`
 /// with a time falls on the day it is in, in the calendar's zone. Ties break as the core breaks
 /// them: oldest created, then the title, then the path.
 extension Tree {
@@ -53,6 +53,18 @@ extension Tree {
     /// Soonest due, then soonest scheduled, then the tie break.
     static func byUrgency(_ a: Bud, _ b: Bud) -> Bool {
         comesFirst(a, before: b) || (!comesFirst(b, before: a) && tie(a, b))
+    }
+
+    /// What the Inbox page lists: the buds right in the Inbox that are open, a note counting as
+    /// open, and have no `when`, newest first. A day, an area or a project, Done or the Trash
+    /// takes a bud out; what sits inside one of them stays with it.
+    public func inboxWaiting() -> [Bud] {
+        children(of: inboxID).filter { !$0.isDone && $0.when == nil }.sorted(by: Self.newestFirst)
+    }
+
+    /// Newest created first, then the core's tie break.
+    static func newestFirst(_ a: Bud, _ b: Bud) -> Bool {
+        a.created != b.created ? a.created > b.created : tie(a, b)
     }
 
     /// The to-dos, open or done, whose `when` falls on the day, and no other.

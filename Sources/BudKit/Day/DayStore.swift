@@ -96,6 +96,22 @@ extension BudStore {
         return add(text, on: shownDay, link: link)
     }
 
+    /// A to-do typed on the Inbox page's add line: in the Inbox with no `when` and no area, so
+    /// it stays on that page, holding `link` when it is a linked item.
+    @discardableResult
+    public func addToInbox(_ text: String, link: URL? = nil) -> Bud? {
+        guard let bud = add(text, todo: true, under: inboxID, link: link) else { return nil }
+        let id = bud.id
+        toasts.show(Undoable(message: "Added to the Inbox") { [weak self] in
+            Task { @MainActor in self?.remove(id) }
+        })
+        return bud
+    }
+
+    /// What the Inbox page lists and its row counts, `Tree.inboxWaiting`. The children's index
+    /// is kept with the tree, so this reads only the Inbox.
+    public var inboxList: [Bud] { tree.inboxWaiting() }
+
     /// Left from's Today: the to-do's `when` becomes today. File is `move`, Drop is `trash`.
     /// `landed` runs once the vault has taken it; one the vault refuses says why instead.
     public func planToday(_ id: UUID, landed: (@MainActor () -> Void)? = nil) {
