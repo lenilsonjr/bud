@@ -280,7 +280,12 @@ struct TodoCard: View {
         let row = TodoRowParts(bud, in: lookup, mixesAreas: false, now: now)
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
-                if bud.isTodo { TodoCheckbox(done: bud.isDone) { onCheck(bud.id) } }
+                // A note keeps the box's room, so its title stays where its row had it.
+                if bud.isTodo {
+                    TodoCheckbox(done: bud.isDone) { onCheck(bud.id) }
+                } else {
+                    Color.clear.frame(width: 18, height: 18)
+                }
                 title
                 Spacer(minLength: 0)
             }

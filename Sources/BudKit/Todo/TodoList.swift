@@ -120,7 +120,12 @@ public struct TodoLine: Hashable, Sendable, Identifiable {
 /// One icon in the row at the foot of an open to-do. A set part carries its value; an unset one
 /// shows only its icon.
 public struct TodoCardPart: Hashable, Sendable, Identifiable {
-    public enum Kind: String, CaseIterable, Sendable { case when, deadline, tags, area, link, repeats }
+    public enum Kind: String, CaseIterable, Sendable {
+        case when, deadline, tags, area, link, repeats
+
+        /// The parts that give a bud a day, which a note does not show.
+        static let days: Set<Kind> = [.when, .deadline, .repeats]
+    }
 
     public var kind: Kind
     public var value: String?
@@ -128,11 +133,12 @@ public struct TodoCardPart: Hashable, Sendable, Identifiable {
     public var id: Kind { kind }
 
     /// When, Deadline, tags, area, link and repeat, in that order, from the row's own parts and
-    /// the to-do's repeat, if it has one.
+    /// the to-do's repeat, if it has one. A note, as a capture is, takes no day: it shows no
+    /// When, Deadline or repeat until it is made a to-do.
     public static func parts(
         for bud: Bud, row: TodoRowParts, now: Date, calendar: Calendar = .current, repeats: Trigger.Rule? = nil
     ) -> [TodoCardPart] {
-        Kind.allCases.map { kind in
+        Kind.allCases.filter { bud.isTodo || !Kind.days.contains($0) }.map { kind in
             switch kind {
             case .when: return TodoCardPart(kind: kind, value: TodoText.when(bud.when, length: bud.length, now: now, calendar: calendar))
             case .deadline: return TodoCardPart(kind: kind, value: bud.due.map { TodoText.day($0, now: now, calendar: calendar) })
