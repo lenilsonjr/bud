@@ -44,6 +44,8 @@ public struct TodoLookup {
 public struct TodoRowParts: Hashable, Sendable {
     public var id: UUID
     public var title: String
+    /// Whether it is a to-do: a note, as a capture is, draws no box.
+    public var todo: Bool
     public var done: Bool
     public var hasNote: Bool
     /// "2/5", the to-dos inside done out of all.
@@ -69,6 +71,7 @@ public struct TodoRowParts: Hashable, Sendable {
         id = bud.id
         // Its own emoji before the name, as a rename from its card keeps one the name starts with.
         title = AreaRow(bud).shown
+        todo = bud.isTodo
         done = bud.isDone
         vault = lookup.vaultLink(of: bud.id)
         // A body that is only the link has no note: the link is drawn as its mark.

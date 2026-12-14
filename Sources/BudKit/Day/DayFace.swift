@@ -66,6 +66,8 @@ struct DayFace: View {
             FilesPage(store: store)
         case .today:
             DayPage(store: store)
+        case .inbox:
+            InboxDayPage(store: store)
         case .calendar:
             CalendarView(store: store)
         case .projects:
@@ -97,9 +99,10 @@ struct DayFace: View {
     }
 }
 
-/// The sidebar: the mark and Go anywhere, Today, Calendar and Projects, the areas and New area,
-/// and the Archive at the foot. Only the areas, with no count and nothing below them. On the
-/// iPhone and the iPad it carries Settings and Capture beside Go anywhere.
+/// The sidebar: the mark and Go anywhere, Today, the Inbox with its count, Calendar and
+/// Projects, the areas and New area, and the Archive at the foot. Only the areas, with no count
+/// and nothing below them. On the iPhone and the iPad it carries Settings and Capture beside Go
+/// anywhere.
 struct DaySidebar: View {
     @ObservedObject var store: BudStore
     @Environment(\.goAnywhere) private var goAnywhere
@@ -148,6 +151,8 @@ struct DaySidebar: View {
         case .today:
             row("Today", glyph: "sun.max", item: item)
                 .budDropTarget { store.land($0, on: .today) }
+        case .inbox:
+            row("Inbox", glyph: "tray", item: item, count: SidebarItem.count(of: item, in: store.tree))
         case .calendar: row("Calendar", glyph: "calendar", item: item)
         case .projects:
             // The gap between the views and the areas.
@@ -257,7 +262,8 @@ struct DaySidebar: View {
         .buttonStyle(.plain)
     }
 
-    private func row(_ name: String, glyph: String, item: SidebarItem, quiet: Bool = false) -> some View {
+    /// A row of the sidebar: its glyph and name, and at its end `count` when there is one.
+    private func row(_ name: String, glyph: String, item: SidebarItem, quiet: Bool = false, count: Int? = nil) -> some View {
         let selected = store.opened == item
         return Button { store.show(item) } label: {
             HStack(spacing: 10) {
@@ -268,6 +274,12 @@ struct DaySidebar: View {
                     .textRole(.body)
                     .foregroundStyle(quiet ? Theme.hubMeta : Theme.hubInk)
                 Spacer(minLength: 0)
+                if let count {
+                    Text("\(count)")
+                        .textRole(.label)
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.hubMeta)
+                }
             }
             .rowFrame(selected: selected)
         }

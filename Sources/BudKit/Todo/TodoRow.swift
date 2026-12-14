@@ -2,7 +2,8 @@
 import SwiftUI
 
 /// One to-do in a list: checkbox, title, its marks and tags, and on the right its area, time and
-/// deadline. A part with no value is not drawn. The same row serves every depth.
+/// deadline. A part with no value is not drawn. The same row serves every depth. A note, as a
+/// capture in the Inbox is, keeps the box's room and draws none.
 struct TodoRow: View {
     let parts: TodoRowParts
     var depth: Int = 0
@@ -22,7 +23,11 @@ struct TodoRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            TodoCheckbox(done: parts.done, action: onCheck)
+            if parts.todo {
+                TodoCheckbox(done: parts.done, action: onCheck)
+            } else {
+                Color.clear.frame(width: 18, height: 18)
+            }
             HStack(spacing: 10) {
                 if editing {
                     RowTitleField(title: parts.title, done: parts.done, onEdited: onEdited)
@@ -275,7 +280,7 @@ struct TodoCard: View {
         let row = TodoRowParts(bud, in: lookup, mixesAreas: false, now: now)
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
-                TodoCheckbox(done: bud.isDone) { onCheck(bud.id) }
+                if bud.isTodo { TodoCheckbox(done: bud.isDone) { onCheck(bud.id) } }
                 title
                 Spacer(minLength: 0)
             }
