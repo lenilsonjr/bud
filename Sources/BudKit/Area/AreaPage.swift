@@ -27,10 +27,14 @@ struct AreaPage: View {
     @ObservedObject var store: BudStore
     @Environment(\.compact) private var compact
     @Environment(\.keys) private var keys
+    @Environment(\.stillPicture) private var still
     /// What the vault read of the folder: its files and repositories, and its buds' dates.
     @State var contents = FolderContents()
     /// Where each folder's view is remembered.
     var views = ListingViews()
+    /// Whether the Sort menu shows open as the page appears: a still picture's way to draw it,
+    /// which cannot draw a popover.
+    var sortShown = false
 
     /// The view chosen while this folder is open, so a choice shows before the defaults are read
     /// again.
@@ -53,6 +57,8 @@ struct AreaPage: View {
     @State private var fileDraft = ""
     /// The file Move to… is picking a folder for.
     @State private var movingFile: ListingRow?
+    /// Whether the Sort menu is open.
+    @State private var sorting = false
 
     var body: some View {
         let model = store.areaListing(id, contents: contents, describe: Self.describe)
@@ -62,7 +68,8 @@ struct AreaPage: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
-                    header
+                    // Over what follows, for the Sort menu a still picture draws under its button.
+                    header.zIndex(1)
                     if !model.todos.isEmpty {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("To-dos").textRole(.label).foregroundStyle(Theme.text2)
@@ -73,13 +80,14 @@ struct AreaPage: View {
                             TodoList(
                                 store: store, focus: focus, ids: model.todos, takesKeys: true,
                                 paused: naming || renamingFile != nil, ringKeys: true, opensNewProjects: true, leavesWhenDone: true,
-                                onStepOut: { stepOut($0, rows: model.rows, todos: model.todos) })
+                                onStepOut: { stepOut($0, rows: model.rows, todos: model.todos) },
+                                reorders: true, elsewhere: { [store, id] in store.land($0, on: .into(id)) })
                         }
                     }
                     if shown == .gallery {
                         gallery(model.cards(tree: store.tree, items: contents.items, now: store.now))
                     } else {
-                        table(model.rows)
+                        table(model.rows, manual: model.sort == .manual)
                     }
                 }
                 .padding(.horizontal, compact ? 20 : 48)
@@ -202,12 +210,56 @@ struct AreaPage: View {
         }
     }
 
-    /// List or Gallery, and New.
+    /// List or Gallery, Sort, and New.
     @ViewBuilder private var controls: some View {
         Segmented(
             selection: Binding(get: { shown }, set: { choose($0) }), options: AreaView.allCases,
             label: \.label, icon: { $0.icon })
+        sortMenu
         newMenu
+    }
+
+    /// The folder's sort: its word on the button, and Sort by with Name, Newest, Oldest and
+    /// Manual under it. The picture renderer cannot draw a popover, so a still picture asked
+    /// for it draws the menu under the button instead.
+    private var sortMenu: some View {
+        let current = FolderSort.of(id, in: store.tree)
+        let shape = RoundedRectangle(cornerRadius: Radius.button, style: .continuous)
+        return Button { sorting.toggle() } label: {
+            Label(current.label, systemImage: "arrow.up.arrow.down")
+                .textRole(.label)
+                .foregroundStyle(Theme.text)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(Theme.raised, in: shape)
+                .overlay(shape.stroke(Theme.lineStrong, lineWidth: 1))
+                .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .help("Sort by")
+        .accessibilityLabel("Sort by \(current.label)")
+        .accessibilityIdentifier("area-sort")
+        .popover(isPresented: still ? .constant(false) : $sorting, arrowEdge: .bottom) {
+            SortMenu(current: current) { sort in
+                sorting = false
+                store.setSort(id, sort)
+            }
+            #if os(iOS)
+            .presentationCompactAdaptation(.popover)
+            #endif
+        }
+        .overlay(alignment: .topTrailing) {
+            if still && sortShown {
+                SortMenu(current: current) { _ in }
+                    .background(Theme.raised, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Theme.line, lineWidth: 1))
+                    .shadow(color: Theme.shadowStrong, radius: 16, y: 6)
+                    .fixedSize()
+                    .offset(y: 38)
+            }
+        }
+        .zIndex(1)
     }
 
     private var newMenu: some View {
@@ -225,21 +277,33 @@ struct AreaPage: View {
 
     // MARK: table
 
-    private func table(_ rows: [ListingRow]) -> some View {
-        MaybeLazyVStack(spacing: 0) {
+    /// The list. Sorted by hand, a bud's row drags among the rows of its own kind: folders among
+    /// folders, projects among projects, documents among documents.
+    private func table(_ rows: [ListingRow], manual: Bool) -> some View {
+        let sections = manual ? Self.sections(rows) : [:]
+        return MaybeLazyVStack(spacing: 0) {
             line(name: Text("Name"), kind: Text("Kind"), count: Text(""), modified: Text("Modified"))
                 .textRole(.eyebrow)
                 .foregroundStyle(Theme.text3)
                 .padding(.bottom, 8)
             Rectangle().fill(Theme.line).frame(height: 1)
             ForEach(rows) { row in
-                rowView(row)
+                rowView(row, section: sections[row.kind])
                 Rectangle().fill(Theme.line).frame(height: 1)
             }
         }
     }
 
-    private func rowView(_ row: ListingRow) -> some View {
+    /// The ids of the buds' rows of each kind, in the order shown: what a row drags among.
+    static func sections(_ rows: [ListingRow]) -> [ListingRow.Kind: [UUID]] {
+        var sections: [ListingRow.Kind: [UUID]] = [:]
+        for row in rows {
+            if case .bud(let id) = row.target { sections[row.kind, default: []].append(id) }
+        }
+        return sections
+    }
+
+    private func rowView(_ row: ListingRow, section: [UUID]? = nil) -> some View {
         let gone = isAway(row)
         let name = HStack(spacing: 10) {
             BudMarkView(mark: BudMark.of(row))
@@ -258,20 +322,36 @@ struct AreaPage: View {
         .background(selected == row.id ? Theme.leafSoft : Color.clear)
         .contentShape(Rectangle())
         .modifier(Opens(row: row, renaming: renamingFile == row.id, select: { select(row) }, open: { open(row) }))
-        .modifier(Drags(row: row, store: store))
+        .modifier(Drags(row: row, store: store, section: section, page: id))
         .modifier(menu(row))
         .accessibilityHint(gone ? AreaListing.awayText : "")
     }
 
     /// A bud's row or card drags by its id, and a folder's takes a bud dropped on it. A file
     /// drags by its path in the vault, which only the calendar's hours take, to make time for
-    /// it; a repository stays where it is.
+    /// it; a repository stays where it is. A row with a `section`, in a list sorted by hand,
+    /// also takes a drag of a row of its section and puts it before or after itself; a folder's
+    /// still takes one dropped over its middle, and any other bud lands where the page, `page`,
+    /// would put it.
     private struct Drags: ViewModifier {
         let row: ListingRow
         let store: BudStore
+        var section: [UUID]? = nil
+        var page: UUID? = nil
+        @State private var targeted = false
 
         func body(content: Content) -> some View {
-            if case .bud(let id) = row.target {
+            if case .bud(let id) = row.target, let section, let page {
+                let folder = row.kind == .folder
+                let elsewhere: ((UUID) -> Bool)? = folder ? nil : { store.land($0, on: .into(page)) }
+                content
+                    .budDraggable(id)
+                    .background { DropHighlight(on: targeted) }
+                    .overlay { DropHighlight(on: targeted, filled: false) }
+                    .reorderDrop(
+                        id, in: section, store: store, into: folder ? id : nil, elsewhere: elsewhere,
+                        onTarget: { if targeted != $0 { targeted = $0 } })
+            } else if case .bud(let id) = row.target {
                 if row.kind == .folder {
                     content.budDraggable(id).budDropTarget { store.land($0, on: .into(id)) }
                 } else {
@@ -714,6 +794,45 @@ struct AreaPage: View {
         return true
     }
     #endif
+}
+
+/// The Sort menu of a folder: Sort by, then Name, Newest, Oldest and Manual, the one the folder
+/// sorts by checked.
+struct SortMenu: View {
+    let current: FolderSort
+    let choose: (FolderSort) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text("Sort by")
+                .textRole(.label)
+                .foregroundStyle(Theme.text3)
+                .padding(.horizontal, 8)
+                .padding(.top, 4)
+                .padding(.bottom, 2)
+            ForEach(FolderSort.allCases, id: \.self) { sort in
+                Button { choose(sort) } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "checkmark")
+                            .imageScale(.small)
+                            .foregroundStyle(Theme.text)
+                            .opacity(sort == current ? 1 : 0)
+                            .frame(width: 14)
+                        Text(sort.label).textRole(.body).foregroundStyle(Theme.text)
+                        Spacer(minLength: 8)
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(sort == current ? .isSelected : [])
+            }
+        }
+        .padding(5)
+        .frame(width: 180, alignment: .leading)
+        .accessibilityIdentifier("sort-menu")
+    }
 }
 
 #if os(macOS)

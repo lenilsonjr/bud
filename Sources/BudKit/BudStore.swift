@@ -2089,6 +2089,67 @@ public final class BudStore: ObservableObject {
         }) { [self] vault in try await vault.clearOrder(under: parentPath(parent)) }
     }
 
+    /// How a folder sorts what it holds, kept in its own frontmatter, with a toast that offers to
+    /// put it back. Leaving Manual takes the level's numbers off, as `sortByName` does, and the
+    /// Undo puts them back too. Choosing the sort the folder shows already writes nothing.
+    public func setSort(_ folder: UUID, _ sort: FolderSort) {
+        guard folder != rootID, let bud = tree.bud(folder), sort != FolderSort.of(folder, in: tree) else { return }
+        let old = bud.sort
+        let before = tree.orders(under: folder)
+        let clears = sort != .manual && !tree.numbered(under: folder).isEmpty
+        // A folder keeps showing as one once its file holds the sort.
+        if !madeFolders.contains(folder), isFolder(folder) { madeFolders.insert(folder) }
+        commit { tree in
+            tree.setSort(folder, sort)
+            if clears { tree.clearOrder(under: folder) }
+        }
+        write("sort \(tree.title(of: folder))", landed: { [self] in
+            toasts.show(Undoable(message: sort.message) { [weak self] in
+                Task { @MainActor in self?.putSort(folder, old, orders: clears ? before : nil) }
+            })
+        }) { [self] vault in
+            // The numbers first: a folder with no file of its own is still the path its children
+            // name it by.
+            if clears { try await vault.clearOrder(under: parentPath(folder)) }
+            try await edit(folder) { try await $0.setSort($1, sort.rawValue) }
+        }
+    }
+
+    /// Puts a folder's sort back as it was, and its level's numbers when `orders` has them.
+    private func putSort(_ folder: UUID, _ sort: FolderSort?, orders: [UUID: Double?]?) {
+        guard tree.bud(folder) != nil else { return }
+        commit { $0.setSort(folder, sort) }
+        write("sort \(tree.title(of: folder))") { [self] _ in
+            try await edit(folder) { try await $0.setSort($1, sort?.rawValue) }
+        }
+        if let orders { putBack(orders, under: folder) }
+    }
+
+    /// A row dragged within its section of a list and dropped in `gap`, between two of the
+    /// section's rows: the level takes the new sequence, numbered from the top as far as the
+    /// change reaches, with the toast "Moved" and an Undo. `section` is the rows the drag moves
+    /// among, all children of the dragged bud's parent, in the order shown. False when the drop
+    /// changes nothing.
+    @discardableResult
+    public func drop(_ id: UUID, at gap: Int, in section: [UUID]) -> Bool {
+        guard let parent = tree.bud(id)?.parent, let from = section.firstIndex(of: id) else { return false }
+        let level = tree.children(of: parent).map(\.id)
+        let sequence = DragOrder.sequence(moving: from, to: gap, in: section, level: level)
+        guard sequence != level else { return false }
+        let before = tree.orders(under: parent)
+        // A folder given a file for its number keeps showing as a folder.
+        for sibling in section where parent != rootID && !madeFolders.contains(sibling) && isFolder(sibling) {
+            madeFolders.insert(sibling)
+        }
+        commit { $0.put(sequence, under: parent) }
+        let numbered = tree.numbered(under: parent)
+        write("reorder \(tree.title(of: parent))") { [self] _ in try await reorder(numbered, under: parent) }
+        toasts.show(Undoable(message: "Moved") { [weak self] in
+            Task { @MainActor in self?.putBack(before, under: parent) }
+        })
+        return true
+    }
+
     /// Puts a level's numbers back as `before` had them, for an Undo: the numbered part is
     /// written again, and the buds that had none lose the one a change gave them. A bud that
     /// left the level since is left alone.
@@ -2486,7 +2547,7 @@ public final class BudStore: ObservableObject {
     public func isFolder(_ id: UUID) -> Bool {
         guard let bud = tree.bud(id) else { return false }
         return AreaListing.isFolder(
-            bud, made: madeFolders.contains(id), path: vault.vaultFolder == nil ? nil : knownPath(id))
+            bud, made: madeFolders.contains(id), path: vault.vaultFolder == nil ? nil : knownPath(id), holds: tree.hasChildren(id))
     }
 
     /// Makes a folder in `parent`: a folder on disk, which the vault's watch reads back as a bud,

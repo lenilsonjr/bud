@@ -146,6 +146,9 @@ struct DaySidebar: View {
     /// The rows, in the order `SidebarItem.items(in:)` gives them.
     private var items: [SidebarItem] { SidebarItem.items(in: store.tree) }
 
+    /// The areas' ids in their order: what an area's row drags among.
+    private var areaIDs: [UUID] { SidebarItem.areas(in: store.tree).map(\.id) }
+
     @ViewBuilder private func rowView(_ item: SidebarItem) -> some View {
         switch item {
         case .today:
@@ -160,7 +163,7 @@ struct DaySidebar: View {
             // The gap between the views and the areas.
             row("Projects", glyph: "target", item: item).padding(.bottom, 16)
         case .area(let id):
-            if let bud = store.tree.bud(id) { AreaSidebarRow(area: AreaRow(bud), store: store) }
+            if let bud = store.tree.bud(id) { AreaSidebarRow(area: AreaRow(bud), areas: areaIDs, store: store) }
         case .archive:
             row("Archive", glyph: "archivebox", item: item, quiet: true)
                 .budDropTarget { store.land($0, on: .archive) }
@@ -291,9 +294,13 @@ struct DaySidebar: View {
 }
 
 /// An area's row in the sidebar. While a to-do is dragged over it, it draws in the accent and a
-/// hint under it names where the drop moves the to-do.
+/// hint under it names where the drop moves the to-do. An area dragged over it draws a line above
+/// or below it, where the drop puts the area among the others; its menu moves it earlier or
+/// later too, as the iPhone's way without a drag.
 private struct AreaSidebarRow: View {
     let area: AreaRow
+    /// Every area's id in the sidebar's order.
+    let areas: [UUID]
     @ObservedObject var store: BudStore
     @State private var targeted = false
 
@@ -315,8 +322,9 @@ private struct AreaSidebarRow: View {
             .rowFrame(selected: selected, targeted: targeted)
         }
         .buttonStyle(.plain)
-        .budMenu(area.id, store: store, onRename: { store.rename(page: area.id) })
-        .budDrop(onTarget: { targeted = $0 }) { store.land($0, on: .into(area.id)) }
+        .budDraggable(area.id)
+        .budMenu(area.id, store: store, reorder: true, onRename: { store.rename(page: area.id) })
+        .reorderDrop(area.id, in: areas, store: store, into: area.id, siblingsInto: false, onTarget: { targeted = $0 })
     }
 
     /// A second line while a to-do hovers: "Move to", then the area's emoji and name.

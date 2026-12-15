@@ -1820,5 +1820,52 @@ final class StoreVaultTests: XCTestCase {
         await store.settle()
         XCTAssertEqual(store.tree.children(of: rootID).map(\.text), before)
     }
+
+    /// An area dragged above another keeps its place in the vault, and after a relaunch.
+    func testAnAreaDroppedAboveAnotherKeepsItsPlace() async throws {
+        let (store, vault) = await loaded()
+        let areas = SidebarItem.areas(in: store.tree).map(\.id)
+        let last = try XCTUnwrap(areas.last)
+        XCTAssertTrue(store.drop(last, at: 0, in: areas))
+        XCTAssertEqual(SidebarItem.areas(in: store.tree).map(\.id), [last] + areas.dropLast())
+        XCTAssertEqual(store.toasts.current?.action.message, "Moved")
+        XCTAssertFalse(store.drop(last, at: 1, in: SidebarItem.areas(in: store.tree).map(\.id)), "its own gap changes nothing")
+        await store.settle()
+        let relaunched = BudStore(vault: vault)
+        await relaunched.reload()
+        XCTAssertEqual(SidebarItem.areas(in: relaunched.tree).map(\.id), [last] + areas.dropLast())
+        store.toasts.current?.action.undo?()
+        await until { SidebarItem.areas(in: store.tree).map(\.id) == areas }
+        XCTAssertEqual(SidebarItem.areas(in: store.tree).map(\.id), areas)
+    }
+
+    /// Sort by Newest is kept on the folder's own frontmatter, takes the level's numbers off, and
+    /// Undo puts both back.
+    func testSortByNewestIsKeptOnTheFolderAndUndoPutsTheNumbersBack() async throws {
+        let (store, vault) = await loaded()
+        let area = try XCTUnwrap(store.tree.children(of: rootID).first { !store.tree.children(of: $0.id).isEmpty })
+        XCTAssertEqual(FolderSort.of(area.id, in: store.tree), .manual, "the seed's levels are numbered")
+        let before = store.tree.orders(under: area.id)
+        store.setSort(area.id, .newest)
+        XCTAssertEqual(FolderSort.of(area.id, in: store.tree), .newest)
+        XCTAssertTrue(store.tree.numbered(under: area.id).isEmpty)
+        await store.settle()
+        XCTAssertEqual(store.toasts.current?.action.message, "Sorted by newest")
+        let record = try await vault.bud(store.tree.path(of: area.id))
+        XCTAssertEqual(record?.sort, "newest")
+        let relaunched = BudStore(vault: vault)
+        await relaunched.reload()
+        XCTAssertEqual(FolderSort.of(area.id, in: relaunched.tree), .newest)
+
+        store.setSort(area.id, .newest)
+        XCTAssertEqual(store.toasts.current?.action.message, "Sorted by newest", "the sort shown already writes nothing")
+        store.toasts.current?.action.undo?()
+        await until { store.tree.bud(area.id)?.sort == nil && !store.tree.numbered(under: area.id).isEmpty }
+        await store.settle()
+        XCTAssertEqual(store.tree.orders(under: area.id), before)
+        XCTAssertEqual(FolderSort.of(area.id, in: store.tree), .manual)
+        let undone = try await vault.bud(store.tree.path(of: area.id))
+        XCTAssertNil(undone?.sort)
+    }
 }
 #endif
