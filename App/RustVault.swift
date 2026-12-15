@@ -91,6 +91,7 @@ final class RustVault: BudKit.Vault {
         try core.setLength(path: path, minutes: minutes.map { UInt32($0) })
     }
     func setFromState(_ path: String, _ state: String?) async throws { try core.setFromState(path: path, state: state) }
+    func setSort(_ path: String, _ sort: String?) async throws { try core.setSort(path: path, sort: sort) }
     func setClosed(_ path: String, _ closed: Date?, from area: String?) async throws {
         try core.setClosed(path: path, closed: closed.map { DayText.fileDate($0) }, from: area)
     }
@@ -208,6 +209,7 @@ final class RustVault: BudKit.Vault {
                 if record.pinned { try core.setPinned(path: path, pinned: true) }
                 if let emoji = record.emoji, isOneEmoji(text: emoji) { try core.setEmoji(path: path, emoji: emoji) }
                 if let length = record.length, BudLength.isValid(length) { try core.setLength(path: path, minutes: UInt32(length)) }
+                if let sort = record.sort.flatMap(FolderSort.init(rawValue:)) { try core.setSort(path: path, sort: sort.rawValue) }
                 if let created = record.created {
                     try core.setCreated(path: path, created: ISO8601DateFormatter().string(from: created))
                 }
@@ -326,7 +328,7 @@ final class RustVault: BudKit.Vault {
             state: bud.state.map { $0 == .done ? .done : .open }, when: bud.when.flatMap(date), due: bud.due.flatMap(date),
             pinned: bud.pinned, created: bud.created.flatMap(date), source: bud.source, from: bud.from, fromState: bud.fromState, body: bud.body,
             place: place(bud.place), tags: bud.tags, emoji: bud.emoji, length: bud.length.map(Int.init),
-            closed: bud.closed.flatMap(date), closedFrom: bud.closedFrom, order: bud.order.map(Int.init)
+            closed: bud.closed.flatMap(date), closedFrom: bud.closedFrom, order: bud.order.map(Int.init), sort: bud.sort
         )
     }
 

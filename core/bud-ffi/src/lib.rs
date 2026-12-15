@@ -102,6 +102,9 @@ pub struct BudRecord {
     pub closed_from: Option<String>,
     /// Where it stands among its siblings; none sorts it by name after the numbered ones.
     pub order: Option<i64>,
+    /// How a folder sorts what it holds: `name`, `newest`, `oldest` or `manual`; none for one
+    /// that sorts by its numbers when it has any, else by name.
+    pub sort: Option<String>,
     pub body: String,
     pub place: BudPlace,
     /// The tags of its frontmatter list; the `#tags` in its body are read from the body.
@@ -901,6 +904,12 @@ impl Vault {
         Ok(self.core().set_length(&path, minutes)?)
     }
 
+    /// How a folder sorts what it holds: `name`, `newest`, `oldest` or `manual`; none removes
+    /// it. Any other word is refused.
+    pub fn set_sort(&self, path: String, sort: Option<String>) -> Result<()> {
+        Ok(self.core().set_sort(&path, sort.as_deref())?)
+    }
+
     /// Puts the children of `under` (a bud's path, `Inbox`, `Archive`, `Warehouse`, or none for
     /// the top level) in the order of `paths`, numbering them from 1; only the files whose
     /// number changes are written. A path that is gone or not a child of `under` is skipped.
@@ -1400,6 +1409,7 @@ impl From<bud_core::Bud> for BudRecord {
             closed: bud.closed,
             closed_from: bud.closed_from,
             order: bud.order,
+            sort: bud.sort,
             body: bud.body,
             place: bud.place.into(),
             tags: bud.tags,

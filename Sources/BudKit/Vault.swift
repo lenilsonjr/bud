@@ -45,13 +45,18 @@ public struct BudRecord: Codable, Hashable, Sendable {
     /// Where it stands among its siblings: its frontmatter `order`. Nil sorts it by name after
     /// the numbered ones.
     public var order: Int?
+    /// How a folder sorts what it holds: its frontmatter `sort`, `name`, `newest`, `oldest` or
+    /// `manual`. Nil when it never chose.
+    public var sort: String?
 
     public init(
         path: String, parent: String? = nil, title: String, kind: BudKind = .note, state: BudState? = nil,
         when: Date? = nil, due: Date? = nil, pinned: Bool = false, created: Date? = nil, source: String? = nil,
         from: String? = nil, fromState: String? = nil, body: String = "", place: BudPlace = .everything, tags: [String] = [],
-        emoji: String? = nil, length: Int? = nil, closed: Date? = nil, closedFrom: String? = nil, order: Int? = nil
+        emoji: String? = nil, length: Int? = nil, closed: Date? = nil, closedFrom: String? = nil, order: Int? = nil,
+        sort: String? = nil
     ) {
+        self.sort = sort
         self.order = order
         self.closed = closed
         self.closedFrom = closedFrom
@@ -286,6 +291,9 @@ public protocol Vault: Sendable {
     /// Takes the numbers off a parent's children, so they sort by name: every child, or only the
     /// ones `paths` names. Nil is the top level.
     func clearOrder(under parent: String?, only paths: [String]?) async throws
+    /// How a folder sorts what it holds: `name`, `newest`, `oldest` or `manual`; nil removes the
+    /// key. Any other word is refused. A bud that is only a folder gets its file first.
+    func setSort(_ path: String, _ sort: String?) async throws
     /// Returns the path in the Trash.
     @discardableResult
     func trash(_ path: String) async throws -> String

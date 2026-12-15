@@ -26,7 +26,9 @@ CREATE TABLE IF NOT EXISTS buds (
     -- `closed-from:`: the path of the area it left for the Archive.
     closed_from TEXT,
     -- `order:`: where the bud stands among its siblings.
-    sort_order INTEGER
+    sort_order INTEGER,
+    -- `sort:`: how a folder sorts what it holds.
+    sort      TEXT
 );
 CREATE INDEX IF NOT EXISTS buds_parent ON buds(parent);
 CREATE INDEX IF NOT EXISTS buds_planted_from ON buds(planted_from);

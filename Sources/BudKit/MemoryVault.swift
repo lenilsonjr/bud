@@ -251,6 +251,7 @@ public actor MemoryVault: Vault {
         if let length = bud.length { keys.append("length: \(length)") }
         if let closed = bud.closed { keys.append("closed: \(DayText.fileDate(closed))") }
         if let area = bud.closedFrom { keys.append("closed-from: \(area.uuidString)") }
+        if let sort = bud.sort { keys.append("sort: \(sort.rawValue)") }
         if !bud.tags.isEmpty { keys.append("tags: [\(bud.tags.joined(separator: ", "))]") }
         return (keys.isEmpty ? "" : "---\n" + keys.joined(separator: "\n") + "\n---\n") + bud.body
     }
@@ -410,6 +411,17 @@ public actor MemoryVault: Vault {
         let id = try known(path)
         if let minutes, !BudLength.isValid(minutes) { throw VaultError.refused("Not a length in minutes: \(minutes)") }
         tree.setLength(id, minutes)
+        save()
+    }
+
+    /// Refuses a word that is not one of the four sorts, as the vault on disk does.
+    public func setSort(_ path: String, _ sort: String?) async throws {
+        let id = try known(path)
+        let chosen = try sort.map { word in
+            guard let sort = FolderSort(rawValue: word) else { throw VaultError.refused("Not a sort: \(word)") }
+            return sort
+        }
+        tree.setSort(id, chosen)
         save()
     }
 
