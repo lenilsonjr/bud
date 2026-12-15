@@ -36,6 +36,7 @@ fn properties(bud: &Bud) -> Properties {
         closed: bud.closed.clone(),
         closed_from: bud.closed_from.clone(),
         order: bud.order,
+        sort: bud.sort.clone(),
     }
 }
 
@@ -559,6 +560,14 @@ impl Vault {
         let mut props = self.properties_of(path)?;
         props.closed = closed.filter(|day| !day.is_empty()).map(str::to_string);
         props.closed_from = from.filter(|p| !p.is_empty()).map(str::to_string);
+        self.set_properties(path, &props)
+    }
+
+    /// Set `sort` on a folder: how it sorts what it holds, one of [`frontmatter::SORTS`]; none
+    /// removes it. Any other value is refused. A bud that is only a folder gets its file first.
+    pub fn set_sort(&mut self, path: &str, sort: Option<&str>) -> Result<()> {
+        let mut props = self.properties_of(path)?;
+        props.sort = sort.map(str::to_string);
         self.set_properties(path, &props)
     }
 

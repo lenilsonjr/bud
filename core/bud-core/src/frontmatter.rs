@@ -35,6 +35,9 @@ pub struct Properties {
     /// Where the bud stands among its siblings, as in `3`: numbered buds come first, in their
     /// numbers, and the rest by name. A value that is not a whole number reads as none.
     pub order: Option<i64>,
+    /// How a folder sorts what it holds: `name`, `newest`, `oldest` or `manual`. Any other value
+    /// reads as none, and a folder without one sorts by its numbers when it has any.
+    pub sort: Option<String>,
 }
 
 /// Split a file into its frontmatter YAML (without the `---` fences) and its body.
@@ -96,6 +99,7 @@ pub fn parse(yaml: &str) -> Properties {
         closed: text("closed"),
         closed_from: text("closed-from"),
         order: text("order").and_then(|n| order(&n)),
+        sort: text("sort").and_then(|s| sort(&s)),
     }
 }
 
@@ -115,7 +119,17 @@ pub(crate) fn order(text: &str) -> Option<i64> {
     text.trim().parse().ok()
 }
 
-/// Whether a key and its lines are one [`Properties`] carries. `emoji`, `length` and `order` count only
+/// The ways a folder sorts, as `sort:` holds them.
+pub const SORTS: [&str; 4] = ["name", "newest", "oldest", "manual"];
+
+/// A folder's sort as `sort:` holds it: one of [`SORTS`].
+pub(crate) fn sort(text: &str) -> Option<String> {
+    let text = text.trim();
+    SORTS.contains(&text).then(|| text.to_string())
+}
+
+/// Whether a key and its lines are one [`Properties`] carries. `emoji`, `length`, `order` and
+/// `sort` count only
 /// with a value they read: a file that holds another keeps it as an unknown key, so it travels
 /// and comes back as written instead of being lost.
 pub(crate) fn is_known(key: &str, chunk: &str) -> bool {
@@ -123,6 +137,7 @@ pub(crate) fn is_known(key: &str, chunk: &str) -> bool {
         "emoji" => parse(chunk).emoji.is_some(),
         "length" => parse(chunk).length.is_some(),
         "order" => parse(chunk).order.is_some(),
+        "sort" => parse(chunk).sort.is_some(),
         _ => KEYS.contains(&key),
     }
 }
@@ -232,7 +247,7 @@ pub fn write_layout(text: &str, layout: &Layout) -> String {
 }
 
 /// The keys this module writes, in the order new ones are appended.
-const KEYS: [&str; 13] = [
+const KEYS: [&str; 14] = [
     "state",
     "when",
     "due",
@@ -246,10 +261,11 @@ const KEYS: [&str; 13] = [
     "closed",
     "closed-from",
     "order",
+    "sort",
 ];
 
 /// The text of each key as it is written; none means the key is absent.
-fn wanted(props: &Properties) -> [Option<String>; 13] {
+fn wanted(props: &Properties) -> [Option<String>; 14] {
     [
         props.state.map(|s| s.as_str().to_string()),
         props.when.as_deref().map(scalar),
@@ -264,6 +280,7 @@ fn wanted(props: &Properties) -> [Option<String>; 13] {
         props.closed.as_deref().map(scalar),
         props.closed_from.as_deref().map(scalar),
         props.order.map(|n| n.to_string()),
+        props.sort.clone(),
     ]
 }
 
@@ -372,14 +389,15 @@ fn unchanged(key: usize, chunk: &str, current: &Properties) -> bool {
         9 => existing.length == current.length,
         10 => existing.closed == current.closed,
         11 => existing.closed_from == current.closed_from,
-        _ => existing.order == current.order,
+        12 => existing.order == current.order,
+        _ => existing.sort == current.sort,
     }
 }
 
 fn edit_block(
     yaml: &str,
     current: &Properties,
-    wanted: &[Option<String>; 13],
+    wanted: &[Option<String>; 14],
     eol: &str,
 ) -> String {
     let mut out = String::with_capacity(yaml.len() + 64);
@@ -448,6 +466,7 @@ mod tests {
             closed: None,
             closed_from: None,
             order: None,
+            sort: None,
         }
     }
 
@@ -632,6 +651,7 @@ mod tests {
                 closed: None,
                 closed_from: None,
                 order: None,
+                sort: None,
             }
         );
     }
@@ -833,6 +853,43 @@ mod tests {
         assert_eq!(
             found.extras,
             [("order".to_string(), "order: first\n".to_string())]
+        );
+        assert_eq!(write(text, &Properties::default()), text);
+    }
+
+    #[test]
+    fn a_sort_is_written_after_the_order_and_read_back() {
+        let props = Properties {
+            order: Some(2),
+            sort: Some("newest".into()),
+            ..Default::default()
+        };
+        let out = write("Body\n", &props);
+        assert_eq!(out, "---\norder: 2\nsort: newest\n---\nBody\n");
+        assert_eq!(parse(split(&out).0.unwrap()), props);
+        assert_eq!(write(&out, &props), out, "a second write changes nothing");
+        let cleared = Properties {
+            order: Some(2),
+            ..Default::default()
+        };
+        assert_eq!(write(&out, &cleared), "---\norder: 2\n---\nBody\n");
+    }
+
+    #[test]
+    fn a_sort_that_is_not_one_of_the_four_stays_an_unknown_key() {
+        for known in SORTS {
+            assert_eq!(
+                parse(&format!("sort: {known}\n")).sort.as_deref(),
+                Some(known)
+            );
+        }
+        assert_eq!(parse("sort: size\n").sort, None);
+        assert_eq!(parse("sort: Name\n").sort, None);
+        let text = "---\nsort: size\n---\nB\n";
+        let found = layout(split(text).0.unwrap());
+        assert_eq!(
+            found.extras,
+            [("sort".to_string(), "sort: size\n".to_string())]
         );
         assert_eq!(write(text, &Properties::default()), text);
     }

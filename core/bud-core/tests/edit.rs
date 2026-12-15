@@ -1026,3 +1026,26 @@ fn clear_order_can_take_the_number_off_some_children_only() {
     assert_eq!(read(dir.path(), "Studio/Paper.md"), paper);
     assert_matches_rescan(&mut vault);
 }
+
+#[test]
+fn set_sort_keeps_how_a_folder_sorts_and_refuses_another_word() {
+    let (mut vault, dir, _index) = vault_with(&LEVEL);
+    vault.set_sort("Studio.md", Some("newest")).unwrap();
+    assert!(read(dir.path(), "Studio.md").contains("sort: newest\n"));
+    assert_eq!(
+        vault.bud("Studio.md").unwrap().unwrap().sort.as_deref(),
+        Some("newest")
+    );
+    assert!(vault.set_sort("Studio.md", Some("size")).is_err());
+    assert_eq!(read(dir.path(), "Studio.md").matches("sort:").count(), 1);
+    // A folder with no file of its own gets one beside it, as a number gives it.
+    vault.set_sort("Studio/Bindery", Some("manual")).unwrap();
+    assert_eq!(
+        read(dir.path(), "Studio/Bindery.md"),
+        "---\nsort: manual\n---\n"
+    );
+    vault.set_sort("Studio.md", None).unwrap();
+    assert!(!read(dir.path(), "Studio.md").contains("sort:"));
+    assert_eq!(vault.bud("Studio.md").unwrap().unwrap().sort, None);
+    assert_matches_rescan(&mut vault);
+}

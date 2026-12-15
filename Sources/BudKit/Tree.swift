@@ -23,6 +23,9 @@ public struct Bud: Identifiable, Codable, Hashable, Sendable {
     /// Where it stands among its siblings: its frontmatter `order`. Numbered buds come first, in
     /// their numbers, and the rest by name; nil for a bud in a level sorted by name.
     public var order: Double?
+    /// How a folder sorts what it holds: its frontmatter `sort`. Nil for one that never chose,
+    /// which `FolderSort.of` reads from its children's numbers.
+    public var sort: FolderSort?
     /// The Markdown below the title. Empty for most buds.
     public var body: String
     /// The day it is scheduled for, and the day it is due: the frontmatter keys of the same names.
@@ -56,8 +59,9 @@ public struct Bud: Identifiable, Codable, Hashable, Sendable {
         id: UUID = UUID(), text: String, state: BudState? = nil, parent: UUID = rootID, order: Double? = nil,
         body: String = "", when: Date? = nil, due: Date? = nil, pinned: Bool = false, created: Date = Date(),
         source: String? = nil, from: String? = nil, fromState: String? = nil, tags: [String] = [],
-        emoji: String? = nil, length: Int? = nil, closed: Date? = nil, closedFrom: UUID? = nil
+        emoji: String? = nil, length: Int? = nil, closed: Date? = nil, closedFrom: UUID? = nil, sort: FolderSort? = nil
     ) {
+        self.sort = sort
         self.closed = closed
         self.closedFrom = closedFrom
         self.emoji = emoji
@@ -99,6 +103,7 @@ public struct Bud: Identifiable, Codable, Hashable, Sendable {
         length = try c.decodeIfPresent(Int.self, forKey: .length)
         closed = try c.decodeIfPresent(Date.self, forKey: .closed)
         closedFrom = try c.decodeIfPresent(UUID.self, forKey: .closedFrom)
+        sort = try? c.decodeIfPresent(FolderSort.self, forKey: .sort)
     }
 
     public var isTodo: Bool { state != nil }
@@ -434,6 +439,15 @@ public struct Tree: Codable, Equatable, Sendable {
         return true
     }
 
+    /// Puts a level in the sequence of `ids`, all of the parent's children, as a drop leaves it:
+    /// numbered from the top through the last bud whose place changed and every bud that had a
+    /// number. Nothing changes when the sequence is the one the level has.
+    public mutating func put(_ ids: [UUID], under parent: UUID) {
+        let now = children(of: parent).map(\.id)
+        guard let reach = ids.indices.last(where: { !now.indices.contains($0) || now[$0] != ids[$0] }) else { return }
+        arrange(ids, under: parent, reach: reach)
+    }
+
     /// The sibling `offset` places away in the order: -1 the one before, 1 the one after. Nil at
     /// either end, and for the root and the Inbox.
     public func sibling(of id: UUID, offset: Int) -> UUID? {
@@ -634,6 +648,12 @@ public struct Tree: Codable, Equatable, Sendable {
         buds[i].length = minutes
     }
 
+    /// How a folder sorts what it holds; nil takes the choice off, back to `FolderSort.of`'s rule.
+    public mutating func setSort(_ id: UUID, _ sort: FolderSort?) {
+        guard let i = position(of: id) else { return }
+        buds[i].sort = sort
+    }
+
     /// The day a finished chapter was closed into the Archive and the area it left; nil clears each.
     public mutating func setClosed(_ id: UUID, _ closed: Date?, from area: UUID?) {
         guard let i = position(of: id) else { return }
@@ -829,6 +849,15 @@ struct SiblingKey: Comparable {
     /// "Week 10".
     static func < (a: SiblingKey, b: SiblingKey) -> Bool {
         if a.order != b.order { return a.order < b.order }
+        return named(a, b)
+    }
+
+    /// By name alone, numbers set aside, the id breaking a tie: a folder sorted by name.
+    static func byName(_ a: Bud, _ b: Bud) -> Bool {
+        named(SiblingKey(a), SiblingKey(b))
+    }
+
+    private static func named(_ a: SiblingKey, _ b: SiblingKey) -> Bool {
         switch a.name.localizedStandardCompare(b.name) {
         case .orderedAscending: return true
         case .orderedDescending: return false

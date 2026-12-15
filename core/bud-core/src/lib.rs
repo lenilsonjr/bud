@@ -62,7 +62,7 @@ pub use tags::{TagCount, TagEdit, TagOrigin};
 pub use watch::{VaultListener, Watch};
 
 const SCHEMA: &str = include_str!("schema.sql");
-const SCHEMA_VERSION: i64 = 12;
+const SCHEMA_VERSION: i64 = 13;
 /// How many entries of the change log are kept: the newest. A revision older than what is left
 /// gets no answer from [`Vault::changes_since`], and its caller reads everything again.
 const CHANGES_KEPT: i64 = 10_000;
@@ -211,6 +211,8 @@ pub struct Bud {
     pub closed_from: Option<String>,
     /// `order:`: where it stands among its siblings; none sorts it by name after the numbered.
     pub order: Option<i64>,
+    /// `sort:`: how a folder sorts what it holds, `name`, `newest`, `oldest` or `manual`.
+    pub sort: Option<String>,
     pub body: String,
     pub mtime: i64,
     pub place: Place,
@@ -412,6 +414,13 @@ impl Vault {
             .filter(|n| !(1..=frontmatter::MAX_LENGTH).contains(n))
         {
             return Err(Error::Invalid(format!("not a length in minutes: {n}")));
+        }
+        if let Some(sort) = props
+            .sort
+            .as_deref()
+            .filter(|s| !frontmatter::SORTS.contains(s))
+        {
+            return Err(Error::Invalid(format!("not a sort: {sort}")));
         }
         self.write_properties(path, props, None)
     }
@@ -653,8 +662,8 @@ fn insert_row(
     conn.execute(
         "INSERT INTO buds
          (path, parent, title, kind, state, when_date, due, pinned, created, source, body, mtime, place,
-          planted_from, from_state, emoji, length, closed, closed_from, sort_order)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)
+          planted_from, from_state, emoji, length, closed, closed_from, sort_order, sort)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)
          ON CONFLICT(path) DO UPDATE SET
             parent = excluded.parent, title = excluded.title, kind = excluded.kind,
             state = excluded.state, when_date = excluded.when_date, due = excluded.due,
@@ -663,7 +672,7 @@ fn insert_row(
             planted_from = excluded.planted_from, from_state = excluded.from_state,
             emoji = excluded.emoji, length = excluded.length,
             closed = excluded.closed, closed_from = excluded.closed_from,
-            sort_order = excluded.sort_order",
+            sort_order = excluded.sort_order, sort = excluded.sort",
         params![
             row.path,
             row.parent,
@@ -685,6 +694,7 @@ fn insert_row(
             props.closed,
             props.closed_from,
             props.order,
+            props.sort,
         ],
     )?;
     links::relink(conn, row.path, body)?;
@@ -694,7 +704,7 @@ fn insert_row(
 pub(crate) const SELECT: &str = "SELECT path, parent, title, kind, state, when_date, due, pinned, created, source, body, mtime, place,
     (SELECT group_concat(tag, char(31) ORDER BY position) FROM bud_tags
      WHERE bud_tags.source = buds.rowid AND origin = 'frontmatter'), planted_from, from_state, emoji, length,
-    closed, closed_from, sort_order FROM buds";
+    closed, closed_from, sort_order, sort FROM buds";
 const ORDER: &str = "ORDER BY created IS NULL, created, title COLLATE NOCASE";
 
 pub(crate) fn read_bud(row: &SqlRow<'_>) -> rusqlite::Result<Bud> {
@@ -721,6 +731,7 @@ pub(crate) fn read_bud(row: &SqlRow<'_>) -> rusqlite::Result<Bud> {
         closed: row.get(18)?,
         closed_from: row.get(19)?,
         order: row.get(20)?,
+        sort: row.get(21)?,
         body: row.get(10)?,
         mtime: row.get(11)?,
         place: Place::from_column(&place),

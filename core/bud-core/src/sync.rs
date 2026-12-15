@@ -29,7 +29,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
-const KEYS: [&str; 13] = [
+const KEYS: [&str; 14] = [
     "state",
     "when",
     "due",
@@ -43,6 +43,7 @@ const KEYS: [&str; 13] = [
     "closed",
     "closed-from",
     "order",
+    "sort",
 ];
 
 /// A middle part longer than this (in characters, both sides multiplied) is replaced in one
@@ -229,7 +230,7 @@ fn flag_of(value: Option<ValueOrContainer>) -> bool {
 }
 
 /// The text of each key as the document keeps it; none means the key is absent.
-fn wanted(props: &Properties) -> [Option<String>; 13] {
+fn wanted(props: &Properties) -> [Option<String>; 14] {
     [
         props.state.map(|s| s.as_str().to_string()),
         props.when.clone(),
@@ -244,6 +245,7 @@ fn wanted(props: &Properties) -> [Option<String>; 13] {
         props.closed.clone(),
         props.closed_from.clone(),
         props.order.map(|n| n.to_string()),
+        props.sort.clone(),
     ]
 }
 
@@ -263,6 +265,7 @@ fn props_of(map: &LoroMap) -> Properties {
         closed: get("closed"),
         closed_from: get("closed-from"),
         order: get("order").and_then(|n| frontmatter::order(&n)),
+        sort: get("sort").and_then(|s| frontmatter::sort(&s)),
     }
 }
 
@@ -314,6 +317,14 @@ fn read_doc(doc: &LoroDoc) -> (Properties, frontmatter::Layout) {
             layout.extras.remove(i);
         } else if frontmatter::is_known("order", &layout.extras[i].1) {
             props.order = frontmatter::parse(&layout.extras.remove(i).1).order;
+        }
+    }
+    // The same for a folder's sort, from a replica made before folders kept one.
+    if let Some(i) = layout.extras.iter().position(|(k, _)| k == "sort") {
+        if props.sort.is_some() {
+            layout.extras.remove(i);
+        } else if frontmatter::is_known("sort", &layout.extras[i].1) {
+            props.sort = frontmatter::parse(&layout.extras.remove(i).1).sort;
         }
     }
     (props, layout)

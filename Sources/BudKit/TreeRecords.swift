@@ -78,7 +78,8 @@ extension Tree {
             kind: bud.isTodo ? .todo : .note, state: bud.state, when: bud.when, due: bud.due,
             pinned: bud.pinned, created: bud.created, source: bud.source, from: bud.from, fromState: bud.fromState, body: bud.body, place: place,
             tags: bud.tags, emoji: bud.emoji, length: bud.length, closed: bud.closed,
-            closedFrom: bud.closedFrom.map(path(of:)), order: bud.order.map(Self.whole)
+            closedFrom: bud.closedFrom.map(path(of:)), order: bud.order.map(Self.whole),
+            sort: bud.sort?.rawValue
         )
     }
 
@@ -128,7 +129,7 @@ extension Tree {
                 created: record.created ?? Date(timeIntervalSince1970: 0), source: record.source,
                 from: record.from, fromState: record.fromState, tags: record.tags,
                 emoji: record.emoji, length: record.length, closed: record.closed,
-                closedFrom: record.closedFrom.map(id)
+                closedFrom: record.closedFrom.map(id), sort: record.sort.flatMap(FolderSort.init(rawValue:))
             )
         }
         var live: [Bud] = []

@@ -1000,3 +1000,23 @@ fn the_order_of_siblings_reaches_the_other_replica() {
     assert_eq!(b.vault.bud(path).unwrap().unwrap().order, None);
     assert!(!b.read(path).contains("order"));
 }
+
+#[test]
+fn a_folders_sort_reaches_the_other_replica() {
+    let (mut a, mut b) = pair();
+    let path = "Gift ideas.md";
+    a.vault.set_sort(path, Some("oldest")).unwrap();
+    a.rescan_and_sync();
+    send_doc(&a, &mut b, path);
+    assert_eq!(
+        b.vault.bud(path).unwrap().unwrap().sort.as_deref(),
+        Some("oldest")
+    );
+    assert_eq!(b.read(path), a.read(path));
+
+    a.vault.set_sort(path, None).unwrap();
+    a.rescan_and_sync();
+    send_doc(&a, &mut b, path);
+    assert_eq!(b.vault.bud(path).unwrap().unwrap().sort, None);
+    assert!(!b.read(path).contains("sort:"));
+}
