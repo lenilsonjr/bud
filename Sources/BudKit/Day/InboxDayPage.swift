@@ -40,6 +40,8 @@ struct InboxDayPage: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background { emptyRoom }
+        .onAppear { takeLineAsk() }
+        .onChange(of: store.wantsInboxLine) { _, now in if now { takeLineAsk() } }
         .onChange(of: store.lastCommand) { _, now in
             guard now?.command == .newTodo, now?.bud == nil, store.newTodoTarget == .inboxLine else { return }
             // A ringed line in the list that has the keyboard: the new to-do goes right after it,
@@ -51,6 +53,14 @@ struct InboxDayPage: View {
     }
 
     private var ids: [UUID] { store.inboxList.map(\.id) }
+
+    /// A widget's Capture asked for the add line: the page takes the ask once it is up, then
+    /// the line holds it until it has the keyboard.
+    private func takeLineAsk() {
+        guard store.wantsInboxLine else { return }
+        store.wantsInboxLine = false
+        wantsAddLine = true
+    }
 
     /// The page's empty room: a click there gives the list the keyboard back.
     private var emptyRoom: some View {

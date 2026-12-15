@@ -135,6 +135,10 @@ public final class BudStore: ObservableObject {
     }
     /// Whether Go anywhere is open over the window.
     @Published public var searching = false
+    /// A widget's link to a bud the tree has not read yet, opened once a reload brings it.
+    var pendingLink: DeepLink?
+    /// Whether a link asked for the Inbox's add line; the Inbox page takes it once it is up.
+    @Published public var wantsInboxLine = false
     /// The lens Files shows instead of the center's page; a change of center clears it.
     @Published public var lens: Lens? = nil {
         didSet {
@@ -758,6 +762,7 @@ public final class BudStore: ObservableObject {
         relayout()
         relight()
         keepOpenedRow()
+        followPendingLink()
     }
 
     /// Waits until the first reads after the store was made are done: the tree from the vault,

@@ -148,31 +148,10 @@ public struct BudRootView: View {
         // A widget's link. A link inside a document's text is that view's own and never
         // reaches here.
         .onOpenURL { url in
-            if let link = DeepLink(url) { follow(link) }
+            if let link = DeepLink(url) { store.follow(link) }
         }
         #endif
     }
-
-    #if os(iOS)
-    /// Opens what a widget's link names: Today, the Inbox, the Inbox's add line with the
-    /// keyboard up, as ⌘N there does, or a bud.
-    private func follow(_ link: DeepLink) {
-        store.modal = nil
-        store.searching = false
-        switch link {
-        case .today: store.show(.today)
-        case .inbox: store.show(.inbox)
-        case .inboxAdd:
-            store.show(.inbox)
-            // The Inbox page hears ⌘N once it is up: on the iPhone it is pushed first.
-            Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 400_000_000)
-                if store.newTodoTarget == .inboxLine { store.perform(.newTodo) }
-            }
-        case .bud(let id): _ = store.open(.bud(id))
-        }
-    }
-    #endif
 
     /// Whether the window is the sidebar's: on the Mac at a full width, and on the iPhone and the
     /// iPad, unless the classic views are asked for.
