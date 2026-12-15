@@ -99,7 +99,7 @@ enum Catalog {
     @MainActor
     static func capturePanelFace() -> some View {
         CapturePanelView(from: "Safari", onCapture: { _ in }, onClose: {})
-            .padding(32)
+            .padding(40)
             .background(Theme.canvas)
     }
     #endif

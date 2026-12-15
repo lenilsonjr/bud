@@ -3,8 +3,8 @@ import SwiftUI
 
 /// The Inbox's row on the sidebar's face: what sits right in the Inbox, every note and the open
 /// to-dos with no day yet, newest first, `Tree.inboxWaiting`, in the day page's list, and the line that adds a to-do
-/// here with no day. A captured note is a row with no box; the bud menu makes it a to-do. Today,
-/// When, Move to…, Done and the Trash take a row away. Empty, the add line stands alone.
+/// here with no day. A capture is an open to-do; a note shared in is a row with no box, which the
+/// bud menu makes a to-do. Today, When, Move to…, Done and the Trash take a row away. Empty, the add line stands alone.
 struct InboxDayPage: View {
     @ObservedObject var store: BudStore
     @Environment(\.compact) private var compact

@@ -107,7 +107,7 @@ extension BudStore {
     /// it stays on that page, holding `link` when it is a linked item.
     @discardableResult
     public func addToInbox(_ text: String, link: URL? = nil) -> Bud? {
-        add(text, todo: true, under: inboxID, link: link, message: "Added to the Inbox")
+        add(text, todo: true, under: inboxID, link: link, message: CaptureRelay.Landing.inbox.message)
     }
 
     /// What the Inbox page lists and its row counts, `Tree.inboxWaiting`. The children's index

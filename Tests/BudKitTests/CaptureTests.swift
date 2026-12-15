@@ -1,7 +1,8 @@
 import XCTest
 @testable import BudKit
 
-/// Where a capture lands: the Inbox unless Today or Note is picked, Today when typed after "[] ".
+/// Where a capture lands: the Inbox unless Today or Note is picked, Today when typed after "[] "
+/// on the Inbox.
 final class CaptureTests: XCTestCase {
     func testAPlainLineLandsInTheInboxByDefault() {
         let line = CaptureRelay.Line(text: " Ask about the spring fair ")
@@ -15,11 +16,14 @@ final class CaptureTests: XCTestCase {
         XCTAssertEqual(CaptureRelay.Line(text: "Slept well.", landing: .journal).resolved.landing, .journal)
     }
 
-    func testABoxLandsOnTodayWhateverWasPicked() {
-        for landing in CaptureRelay.Landing.allCases {
-            let typed = CaptureRelay.Line(text: "[] Call the printer", landing: landing).resolved
-            XCTAssertEqual(typed.text, "Call the printer")
-            XCTAssertEqual(typed.landing, .today)
+    func testABoxOnTheInboxLandsOnToday() {
+        let typed = CaptureRelay.Line(text: "[] Call the printer").resolved
+        XCTAssertEqual(typed.text, "Call the printer")
+        XCTAssertEqual(typed.landing, .today)
+        for landing in [CaptureRelay.Landing.today, .journal] {
+            let picked = CaptureRelay.Line(text: "[] Call the printer", landing: landing).resolved
+            XCTAssertEqual(picked.text, "[] Call the printer", "On Today or Note a box is plain text")
+            XCTAssertEqual(picked.landing, landing)
         }
         let squeezed = CaptureRelay.Line(text: "[]Call the printer").resolved
         XCTAssertEqual(squeezed.landing, .inbox, "the box needs its space")
@@ -28,7 +32,12 @@ final class CaptureTests: XCTestCase {
 
     func testABoxAloneLeavesNoText() {
         XCTAssertEqual(CaptureRelay.Line(text: " [] ").resolved.text, "", "a box alone captures nothing")
-        XCTAssertEqual(CaptureRelay.Line(text: "[]", landing: .journal).resolved.text, "")
+        XCTAssertEqual(CaptureRelay.Line(text: "[]", landing: .journal).resolved.text, "[]", "On Note it is plain text")
+    }
+
+    func testTheOriginNamesTheApp() {
+        XCTAssertEqual(CaptureRelay.Line.origin("Safari"), "from Safari")
+        XCTAssertNil(CaptureRelay.Line.origin(nil))
     }
 
     func testEachLandingSaysWhereItWent() {
@@ -70,23 +79,22 @@ final class CaptureStoreVaultTests: XCTestCase {
         let written = try XCTUnwrap(saved.first { $0.title == "Ask about the spring fair" })
         XCTAssertEqual(written.state, .open)
         XCTAssertNil(written.when)
+        XCTAssertEqual(written.body, "from Safari")
         let lines = try await vault.journal(store.now)
         XCTAssertEqual(lines, [])
 
         store.toasts.undo()
         try await Task.sleep(for: .milliseconds(100))
         await store.settle()
-        XCTAssertNil(store.tree.bud(bud.id), "Undo takes it back")
-    }
+        XCTAssertNil(store.tree.bud(bud.id), "One undo takes it back")
 
-    func testTheSheetsCaptureIsAnInboxToDo() async throws {
-        let (store, _) = try await loaded()
-        let bud = try XCTUnwrap(store.capture(CaptureRelay.Line(text: "Water the ferns", source: "iphone")))
-        XCTAssertEqual(bud.parent, inboxID)
-        XCTAssertTrue(bud.isTodo)
-        XCTAssertNil(bud.when)
-        XCTAssertEqual(bud.source, "iphone")
-        XCTAssertEqual(bud.body, "")
+        // The phone's sheet: its own device word and no app, so no body.
+        let sheet = try XCTUnwrap(store.capture(CaptureRelay.Line(text: "Water the ferns", source: "iphone")))
+        XCTAssertEqual(sheet.parent, inboxID)
+        XCTAssertTrue(sheet.isTodo)
+        XCTAssertNil(sheet.when)
+        XCTAssertEqual(sheet.source, "iphone")
+        XCTAssertEqual(sheet.body, "")
     }
 
     func testNoteBecomesAJournalLine() async throws {
@@ -136,6 +144,7 @@ final class CaptureStoreVaultTests: XCTestCase {
         let saved = try await vault.snapshot()
         XCTAssertEqual(saved.first { $0.title == "Call the printer" }?.when, store.today)
         XCTAssertEqual(saved.first { $0.title == "Order paper" }?.state, .open)
+        XCTAssertEqual(saved.first { $0.title == "Order paper" }?.body, "from Mail")
         let lines = try await vault.journal(store.now)
         XCTAssertEqual(lines, [])
     }

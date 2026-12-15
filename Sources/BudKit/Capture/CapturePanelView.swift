@@ -40,10 +40,12 @@ public struct CapturePanelView: View {
             HStack(spacing: 12) {
                 Segmented(selection: $landing, options: CaptureRelay.Landing.allCases) { $0.title }
                 Spacer()
-                Text(from.map { "from \($0)" } ?? "")
-                    .textRole(.caption)
-                    .foregroundStyle(Theme.text3)
-                    .lineLimit(1)
+                if let origin = CaptureRelay.Line.origin(from) {
+                    Text(origin)
+                        .textRole(.caption)
+                        .foregroundStyle(Theme.text3)
+                        .lineLimit(1)
+                }
             }
         }
         .padding(16)

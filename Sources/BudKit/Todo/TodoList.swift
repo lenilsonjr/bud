@@ -44,7 +44,7 @@ public struct TodoLookup {
 public struct TodoRowParts: Hashable, Sendable {
     public var id: UUID
     public var title: String
-    /// Whether it is a to-do: a note, as a capture is, draws no box.
+    /// Whether it is a to-do: a note, as one shared in is, draws no box.
     public var todo: Bool
     public var done: Bool
     public var hasNote: Bool
@@ -133,7 +133,7 @@ public struct TodoCardPart: Hashable, Sendable, Identifiable {
     public var id: Kind { kind }
 
     /// When, Deadline, tags, area, link and repeat, in that order, from the row's own parts and
-    /// the to-do's repeat, if it has one. A note, as a capture is, takes no day: it shows no
+    /// the to-do's repeat, if it has one. A note, as one shared in is, takes no day: it shows no
     /// When, Deadline or repeat until it is made a to-do.
     public static func parts(
         for bud: Bud, row: TodoRowParts, now: Date, calendar: Calendar = .current, repeats: Trigger.Rule? = nil
