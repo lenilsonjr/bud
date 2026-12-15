@@ -24,12 +24,9 @@ public struct ListWidgetFace: View {
         self.calendar = calendar
     }
 
-    private var lines: WidgetLines { WidgetLines(list, snapshot, at: date, size: size, calendar: calendar) }
-
-    private var empty: Bool { lines.rows.isEmpty && lines.count == 0 }
-
     public var body: some View {
-        let lines = lines
+        // Read once per render: every part below draws from these lines.
+        let lines = WidgetLines(list, snapshot, at: date, size: size, calendar: calendar)
         Group {
             if size == .small { small(lines) } else { listed(lines) }
         }
@@ -54,7 +51,7 @@ public struct ListWidgetFace: View {
     private func small(_ lines: WidgetLines) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             titleLine
-            if !empty {
+            if !lines.isEmpty {
                 Text("\(lines.count)")
                     .textRole(.display)
                     .foregroundStyle(Theme.leaf)
@@ -83,7 +80,7 @@ public struct ListWidgetFace: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 titleLine
                 Spacer(minLength: 8)
-                if !empty {
+                if !lines.isEmpty {
                     Text("\(lines.count)")
                         .textRole(.title)
                         .foregroundStyle(Theme.leaf)
@@ -236,10 +233,8 @@ public struct LockTodayFace: View {
         self.calendar = calendar
     }
 
-    private var lines: WidgetLines { WidgetLines(.today, snapshot, at: date, size: size, calendar: calendar) }
-
     public var body: some View {
-        let lines = lines
+        let lines = WidgetLines(.today, snapshot, at: date, size: size, calendar: calendar)
         switch size {
         case .circular:
             ZStack {
