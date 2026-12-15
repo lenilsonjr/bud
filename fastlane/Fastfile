@@ -96,6 +96,7 @@ def prepare_signing(platform)
   File.open(xcconfig, "a") do |f|
     f.puts "PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*] = #{PROFILE_NAMES[:ios]}"
     f.puts "PROVISIONING_PROFILE_SPECIFIER[sdk=watchos*] = #{PROFILE_NAMES[:watch]}"
+    f.puts "WIDGETS_PROFILE = #{PROFILE_NAMES[:widgets]}"   # the widgets target reads it (project.yml)
     f.puts "PROVISIONING_PROFILE_SPECIFIER[sdk=macosx*] = #{PROFILE_NAMES[:mac]}"
     f.puts "PROVISIONING_PROFILE_SPECIFIER[sdk=appletvos*] = #{PROFILE_NAMES[:tvos]}"
   end

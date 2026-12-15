@@ -105,6 +105,9 @@ targets:
         PRODUCT_NAME: BudWidgets
         PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_ID_PREFIX).$(APP_SLUG).widgets
         TARGETED_DEVICE_FAMILY: "1,2"
+        # The widgets' own App Store profile, which signing names in the shared xcconfig beside
+        # the app's. Unset in a local build, so Xcode's automatic signing picks one.
+        "PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]": $(WIDGETS_PROFILE)
     entitlements:
       path: Resources/Bud-Widgets.entitlements
       properties:
