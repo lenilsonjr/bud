@@ -72,6 +72,17 @@ final class FolderSortTests: XCTestCase {
             ["Assets", "Issues", "Launch week", "Voice and tone", "Budget", "Masthead notes", "Cover.png", "Masthead.pdf"])
     }
 
+    func testNewestGoesByTheModifiedDateTheListShows() {
+        let world = World(day: day)
+        let edited = [world.id("Voice and tone"): day(28)]
+        let listing = AreaListing(
+            folder: world.area, tree: world.tree, listing: world.record,
+            isFolder: { [folders = world.folders] in folders.contains($0.id) }, modified: { edited[$0] }, sort: .newest)
+        XCTAssertEqual(
+            listing.rows.filter { $0.kind == .document }.map(\.name), ["Voice and tone", "Masthead notes", "Budget"],
+            "edited on the 28th, it comes first though it was made first")
+    }
+
     func testManualShowsTheNumberedSequenceThenTheRestByName() {
         var world = World(day: day)
         world.tree.number([world.id("Voice and tone"), world.id("Issues"), world.id("Masthead notes")], under: world.area)
@@ -155,6 +166,35 @@ final class FolderSortTests: XCTestCase {
         XCTAssertEqual(t.buds, before, "the sequence the level has changes nothing")
     }
 
+    func testAReadThatLandsAfterTheBudLeftIsDropped() {
+        var hold = DropHold()
+        let bud = UUID()
+        let first = hold.enter()
+        hold.leave()
+        XCTAssertFalse(hold.take(bud, for: first), "read for a hover that ended")
+        XCTAssertNil(hold.bud)
+        let second = hold.enter()
+        XCTAssertTrue(hold.take(bud, for: second))
+        XCTAssertEqual(hold.bud, bud)
+        hold.leave()
+        XCTAssertNil(hold.bud)
+    }
+
+    func testAnAreaNeverDropsInsideAPlace() {
+        var world = World(day: day)
+        let other = world.tree.add("Q4 roadmap", todo: false, under: rootID).id
+        let issues = world.id("Issues")
+        let calendar = utc
+        func action(_ id: UUID, into place: UUID) -> BudDropAction? {
+            BudDrag.action(for: id, on: .into(place), in: world.tree, today: day(15), calendar: calendar)
+        }
+        XCTAssertNil(action(other, into: world.area), "an area into another area")
+        XCTAssertNil(action(other, into: issues), "an area into a folder")
+        XCTAssertEqual(action(world.id("Budget"), into: issues), .move(under: issues))
+        XCTAssertTrue(BudDrag.isArea(world.tree.bud(other)!))
+        XCTAssertFalse(BudDrag.isArea(world.tree.bud(issues)!))
+    }
+
     // MARK: The folder's own choice
 
     func testTheMemoryVaultKeepsAFoldersSortAcrossAReload() async throws {
@@ -182,17 +222,18 @@ final class FolderSortTests: XCTestCase {
         XCTAssertNil(cleared?.sort)
     }
 
-    /// A folder given a file only for its sort or its number stays a folder; a document stays a
-    /// document.
-    func testAFolderWithAFileForItsSortOrItsPlaceStaysAFolder() {
+    /// A note with no text that the vault says has a folder on disk stays a folder once its sort
+    /// or its number gave it a file; a document stays a document.
+    func testANoteWithAFolderOnDiskStaysAFolderWithAFile() {
         let area = Bud(text: "📮 Newsletter")
-        var sorted = Bud(text: "Issues", parent: area.id)
-        sorted.sort = .oldest
-        XCTAssertTrue(AreaListing.isFolder(sorted, made: false, path: "Newsletter/Issues.md"))
-        let placed = Bud(text: "Issues", parent: area.id, order: 2)
-        XCTAssertTrue(AreaListing.isFolder(placed, made: false, path: "Newsletter/Issues.md", holds: true))
-        XCTAssertFalse(AreaListing.isFolder(placed, made: false, path: "Newsletter/Issues.md", holds: false), "an empty document dragged into place")
-        let written = Bud(text: "Voice and tone", parent: area.id, order: 2, body: "Warm, not corporate.")
-        XCTAssertFalse(AreaListing.isFolder(written, made: false, path: "Newsletter/Voice and tone.md", holds: true))
+        let numbered = Bud(text: "Issues", parent: area.id, order: 2, folder: true)
+        XCTAssertTrue(AreaListing.isFolder(numbered, made: false, path: "Newsletter/Issues.md"))
+        let document = Bud(text: "Issues", parent: area.id, order: 2)
+        XCTAssertFalse(AreaListing.isFolder(document, made: false, path: "Newsletter/Issues.md"), "no folder on disk: a document")
+        let written = Bud(text: "Voice and tone", parent: area.id, order: 2, body: "Warm, not corporate.", folder: true)
+        XCTAssertFalse(AreaListing.isFolder(written, made: false, path: "Newsletter/Voice and tone.md"), "text of its own")
+        let record = Tree(buds: [area, numbered]).records().first { $0.title == "Issues" }
+        XCTAssertEqual(record?.folder, true)
+        XCTAssertEqual(Tree(records: Tree(buds: [area, numbered]).records()).bud(numbered.id)?.folder, true)
     }
 }

@@ -328,7 +328,8 @@ final class RustVault: BudKit.Vault {
             state: bud.state.map { $0 == .done ? .done : .open }, when: bud.when.flatMap(date), due: bud.due.flatMap(date),
             pinned: bud.pinned, created: bud.created.flatMap(date), source: bud.source, from: bud.from, fromState: bud.fromState, body: bud.body,
             place: place(bud.place), tags: bud.tags, emoji: bud.emoji, length: bud.length.map(Int.init),
-            closed: bud.closed.flatMap(date), closedFrom: bud.closedFrom, order: bud.order.map(Int.init), sort: bud.sort
+            closed: bud.closed.flatMap(date), closedFrom: bud.closedFrom, order: bud.order.map(Int.init), sort: bud.sort,
+            folder: bud.folder
         )
     }
 

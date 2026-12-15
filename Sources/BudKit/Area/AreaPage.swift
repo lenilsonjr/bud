@@ -69,7 +69,7 @@ struct AreaPage: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
                     // Over what follows, for the Sort menu a still picture draws under its button.
-                    header.zIndex(1)
+                    header(sort: model.sort).zIndex(1)
                     if !model.todos.isEmpty {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("To-dos").textRole(.label).foregroundStyle(Theme.text2)
@@ -81,7 +81,7 @@ struct AreaPage: View {
                                 store: store, focus: focus, ids: model.todos, takesKeys: true,
                                 paused: naming || renamingFile != nil, ringKeys: true, opensNewProjects: true, leavesWhenDone: true,
                                 onStepOut: { stepOut($0, rows: model.rows, todos: model.todos) },
-                                reorders: true, elsewhere: { [store, id] in store.land($0, on: .into(id)) })
+                                reorderUnder: id, page: id)
                         }
                     }
                     if shown == .gallery {
@@ -170,7 +170,7 @@ struct AreaPage: View {
 
     // MARK: header
 
-    private var header: some View {
+    private func header(sort: FolderSort) -> some View {
         let bud = store.tree.bud(id)
         let row = bud.map(AreaRow.init)
         let crumbs = AreaListing.crumbs(id, in: store.tree).dropLast()
@@ -183,7 +183,7 @@ struct AreaPage: View {
                             .textRole(.label)
                             .foregroundStyle(Theme.text2)
                             .budMenu(crumb, store: store, template: false)
-                            .budDropTarget { store.land($0, on: .into(crumb)) }
+                            .budDropTarget(accepts: { store.takes($0, into: crumb) }) { store.land($0, on: .into(crumb)) }
                         Image(systemName: "chevron.right").imageScale(.small).foregroundStyle(Theme.text3)
                     }
                 }
@@ -198,12 +198,12 @@ struct AreaPage: View {
                 }
                 if !compact {
                     Spacer(minLength: 16)
-                    controls
+                    controls(sort: sort)
                 }
             }
             if compact {
                 HStack(spacing: 12) {
-                    controls
+                    controls(sort: sort)
                     Spacer(minLength: 0)
                 }
             }
@@ -211,19 +211,18 @@ struct AreaPage: View {
     }
 
     /// List or Gallery, Sort, and New.
-    @ViewBuilder private var controls: some View {
+    @ViewBuilder private func controls(sort: FolderSort) -> some View {
         Segmented(
             selection: Binding(get: { shown }, set: { choose($0) }), options: AreaView.allCases,
             label: \.label, icon: { $0.icon })
-        sortMenu
+        sortMenu(sort)
         newMenu
     }
 
     /// The folder's sort: its word on the button, and Sort by with Name, Newest, Oldest and
     /// Manual under it. The picture renderer cannot draw a popover, so a still picture asked
     /// for it draws the menu under the button instead.
-    private var sortMenu: some View {
-        let current = FolderSort.of(id, in: store.tree)
+    private func sortMenu(_ current: FolderSort) -> some View {
         let shape = RoundedRectangle(cornerRadius: Radius.button, style: .continuous)
         return Button { sorting.toggle() } label: {
             Label(current.label, systemImage: "arrow.up.arrow.down")
@@ -361,17 +360,16 @@ struct AreaPage: View {
         func body(content: Content) -> some View {
             if case .bud(let id) = row.target, let section, let page {
                 let folder = row.kind == .folder
-                let elsewhere: ((UUID) -> Bool)? = folder ? nil : { store.land($0, on: .into(page)) }
                 content
                     .budDraggable(id)
                     .background { DropHighlight(on: targeted) }
                     .overlay { DropHighlight(on: targeted, filled: false) }
                     .reorderDrop(
-                        id, in: section, store: store, into: folder ? id : nil, elsewhere: elsewhere,
+                        id, in: section, store: store, into: folder ? id : nil, page: folder ? nil : page,
                         onTarget: { if targeted != $0 { targeted = $0 } })
             } else if case .bud(let id) = row.target {
                 if row.kind == .folder {
-                    content.budDraggable(id).budDropTarget { store.land($0, on: .into(id)) }
+                    content.budDraggable(id).budDropTarget(accepts: { store.takes($0, into: id) }) { store.land($0, on: .into(id)) }
                 } else {
                     content.budDraggable(id)
                 }

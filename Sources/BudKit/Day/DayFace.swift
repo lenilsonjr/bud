@@ -117,12 +117,15 @@ struct DaySidebar: View {
     static let width: CGFloat = 240
 
     var body: some View {
+        // Read once a draw: every area's row drags among the same ids.
+        let items = SidebarItem.items(in: store.tree)
+        let areas = Self.areaIDs(items)
         VStack(alignment: .leading, spacing: 0) {
             header
             MaybeScroll {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(items.filter { $0 != .archive }, id: \.self) { item in
-                        rowView(item)
+                        rowView(item, areas: areas)
                     }
                     newArea
                 }
@@ -130,7 +133,7 @@ struct DaySidebar: View {
             }
             ForEach(items.filter { $0 == .archive }, id: \.self) { item in
                 HStack(spacing: 4) {
-                    rowView(item)
+                    rowView(item, areas: areas)
                     #if os(macOS)
                     headerButton("Settings", glyph: "gearshape", ground: true, action: openSettings)
                     #endif
@@ -143,13 +146,15 @@ struct DaySidebar: View {
         .background(Theme.hub.ignoresSafeArea())
     }
 
-    /// The rows, in the order `SidebarItem.items(in:)` gives them.
-    private var items: [SidebarItem] { SidebarItem.items(in: store.tree) }
+    /// The areas' ids among the rows, in their order: what an area's row drags among.
+    private static func areaIDs(_ items: [SidebarItem]) -> [UUID] {
+        items.compactMap { item in
+            if case .area(let id) = item { return id }
+            return nil
+        }
+    }
 
-    /// The areas' ids in their order: what an area's row drags among.
-    private var areaIDs: [UUID] { SidebarItem.areas(in: store.tree).map(\.id) }
-
-    @ViewBuilder private func rowView(_ item: SidebarItem) -> some View {
+    @ViewBuilder private func rowView(_ item: SidebarItem, areas: [UUID]) -> some View {
         switch item {
         case .today:
             row("Today", glyph: "sun.max", item: item)
@@ -157,13 +162,13 @@ struct DaySidebar: View {
         case .inbox:
             // A bud dropped here moves into the Inbox, its day taken off.
             row("Inbox", glyph: "tray", item: item, count: SidebarItem.count(of: item, in: store.tree))
-                .budDropTarget { store.fileInInbox($0) }
+                .budDropTarget(accepts: { store.takesIntoInbox($0) }) { store.fileInInbox($0) }
         case .calendar: row("Calendar", glyph: "calendar", item: item)
         case .projects:
             // The gap between the views and the areas.
             row("Projects", glyph: "target", item: item).padding(.bottom, 16)
         case .area(let id):
-            if let bud = store.tree.bud(id) { AreaSidebarRow(area: AreaRow(bud), areas: areaIDs, store: store) }
+            if let bud = store.tree.bud(id) { AreaSidebarRow(area: AreaRow(bud), areas: areas, store: store) }
         case .archive:
             row("Archive", glyph: "archivebox", item: item, quiet: true)
                 .budDropTarget { store.land($0, on: .archive) }

@@ -105,6 +105,9 @@ pub struct BudRecord {
     /// How a folder sorts what it holds: `name`, `newest`, `oldest` or `manual`; none for one
     /// that sorts by its numbers when it has any, else by name.
     pub sort: Option<String>,
+    /// Whether it is a note with no text and a folder on disk, the bud itself or the one beside
+    /// its file: a folder, whatever file its sort or its place gave it. False for any other bud.
+    pub folder: bool,
     pub body: String,
     pub place: BudPlace,
     /// The tags of its frontmatter list; the `#tags` in its body are read from the body.
@@ -792,7 +795,12 @@ impl Vault {
 
     /// Every bud in the index, parents before children.
     pub fn snapshot(&self) -> Result<Vec<BudRecord>> {
-        Ok(self.core().all()?.into_iter().map(Into::into).collect())
+        let core = self.core();
+        Ok(core
+            .all()?
+            .into_iter()
+            .map(|bud| record(&core, bud))
+            .collect())
     }
 
     /// Walk the folder and bring the index up to date.
@@ -817,16 +825,17 @@ impl Vault {
     }
 
     pub fn children(&self, path: String) -> Result<Vec<BudRecord>> {
-        Ok(self
-            .core()
+        let core = self.core();
+        Ok(core
             .children(&path)?
             .into_iter()
-            .map(Into::into)
+            .map(|bud| record(&core, bud))
             .collect())
     }
 
     pub fn bud(&self, path: String) -> Result<Option<BudRecord>> {
-        Ok(self.core().bud(&path)?.map(Into::into))
+        let core = self.core();
+        Ok(core.bud(&path)?.map(|bud| record(&core, bud)))
     }
 
     /// Returns the new bud's path.
@@ -1389,6 +1398,17 @@ impl From<VaultLens> for bud_core::Lens {
     }
 }
 
+/// A bud as a record, with whether it is a folder on disk: only a note with no text is looked
+/// for, so a snapshot reads the disk for few buds.
+fn record(core: &bud_core::Vault, bud: bud_core::Bud) -> BudRecord {
+    let looks = !bud.is_todo() && bud.body.trim().is_empty();
+    let folder = looks && core.has_folder(&bud.path);
+    BudRecord {
+        folder,
+        ..bud.into()
+    }
+}
+
 impl From<bud_core::Bud> for BudRecord {
     fn from(bud: bud_core::Bud) -> Self {
         BudRecord {
@@ -1410,6 +1430,7 @@ impl From<bud_core::Bud> for BudRecord {
             closed_from: bud.closed_from,
             order: bud.order,
             sort: bud.sort,
+            folder: false,
             body: bud.body,
             place: bud.place.into(),
             tags: bud.tags,

@@ -26,6 +26,8 @@ public struct Bud: Identifiable, Codable, Hashable, Sendable {
     /// How a folder sorts what it holds: its frontmatter `sort`. Nil for one that never chose,
     /// which `FolderSort.of` reads from its children's numbers.
     public var sort: FolderSort?
+    /// Whether the vault holds a folder for it on disk while it has no text: `BudRecord.folder`.
+    public var folder: Bool
     /// The Markdown below the title. Empty for most buds.
     public var body: String
     /// The day it is scheduled for, and the day it is due: the frontmatter keys of the same names.
@@ -59,8 +61,10 @@ public struct Bud: Identifiable, Codable, Hashable, Sendable {
         id: UUID = UUID(), text: String, state: BudState? = nil, parent: UUID = rootID, order: Double? = nil,
         body: String = "", when: Date? = nil, due: Date? = nil, pinned: Bool = false, created: Date = Date(),
         source: String? = nil, from: String? = nil, fromState: String? = nil, tags: [String] = [],
-        emoji: String? = nil, length: Int? = nil, closed: Date? = nil, closedFrom: UUID? = nil, sort: FolderSort? = nil
+        emoji: String? = nil, length: Int? = nil, closed: Date? = nil, closedFrom: UUID? = nil, sort: FolderSort? = nil,
+        folder: Bool = false
     ) {
+        self.folder = folder
         self.sort = sort
         self.closed = closed
         self.closedFrom = closedFrom
@@ -104,6 +108,7 @@ public struct Bud: Identifiable, Codable, Hashable, Sendable {
         closed = try c.decodeIfPresent(Date.self, forKey: .closed)
         closedFrom = try c.decodeIfPresent(UUID.self, forKey: .closedFrom)
         sort = try? c.decodeIfPresent(FolderSort.self, forKey: .sort)
+        folder = try c.decodeIfPresent(Bool.self, forKey: .folder) ?? false
     }
 
     public var isTodo: Bool { state != nil }

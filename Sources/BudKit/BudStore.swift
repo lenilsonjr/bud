@@ -1354,14 +1354,26 @@ public final class BudStore: ObservableObject {
         journal.insert(line, at: min(index, journal.count))
     }
 
+    /// Whether `place` takes `id` dropped on it: not where it is already, not under itself, never
+    /// an area.
+    public func takes(_ id: UUID, into place: UUID) -> Bool {
+        BudDrag.action(for: id, on: .into(place), in: tree, today: today, calendar: calendar) != nil
+    }
+
+    /// Whether the Inbox's row takes `id`: a bud not there yet, or a to-do there with a day to
+    /// take off. Never an area: a reorder of the sidebar that overshoots files nothing.
+    public func takesIntoInbox(_ id: UUID) -> Bool {
+        guard let bud = tree.bud(id), !BudDrag.isArea(bud) else { return false }
+        return bud.parent != inboxID || (bud.isTodo && bud.when != nil)
+    }
+
     /// A bud dropped on the Inbox's row: moved right into the Inbox and, a to-do, its `when`
     /// taken off, so it lands on the Inbox's page; once the vault has taken the move, offers to
     /// put both back. False when it is there already, or the tree refuses the move.
     @discardableResult
     public func fileInInbox(_ id: UUID) -> Bool {
-        guard let bud = tree.bud(id) else { return false }
+        guard takesIntoInbox(id), let bud = tree.bud(id) else { return false }
         let clears = bud.isTodo && bud.when != nil
-        guard bud.parent != inboxID || clears else { return false }
         let (from, when) = (bud.parent, bud.when)
         let offerBack: @MainActor () -> Void = { [self] in
             toasts.show(Undoable(message: "Moved to the Inbox") { [weak self] in
@@ -1989,13 +2001,11 @@ public final class BudStore: ObservableObject {
     /// Trades the places of two siblings in the orbit and offers to trade them back.
     @discardableResult
     public func swap(_ a: UUID, _ b: UUID, message: String = "Swapped") -> Bool {
-        guard let parent = tree.bud(a)?.parent else { return false }
-        let before = tree.orders(under: parent)
-        guard trade(a, b) else { return false }
-        toasts.show(Undoable(message: message) { [weak self] in
-            Task { @MainActor in self?.putBack(before, under: parent) }
-        })
-        return true
+        guard a != b, let parent = tree.bud(a)?.parent, tree.bud(b)?.parent == parent else { return false }
+        var sequence = tree.children(of: parent).map(\.id)
+        guard let i = sequence.firstIndex(of: a), let j = sequence.firstIndex(of: b) else { return false }
+        sequence.swapAt(i, j)
+        return resequence(sequence, under: parent, message: message)
     }
 
     /// Trades places with the sibling before (-1) or after (1): the reorder that needs no drag.
@@ -2057,14 +2067,20 @@ public final class BudStore: ObservableObject {
         return tree.bud(made.id)
     }
 
-    /// Trades two siblings: the numbered part of the level grows to hold the farther of them,
-    /// and only the files whose number changes are written.
-    private func trade(_ a: UUID, _ b: UUID) -> Bool {
-        var traded = false
-        commit { traded = $0.swap(a, b) }
-        guard traded, let parent = tree.bud(a)?.parent else { return false }
+    /// Puts a level in `sequence`, all of the parent's children, as a swap or a drop leaves it:
+    /// the numbered part grows as far as the change reaches, and only the files whose number
+    /// changes are written. Once the vault has them, a toast says `message` and offers to put
+    /// the numbers back. False when the sequence is the one the level has.
+    private func resequence(_ sequence: [UUID], under parent: UUID, message: String) -> Bool {
+        guard sequence != tree.children(of: parent).map(\.id) else { return false }
+        let before = tree.orders(under: parent)
+        commit { $0.put(sequence, under: parent) }
         let numbered = tree.numbered(under: parent)
-        write("reorder \(tree.title(of: parent))") { [self] _ in try await reorder(numbered, under: parent) }
+        write("reorder \(tree.title(of: parent))", landed: { [self] in
+            toasts.show(Undoable(message: message) { [weak self] in
+                Task { @MainActor in self?.putBack(before, under: parent) }
+            })
+        }) { [self] _ in try await reorder(numbered, under: parent) }
         return true
     }
 
@@ -2097,8 +2113,6 @@ public final class BudStore: ObservableObject {
         let old = bud.sort
         let before = tree.orders(under: folder)
         let clears = sort != .manual && !tree.numbered(under: folder).isEmpty
-        // A folder keeps showing as one once its file holds the sort.
-        if !madeFolders.contains(folder), isFolder(folder) { madeFolders.insert(folder) }
         commit { tree in
             tree.setSort(folder, sort)
             if clears { tree.clearOrder(under: folder) }
@@ -2134,20 +2148,7 @@ public final class BudStore: ObservableObject {
     public func drop(_ id: UUID, at gap: Int, in section: [UUID]) -> Bool {
         guard let parent = tree.bud(id)?.parent, let from = section.firstIndex(of: id) else { return false }
         let level = tree.children(of: parent).map(\.id)
-        let sequence = DragOrder.sequence(moving: from, to: gap, in: section, level: level)
-        guard sequence != level else { return false }
-        let before = tree.orders(under: parent)
-        // A folder given a file for its number keeps showing as a folder.
-        for sibling in section where parent != rootID && !madeFolders.contains(sibling) && isFolder(sibling) {
-            madeFolders.insert(sibling)
-        }
-        commit { $0.put(sequence, under: parent) }
-        let numbered = tree.numbered(under: parent)
-        write("reorder \(tree.title(of: parent))") { [self] _ in try await reorder(numbered, under: parent) }
-        toasts.show(Undoable(message: "Moved") { [weak self] in
-            Task { @MainActor in self?.putBack(before, under: parent) }
-        })
-        return true
+        return resequence(DragOrder.sequence(moving: from, to: gap, in: section, level: level), under: parent, message: "Moved")
     }
 
     /// Puts a level's numbers back as `before` had them, for an Undo: the numbered part is
@@ -2547,7 +2548,7 @@ public final class BudStore: ObservableObject {
     public func isFolder(_ id: UUID) -> Bool {
         guard let bud = tree.bud(id) else { return false }
         return AreaListing.isFolder(
-            bud, made: madeFolders.contains(id), path: vault.vaultFolder == nil ? nil : knownPath(id), holds: tree.hasChildren(id))
+            bud, made: madeFolders.contains(id), path: vault.vaultFolder == nil ? nil : knownPath(id))
     }
 
     /// Makes a folder in `parent`: a folder on disk, which the vault's watch reads back as a bud,

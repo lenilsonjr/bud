@@ -213,7 +213,7 @@ struct ProjectPage: View {
                             // through the project's own order.
                             TodoList(
                                 store: store, focus: focus, ids: parts.inside, takesKeys: true, paused: naming, ringKeys: true,
-                                reorders: true)
+                                reorderUnder: id)
                         case .board:
                             ProjectBoard(id: id, lookup: lookup, now: store.now, store: store, onCheck: { store.toggle($0) }) { bud, done in
                                 store.land(bud, on: .board(project: id, done: done))

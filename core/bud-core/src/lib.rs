@@ -355,6 +355,13 @@ impl Vault {
         )
     }
 
+    /// Whether a folder stands for the bud at `path` on disk: the folder that is the bud itself,
+    /// or the one beside its file (`Name/` beside `Name.md`), which holds its children.
+    pub fn has_folder(&self, path: &str) -> bool {
+        let dir = path.strip_suffix(".md").unwrap_or(path);
+        self.root.join(dir).is_dir()
+    }
+
     pub fn root(&self) -> &Path {
         &self.root
     }

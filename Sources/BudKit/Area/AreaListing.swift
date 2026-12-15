@@ -117,13 +117,17 @@ public struct AreaListing: Hashable, Sendable {
         }
         var todos: [UUID] = [], folders: [ListingRow] = [], projects: [ListingRow] = [], documents: [ListingRow] = []
         let kids = tree.children(of: folder).filter { !$0.isDone }
-        todos = kids.filter { $0.isTodo && lookup.progress(of: $0.id).total == 0 }.map(\.id)
-        for bud in sort.arrange(kids) {
+        // Each to-do's progress is read once: none inside makes it a to-do above the listing.
+        var progress: [UUID: ProgressRecord] = [:]
+        for bud in kids where bud.isTodo {
+            let read = lookup.progress(of: bud.id)
+            if read.total == 0 { todos.append(bud.id) } else { progress[bud.id] = read }
+        }
+        for bud in sort.arrange(kids, modified: modified) {
             let date = modified(bud.id) ?? bud.created
             let row = AreaRow(bud)
             if bud.isTodo {
-                let progress = lookup.progress(of: bud.id)
-                if progress.total > 0 {
+                if let progress = progress[bud.id] {
                     projects.append(ListingRow(
                         target: .bud(bud.id), kind: .project, name: row.name, emoji: row.emoji, kindText: "Project",
                         count: "\(progress.done) of \(progress.total) done", modified: date))
@@ -155,15 +159,14 @@ public struct AreaListing: Hashable, Sendable {
     }
 
     /// Whether a bud is a folder: an area, one made as a folder, or, on disk, a note with no
-    /// text and no `.md` of its own. A note with a file is a document, whatever it holds, so
-    /// its text stays editable, unless the file has no text and was written only for the
-    /// folder's sort, or for its place among its siblings while it `holds` buds: a folder
-    /// dragged into place stays a folder. `path` is nil while it is not known, or off disk.
-    public static func isFolder(_ bud: Bud, made: Bool, path: String?, holds: Bool = false) -> Bool {
+    /// text that is a folder: no `.md` of its own, or a folder beside its file as the vault
+    /// reports it (`Bud.folder`), so a folder that got a file for its sort or its place stays
+    /// one. A note with text is a document, whatever it holds, so its text stays editable.
+    /// `path` is nil while it is not known, or off disk.
+    public static func isFolder(_ bud: Bud, made: Bool, path: String?) -> Bool {
         if bud.parent == rootID || made { return true }
         guard !bud.isTodo, bud.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let path else { return false }
-        if !path.hasSuffix(".md") { return true }
-        return bud.sort != nil || (bud.order != nil && holds)
+        return !path.hasSuffix(".md") || bud.folder
     }
 
     /// What opening `row` does.
