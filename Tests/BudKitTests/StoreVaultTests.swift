@@ -1764,6 +1764,8 @@ final class StoreVaultTests: XCTestCase {
         for name in ["Studio", "Attic", "Pantry", "Cellar"] {
             _ = try await vault.create(parent: nil, title: name, kind: .note, source: nil, preferredPath: nil)
         }
+        // No numbers, as a folder made outside the app reads.
+        try await vault.clearOrder(under: nil)
         let store = BudStore(vault: vault)
         await store.reload()
         await store.started()
