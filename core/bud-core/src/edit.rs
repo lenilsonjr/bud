@@ -37,6 +37,7 @@ fn properties(bud: &Bud) -> Properties {
         closed_from: bud.closed_from.clone(),
         order: bud.order,
         sort: bud.sort.clone(),
+        folder: bud.folder && bud.path.ends_with(".md"),
     }
 }
 
@@ -657,6 +658,8 @@ impl Vault {
                 continue;
             }
             props.order = order;
+            // A folder's file made here carries the folder's mark.
+            props.folder |= !bud.path.ends_with(".md");
             let text = frontmatter::write(&text, &props);
             match self.put_file(&bud.path, &text) {
                 Ok(mtime) => written.push((bud, text, props, mtime)),

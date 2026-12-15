@@ -66,6 +66,7 @@ fn the_row_follows_every_property() {
         closed_from: None,
         order: None,
         sort: None,
+        folder: false,
     };
     vault.set_properties("Note.md", &props).unwrap();
     let bud = vault.bud("Note.md").unwrap().unwrap();
@@ -99,7 +100,11 @@ fn a_folder_only_bud_gets_a_file_beside_it_and_keeps_its_children() {
     vault.set_properties("Thread", &props).unwrap();
 
     let text = std::fs::read_to_string(dir.path().join("Thread.md")).unwrap();
-    assert_eq!(text, "---\nstate: open\n---\n");
+    assert_eq!(text, "---\nstate: open\nfolder: true\n---\n");
+    assert!(
+        vault.bud("Thread.md").unwrap().unwrap().folder,
+        "the file carries the folder's mark"
+    );
     assert!(dir.path().join("Thread").is_dir());
     assert!(vault.bud("Thread").unwrap().is_none());
     let bud = vault.bud("Thread.md").unwrap().unwrap();
@@ -152,7 +157,7 @@ fn an_area_a_folder_and_a_todo_each_take_one_emoji() {
     // The folder gained its own file beside it and kept its child.
     assert_eq!(
         std::fs::read_to_string(dir.path().join("Garden/Seeds.md")).unwrap(),
-        "---\nemoji: 🫘\n---\n"
+        "---\nemoji: 🫘\nfolder: true\n---\n"
     );
     assert!(vault.bud("Garden/Seeds").unwrap().is_none());
     let folder = vault.bud("Garden/Seeds.md").unwrap().unwrap();

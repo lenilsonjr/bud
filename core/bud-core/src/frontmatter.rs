@@ -38,6 +38,9 @@ pub struct Properties {
     /// How a folder sorts what it holds: `name`, `newest`, `oldest` or `manual`. Any other value
     /// reads as none, and a folder without one sorts by its numbers when it has any.
     pub sort: Option<String>,
+    /// Whether the file is a folder's own, made by the app for a bud that was only a folder to
+    /// hold its properties: `folder: true`. A file the person made never carries it.
+    pub folder: bool,
 }
 
 /// Split a file into its frontmatter YAML (without the `---` fences) and its body.
@@ -100,6 +103,8 @@ pub fn parse(yaml: &str) -> Properties {
         closed_from: text("closed-from"),
         order: text("order").and_then(|n| order(&n)),
         sort: text("sort").and_then(|s| sort(&s)),
+        folder: matches!(map.get("folder"), Some(serde_yaml::Value::Bool(true)))
+            || matches!(map.get("folder"), Some(serde_yaml::Value::String(s)) if s == "true"),
     }
 }
 
@@ -138,6 +143,7 @@ pub(crate) fn is_known(key: &str, chunk: &str) -> bool {
         "length" => parse(chunk).length.is_some(),
         "order" => parse(chunk).order.is_some(),
         "sort" => parse(chunk).sort.is_some(),
+        "folder" => parse(chunk).folder,
         _ => KEYS.contains(&key),
     }
 }
@@ -247,7 +253,7 @@ pub fn write_layout(text: &str, layout: &Layout) -> String {
 }
 
 /// The keys this module writes, in the order new ones are appended.
-const KEYS: [&str; 14] = [
+const KEYS: [&str; 15] = [
     "state",
     "when",
     "due",
@@ -262,10 +268,11 @@ const KEYS: [&str; 14] = [
     "closed-from",
     "order",
     "sort",
+    "folder",
 ];
 
 /// The text of each key as it is written; none means the key is absent.
-fn wanted(props: &Properties) -> [Option<String>; 14] {
+fn wanted(props: &Properties) -> [Option<String>; 15] {
     [
         props.state.map(|s| s.as_str().to_string()),
         props.when.as_deref().map(scalar),
@@ -281,6 +288,7 @@ fn wanted(props: &Properties) -> [Option<String>; 14] {
         props.closed_from.as_deref().map(scalar),
         props.order.map(|n| n.to_string()),
         props.sort.clone(),
+        props.folder.then(|| "true".to_string()),
     ]
 }
 
@@ -390,14 +398,15 @@ fn unchanged(key: usize, chunk: &str, current: &Properties) -> bool {
         10 => existing.closed == current.closed,
         11 => existing.closed_from == current.closed_from,
         12 => existing.order == current.order,
-        _ => existing.sort == current.sort,
+        13 => existing.sort == current.sort,
+        _ => existing.folder == current.folder,
     }
 }
 
 fn edit_block(
     yaml: &str,
     current: &Properties,
-    wanted: &[Option<String>; 14],
+    wanted: &[Option<String>; 15],
     eol: &str,
 ) -> String {
     let mut out = String::with_capacity(yaml.len() + 64);
@@ -467,6 +476,7 @@ mod tests {
             closed_from: None,
             order: None,
             sort: None,
+            folder: false,
         }
     }
 
@@ -652,6 +662,7 @@ mod tests {
                 closed_from: None,
                 order: None,
                 sort: None,
+                folder: false,
             }
         );
     }
@@ -891,6 +902,21 @@ mod tests {
             found.extras,
             [("sort".to_string(), "sort: size\n".to_string())]
         );
+        assert_eq!(write(text, &Properties::default()), text);
+    }
+
+    #[test]
+    fn the_folder_mark_is_true_or_an_unknown_key() {
+        let props = Properties {
+            folder: true,
+            ..Default::default()
+        };
+        let out = write("", &props);
+        assert_eq!(out, "---\nfolder: true\n---\n");
+        assert!(parse(split(&out).0.unwrap()).folder);
+        // A person's own `folder:` with another value is theirs, kept as written.
+        let text = "---\nfolder: Projects\n---\nB\n";
+        assert!(!parse(split(text).0.unwrap()).folder);
         assert_eq!(write(text, &Properties::default()), text);
     }
 

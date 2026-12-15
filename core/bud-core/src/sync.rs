@@ -29,7 +29,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
-const KEYS: [&str; 14] = [
+const KEYS: [&str; 15] = [
     "state",
     "when",
     "due",
@@ -44,6 +44,7 @@ const KEYS: [&str; 14] = [
     "closed-from",
     "order",
     "sort",
+    "folder",
 ];
 
 /// A middle part longer than this (in characters, both sides multiplied) is replaced in one
@@ -230,7 +231,7 @@ fn flag_of(value: Option<ValueOrContainer>) -> bool {
 }
 
 /// The text of each key as the document keeps it; none means the key is absent.
-fn wanted(props: &Properties) -> [Option<String>; 14] {
+fn wanted(props: &Properties) -> [Option<String>; 15] {
     [
         props.state.map(|s| s.as_str().to_string()),
         props.when.clone(),
@@ -246,6 +247,7 @@ fn wanted(props: &Properties) -> [Option<String>; 14] {
         props.closed_from.clone(),
         props.order.map(|n| n.to_string()),
         props.sort.clone(),
+        props.folder.then(|| "true".to_string()),
     ]
 }
 
@@ -266,6 +268,7 @@ fn props_of(map: &LoroMap) -> Properties {
         closed_from: get("closed-from"),
         order: get("order").and_then(|n| frontmatter::order(&n)),
         sort: get("sort").and_then(|s| frontmatter::sort(&s)),
+        folder: get("folder").as_deref() == Some("true"),
     }
 }
 
@@ -319,12 +322,20 @@ fn read_doc(doc: &LoroDoc) -> (Properties, frontmatter::Layout) {
             props.order = frontmatter::parse(&layout.extras.remove(i).1).order;
         }
     }
-    // The same for a folder's sort, from a replica made before folders kept one.
+    // The same for a folder's sort and its mark, from a replica made before folders kept them.
     if let Some(i) = layout.extras.iter().position(|(k, _)| k == "sort") {
         if props.sort.is_some() {
             layout.extras.remove(i);
         } else if frontmatter::is_known("sort", &layout.extras[i].1) {
             props.sort = frontmatter::parse(&layout.extras.remove(i).1).sort;
+        }
+    }
+    if let Some(i) = layout.extras.iter().position(|(k, _)| k == "folder") {
+        if props.folder {
+            layout.extras.remove(i);
+        } else if frontmatter::is_known("folder", &layout.extras[i].1) {
+            props.folder = true;
+            layout.extras.remove(i);
         }
     }
     (props, layout)

@@ -28,7 +28,9 @@ CREATE TABLE IF NOT EXISTS buds (
     -- `order:`: where the bud stands among its siblings.
     sort_order INTEGER,
     -- `sort:`: how a folder sorts what it holds.
-    sort      TEXT
+    sort      TEXT,
+    -- `folder: true`: the file is a folder's own, made by the app.
+    folder    INTEGER
 );
 CREATE INDEX IF NOT EXISTS buds_parent ON buds(parent);
 CREATE INDEX IF NOT EXISTS buds_planted_from ON buds(planted_from);

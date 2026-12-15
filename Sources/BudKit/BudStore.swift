@@ -2547,8 +2547,7 @@ public final class BudStore: ObservableObject {
     /// made here, or a bud on disk with no file of its own.
     public func isFolder(_ id: UUID) -> Bool {
         guard let bud = tree.bud(id) else { return false }
-        return AreaListing.isFolder(
-            bud, made: madeFolders.contains(id), path: vault.vaultFolder == nil ? nil : knownPath(id))
+        return AreaListing.isFolder(bud, made: madeFolders.contains(id))
     }
 
     /// Makes a folder in `parent`: a folder on disk, which the vault's watch reads back as a bud,

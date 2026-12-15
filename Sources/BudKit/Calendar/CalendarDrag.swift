@@ -370,7 +370,7 @@ extension Tree {
     func pageKind(_ id: UUID, index: TitleIndex) -> PageKind? {
         PageKind.of(
             id, in: self,
-            isFolder: { [self] in bud($0).map { AreaListing.isFolder($0, made: false, path: nil) } ?? false },
+            isFolder: { [self] in bud($0).map { AreaListing.isFolder($0, made: false) } ?? false },
             isProject: { [self] in bud($0)?.isTodo == true && !todosInside($0, index: index).isEmpty }
         )
     }

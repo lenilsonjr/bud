@@ -26,7 +26,7 @@ public struct Bud: Identifiable, Codable, Hashable, Sendable {
     /// How a folder sorts what it holds: its frontmatter `sort`. Nil for one that never chose,
     /// which `FolderSort.of` reads from its children's numbers.
     public var sort: FolderSort?
-    /// Whether the vault holds a folder for it on disk while it has no text: `BudRecord.folder`.
+    /// Whether the vault says it is a folder: `BudRecord.folder`.
     public var folder: Bool
     /// The Markdown below the title. Empty for most buds.
     public var body: String
