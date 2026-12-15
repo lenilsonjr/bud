@@ -14,6 +14,11 @@ public struct PendingChecks: Sendable {
 
     /// The ids waiting, oldest first, each once. A missing or unreadable file holds none.
     public func read() -> [UUID] {
+        Self.ids(in: file)
+    }
+
+    /// The ids in `file`, oldest first, each once.
+    private static func ids(in file: URL) -> [UUID] {
         guard let data = try? Data(contentsOf: file),
               let ids = try? JSONDecoder().decode([UUID].self, from: data) else { return [] }
         var seen: Set<UUID> = []
@@ -33,21 +38,22 @@ public struct PendingChecks: Sendable {
         try? FileManager.default.removeItem(at: file)
     }
 
-    /// The ids waiting, and the file cleared.
+    /// The ids waiting, and the file cleared. The file is first moved aside in one step, so a
+    /// check a widget appends meanwhile lands in a fresh file for the next take. An append that
+    /// read the old file just before the move writes its ids back with the new one; the app
+    /// skips those the second time, as they are done by then.
     public func take() -> [UUID] {
-        let ids = read()
-        if !ids.isEmpty { clear() }
-        return ids
+        let taking = file.deletingLastPathComponent().appendingPathComponent("checks-taking-\(UUID().uuidString).json")
+        guard (try? FileManager.default.moveItem(at: file, to: taking)) != nil else { return [] }
+        defer { try? FileManager.default.removeItem(at: taking) }
+        return Self.ids(in: taking)
     }
 
-    /// Of the ids checked from a widget, the ones the app checks: open to-dos still in the tree,
-    /// each once. One already done, a note, or one gone is skipped.
+    /// Of the ids checked from a widget, each once as `read` and `take` give them, the ones the
+    /// app checks: open to-dos still in the tree. One already done, a note, or one gone is
+    /// skipped.
     public static func applicable(_ ids: [UUID], in tree: Tree) -> [UUID] {
-        var seen: Set<UUID> = []
-        return ids.filter { id in
-            guard seen.insert(id).inserted, let bud = tree.bud(id) else { return false }
-            return bud.state == .open
-        }
+        ids.filter { tree.bud($0)?.state == .open }
     }
 }
 

@@ -16,6 +16,12 @@ final class PendingChecksTests: XCTestCase {
         XCTAssertEqual(PendingChecks(folder: folder).read(), [a, b], "In order, each once")
         XCTAssertEqual(checks.take(), [a, b])
         XCTAssertEqual(checks.read(), [])
+        let c = UUID()
+        try checks.append(c)
+        XCTAssertEqual(checks.read(), [c], "A check after a take starts a fresh file")
+        XCTAssertEqual(checks.take(), [c])
+        XCTAssertEqual(checks.take(), [], "Nothing to take")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), [], "Nothing left aside")
         try checks.append(b)
         checks.clear()
         XCTAssertEqual(checks.read(), [])
@@ -30,7 +36,7 @@ final class PendingChecksTests: XCTestCase {
         tree.toggle(done.id)
         let note = tree.capture("Paper samples", source: "iphone")
         let gone = UUID()
-        XCTAssertEqual(PendingChecks.applicable([open.id, done.id, note.id, gone, open.id], in: tree), [open.id])
+        XCTAssertEqual(PendingChecks.applicable([open.id, done.id, note.id, gone], in: tree), [open.id])
     }
 
     func testTheAppAndTheWidgetsShareOneGroup() {
