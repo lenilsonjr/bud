@@ -189,12 +189,13 @@ public struct Tree: Codable, Equatable, Sendable {
     }
 
     /// The number the next bud added at the end of a level gets: one after the highest when
-    /// every bud there has one, a level put in order by hand all through; none otherwise, and it
-    /// sorts by name with the rest.
+    /// every bud there has one, a level put in order by hand all through, an empty one included,
+    /// so a bud added at the foot of a level made here stays at the foot; none in a level with
+    /// buds that have none, and it sorts by name with them.
     func nextOrder(under parent: UUID) -> Double? {
         let kids = children(of: parent)
-        guard !kids.isEmpty, kids.allSatisfy({ $0.order != nil }) else { return nil }
-        return kids.compactMap(\.order).max().map { $0 + 1 }
+        guard kids.allSatisfy({ $0.order != nil }) else { return nil }
+        return (kids.compactMap(\.order).max() ?? 0) + 1
     }
 
     /// The numbered children of a parent, in their numbers: the part of the level put in order

@@ -79,6 +79,7 @@ final class SwapTests: XCTestCase {
         var t = Tree()
         let names = ["zinnia", "Échalote", "basil", "Apple", "echinacea", "Mint", "Dill"]
         let ids = Dictionary(uniqueKeysWithValues: names.map { ($0, t.add($0, todo: false, under: rootID).id) })
+        t.clearOrder(under: rootID)  // As a folder made outside the app reads.
         XCTAssertEqual(
             t.children(of: rootID).map(\.text), ["Apple", "basil", "Dill", "Échalote", "echinacea", "Mint", "zinnia"],
             "No numbers: by name, case and accents set aside"
@@ -100,6 +101,7 @@ final class SwapTests: XCTestCase {
         var t = Tree()
         let lower = t.add("garden", todo: false, under: rootID)
         let upper = t.add("Garden", todo: false, under: rootID)
+        t.clearOrder(under: rootID)
         let expected = [lower.id, upper.id].sorted { $0.uuidString < $1.uuidString }
         XCTAssertEqual(t.children(of: rootID).map(\.id), expected, "A tie falls to the id")
     }
@@ -126,6 +128,9 @@ final class SwapTests: XCTestCase {
         for name in ["Pantry", "Attic", "Studio"] {
             paths.append(try await vault.create(parent: nil, title: name, kind: .note, source: nil, preferredPath: nil))
         }
+        let made = try await vault.snapshot().map(\.order)
+        XCTAssertEqual(made, [1, 2, 3], "Made here: numbered as they came")
+        try await vault.clearOrder(under: nil)
         func top() async throws -> [String] {
             Tree(records: try await vault.snapshot()).children(of: rootID).map(\.text)
         }
@@ -154,6 +159,8 @@ final class SwapTests: XCTestCase {
     private func level(_ names: [String]) -> (Tree, [UUID]) {
         var t = Tree()
         let ids = names.map { t.add($0, todo: false, under: rootID).id }
+        // No numbers, as a folder made outside the app reads: by name.
+        t.clearOrder(under: rootID)
         return (t, ids)
     }
 
@@ -178,8 +185,9 @@ final class SwapTests: XCTestCase {
         XCTAssertNil(t.add("Annex", todo: false, under: rootID).order, "Part by hand, part by name: by name")
         XCTAssertEqual(t.children(of: rootID).map(\.text), ["Barn", "Annex", "Attic", "Cellar"])
         var manual = Tree()
-        let all = ["Attic", "Barn"].map { manual.add($0, todo: false, under: rootID).id }
-        manual.number(all.reversed(), under: rootID)
+        let first = manual.add("Barn", todo: false, under: rootID)
+        XCTAssertEqual(first.order, 1, "An empty level is numbered all through: the first bud takes 1")
+        XCTAssertEqual(manual.add("Attic", todo: false, under: rootID).order, 2, "and stays at the foot")
         XCTAssertEqual(manual.add("Annex", todo: false, under: rootID).order, 3)
         XCTAssertEqual(manual.children(of: rootID).map(\.text), ["Barn", "Attic", "Annex"])
     }
