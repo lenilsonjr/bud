@@ -25,4 +25,13 @@ final class DeepLinkTests: XCTestCase {
             XCTAssertNil(DeepLink(URL(string: text)!), text)
         }
     }
+
+    func testABudLinkWaitsForTheTreeToHoldItsBud() {
+        var tree = Tree()
+        let bud = tree.add("Call the printer", todo: true, under: inboxID)
+        XCTAssertFalse(DeepLink.bud(bud.id).waits(in: tree))
+        XCTAssertTrue(DeepLink.bud(UUID()).waits(in: tree), "Not read yet, as on a cold launch")
+        XCTAssertFalse(DeepLink.inboxAdd.waits(in: Tree()))
+        XCTAssertFalse(DeepLink.today.waits(in: Tree()))
+    }
 }

@@ -29,6 +29,13 @@ public enum DeepLink: Hashable, Sendable {
         }
     }
 
+    /// Whether the link waits for `tree` to read more before it can be followed: a bud the tree
+    /// does not hold yet. The pages are always there.
+    public func waits(in tree: Tree) -> Bool {
+        if case .bud(let id) = self { return tree.bud(id) == nil }
+        return false
+    }
+
     /// The link as a URL, which `init?(_:)` reads back as the same link.
     public var url: URL {
         let path: String
