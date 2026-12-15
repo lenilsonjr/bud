@@ -67,6 +67,9 @@ struct WidgetLines: Equatable {
         more = total - rows.count
     }
 
+    /// Nothing to list and nothing to count: the face shows its title line alone.
+    var isEmpty: Bool { rows.isEmpty && count == 0 }
+
     /// "3 for today", the Lock Screen's line.
     var inline: String { "\(count) for today" }
 
