@@ -473,6 +473,23 @@ struct TodoCardIcons: View {
     }
 }
 
+/// A line of a list that drags among the lines at the top of it, where the list reorders.
+private struct LineReorder: ViewModifier {
+    let on: Bool
+    let id: UUID
+    let section: [UUID]
+    let store: BudStore
+    let elsewhere: ((UUID) -> Bool)?
+
+    func body(content: Content) -> some View {
+        if on {
+            content.reorderDrop(id, in: section, store: store, elsewhere: elsewhere)
+        } else {
+            content
+        }
+    }
+}
+
 /// A list of to-dos wired to the store: a click on the box checks it (a linked to-do one level
 /// down is its target, so the target is checked), a click on the title opens it in place, or as
 /// its page when it has to-dos inside, and a
@@ -515,12 +532,19 @@ struct TodoList: View {
     /// ↑ or ↓ on the list's last or first line, handed to the page to step on past the list;
     /// nil holds the ring there. Its result says whether the page used the key.
     var onStepOut: ((Int) -> Bool)? = nil
+    /// Whether a to-do at the top of the list drags among the others there, as on a folder's
+    /// or a project's page, where the list keeps the parent's own order.
+    var reorders: Bool = false
+    /// What a bud from outside the list dropped on one of its lines does, where `reorders`:
+    /// what the page around the list does with one. Nil turns it down.
+    var elsewhere: ((UUID) -> Bool)? = nil
     @Environment(\.keys) private var keys
     @FocusState private var hasKeys: Bool
 
     var body: some View {
         let (lookup, lines) = Self.lines(ids, store: store, focus: focus), now = store.now
         let order = DayKeys.ringOrder(leftFrom: leftFrom, lines: lines.map(\.id))
+        let top = reorders ? lines.filter { $0.depth == 0 }.map(\.bud.id) : []
         VStack(alignment: .leading, spacing: 0) {
             ForEach(lines) { line in
                 Group {
@@ -553,6 +577,7 @@ struct TodoList: View {
                     }
                 }
                 .selectionRing(hasKeys && focus.selected == line.id)
+                .modifier(LineReorder(on: reorders && line.depth == 0, id: line.bud.id, section: top, store: store, elsewhere: elsewhere))
             }
         }
         .focusable(!paused)
