@@ -1049,3 +1049,14 @@ fn set_sort_keeps_how_a_folder_sorts_and_refuses_another_word() {
     assert_eq!(vault.bud("Studio.md").unwrap().unwrap().sort, None);
     assert_matches_rescan(&mut vault);
 }
+
+#[test]
+fn a_folder_given_a_file_still_has_its_folder() {
+    let (mut vault, _dir, _index) = vault_with(&LEVEL);
+    assert!(vault.has_folder("Studio/Bindery"));
+    vault.set_sort("Studio/Bindery", Some("name")).unwrap();
+    assert!(vault.has_folder("Studio/Bindery.md"));
+    assert!(vault.has_folder("Studio.md"));
+    assert!(!vault.has_folder("Studio/Ink.md"));
+    assert!(!vault.has_folder("Studio/Gone"));
+}

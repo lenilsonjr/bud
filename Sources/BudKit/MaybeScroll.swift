@@ -121,9 +121,12 @@ extension View {
     }
 
     /// Accepts a dragged bud as `budDrop` does, and lights itself while one hovers: the leaf's
-    /// soft ground and a dashed leaf line, as a board column's drop slot draws.
-    func budDropTarget(cornerRadius: CGFloat = Radius.sm, _ onDrop: @escaping (UUID) -> Bool) -> some View {
-        modifier(LitBudDrop(cornerRadius: cornerRadius, onDrop: onDrop))
+    /// soft ground and a dashed leaf line, as a board column's drop slot draws. With `accepts`,
+    /// a bud it turns down shows the forbidden cursor and no light.
+    func budDropTarget(
+        cornerRadius: CGFloat = Radius.sm, accepts: (@MainActor (UUID) -> Bool)? = nil, _ onDrop: @escaping (UUID) -> Bool
+    ) -> some View {
+        modifier(LitBudDrop(cornerRadius: cornerRadius, accepts: accepts, onDrop: onDrop))
     }
 
     /// Lets a to-do, a file or a card be dragged by its id, to a list, a folder, a column or a
@@ -141,16 +144,21 @@ extension View {
 /// A drop target that lights while a bud hovers over it.
 struct LitBudDrop: ViewModifier {
     var cornerRadius: CGFloat
+    var accepts: (@MainActor (UUID) -> Bool)? = nil
     let onDrop: (UUID) -> Bool
     @State private var targeted = false
 
     func body(content: Content) -> some View {
-        content
+        let lit = content
             // The ground under the content, the line above it, so a lit ground of its own (a
             // selected row) still shows the line.
             .background { DropHighlight(on: targeted, cornerRadius: cornerRadius) }
             .overlay { DropHighlight(on: targeted, cornerRadius: cornerRadius, filled: false) }
-            .budDrop(onTarget: { targeted = $0 }, onDrop)
+        if let accepts {
+            lit.modifier(CheckedBudDrop(accepts: accepts, onTarget: { if targeted != $0 { targeted = $0 } }, onDrop: onDrop))
+        } else {
+            lit.budDrop(onTarget: { targeted = $0 }, onDrop)
+        }
     }
 }
 

@@ -34,18 +34,22 @@ public enum FolderSort: String, CaseIterable, Codable, Hashable, Sendable {
     }
 
     /// `buds` as this sort shows them: by hand keeps the order they come in, the tree's; by name
-    /// compares as the Finder does; newest and oldest go by when each was made, the name
-    /// breaking a tie.
-    public func arrange(_ buds: [Bud]) -> [Bud] {
+    /// compares as the Finder does; newest and oldest go by the date the list's Modified column
+    /// shows, the file's `modified` date or else when the bud was made, the name breaking a tie.
+    public func arrange(_ buds: [Bud], modified: (UUID) -> Date? = { _ in nil }) -> [Bud] {
         switch self {
         case .manual:
             return buds
         case .name:
             return buds.sorted(by: SiblingKey.byName)
-        case .newest:
-            return buds.sorted { $0.created != $1.created ? $0.created > $1.created : SiblingKey.byName($0, $1) }
-        case .oldest:
-            return buds.sorted { $0.created != $1.created ? $0.created < $1.created : SiblingKey.byName($0, $1) }
+        case .newest, .oldest:
+            let newest = self == .newest
+            let dates = Dictionary(buds.map { ($0.id, modified($0.id) ?? $0.created) }, uniquingKeysWith: { first, _ in first })
+            return buds.sorted { a, b in
+                let x = dates[a.id] ?? a.created, y = dates[b.id] ?? b.created
+                if x != y { return newest ? x > y : x < y }
+                return SiblingKey.byName(a, b)
+            }
         }
     }
 
@@ -108,5 +112,34 @@ public enum DragOrder {
         let members = Set(order)
         var refill = order.makeIterator()
         return level.map { id in members.contains(id) ? (refill.next() ?? id) : id }
+    }
+}
+
+/// The bud a drop target holds while one hovers over it. Each hover counts up, so the id read
+/// for a hover that has ended is dropped rather than lighting a target nothing is over.
+public struct DropHold: Equatable, Sendable {
+    public private(set) var hover = 0
+    public private(set) var bud: UUID?
+
+    public init() {}
+
+    /// A bud comes over the target: a new hover, nothing read yet.
+    public mutating func enter() -> Int {
+        hover += 1
+        bud = nil
+        return hover
+    }
+
+    /// The bud read for `hover`, kept only while that hover lasts. Whether it was kept.
+    public mutating func take(_ id: UUID, for hover: Int) -> Bool {
+        guard hover == self.hover else { return false }
+        bud = id
+        return true
+    }
+
+    /// The bud left, or dropped: the hover ends.
+    public mutating func leave() {
+        hover += 1
+        bud = nil
     }
 }

@@ -479,11 +479,11 @@ private struct LineReorder: ViewModifier {
     let id: UUID
     let section: [UUID]
     let store: BudStore
-    let elsewhere: ((UUID) -> Bool)?
+    let page: UUID?
 
     func body(content: Content) -> some View {
         if on {
-            content.reorderDrop(id, in: section, store: store, elsewhere: elsewhere)
+            content.reorderDrop(id, in: section, store: store, page: page)
         } else {
             content
         }
@@ -532,19 +532,20 @@ struct TodoList: View {
     /// ↑ or ↓ on the list's last or first line, handed to the page to step on past the list;
     /// nil holds the ring there. Its result says whether the page used the key.
     var onStepOut: ((Int) -> Bool)? = nil
-    /// Whether a to-do at the top of the list drags among the others there, as on a folder's
-    /// or a project's page, where the list keeps the parent's own order.
-    var reorders: Bool = false
-    /// What a bud from outside the list dropped on one of its lines does, where `reorders`:
-    /// what the page around the list does with one. Nil turns it down.
-    var elsewhere: ((UUID) -> Bool)? = nil
+    /// The bud whose to-dos at the top of the list drag among themselves, as on a folder's or a
+    /// project's page, where the list keeps that bud's own order. A to-do linked there from
+    /// elsewhere takes no drag. Nil: nothing drags into place.
+    var reorderUnder: UUID? = nil
+    /// Where a bud from outside the list dropped on one of its lines moves, where it reorders:
+    /// the page's folder, as a drop on the page would. Nil turns it down.
+    var page: UUID? = nil
     @Environment(\.keys) private var keys
     @FocusState private var hasKeys: Bool
 
     var body: some View {
         let (lookup, lines) = Self.lines(ids, store: store, focus: focus), now = store.now
         let order = DayKeys.ringOrder(leftFrom: leftFrom, lines: lines.map(\.id))
-        let top = reorders ? lines.filter { $0.depth == 0 }.map(\.bud.id) : []
+        let top = reorderUnder.map { holder in lines.filter { $0.depth == 0 && $0.bud.parent == holder }.map(\.bud.id) } ?? []
         VStack(alignment: .leading, spacing: 0) {
             ForEach(lines) { line in
                 Group {
@@ -577,7 +578,7 @@ struct TodoList: View {
                     }
                 }
                 .selectionRing(hasKeys && focus.selected == line.id)
-                .modifier(LineReorder(on: reorders && line.depth == 0, id: line.bud.id, section: top, store: store, elsewhere: elsewhere))
+                .modifier(LineReorder(on: line.depth == 0 && top.contains(line.bud.id), id: line.bud.id, section: top, store: store, page: page))
             }
         }
         .focusable(!paused)

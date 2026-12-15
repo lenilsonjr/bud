@@ -48,14 +48,18 @@ public struct BudRecord: Codable, Hashable, Sendable {
     /// How a folder sorts what it holds: its frontmatter `sort`, `name`, `newest`, `oldest` or
     /// `manual`. Nil when it never chose.
     public var sort: String?
+    /// Whether it is a note with no text and a folder on disk, the bud itself or the folder
+    /// beside its file: a folder, whatever file its sort or its place among its siblings gave it.
+    public var folder: Bool
 
     public init(
         path: String, parent: String? = nil, title: String, kind: BudKind = .note, state: BudState? = nil,
         when: Date? = nil, due: Date? = nil, pinned: Bool = false, created: Date? = nil, source: String? = nil,
         from: String? = nil, fromState: String? = nil, body: String = "", place: BudPlace = .everything, tags: [String] = [],
         emoji: String? = nil, length: Int? = nil, closed: Date? = nil, closedFrom: String? = nil, order: Int? = nil,
-        sort: String? = nil
+        sort: String? = nil, folder: Bool = false
     ) {
+        self.folder = folder
         self.sort = sort
         self.order = order
         self.closed = closed

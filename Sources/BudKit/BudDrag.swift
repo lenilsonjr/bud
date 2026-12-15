@@ -39,6 +39,11 @@ public enum BudDrag {
         action(for: id, on: .today, in: tree, today: today, calendar: calendar) == .planToday
     }
 
+    /// Whether `bud` is an area: open, right under the root.
+    public static func isArea(_ bud: Bud) -> Bool {
+        bud.parent == rootID && !bud.isDone
+    }
+
     public static func action(for id: UUID, on target: BudDropTarget, in tree: Tree, today: Date, calendar: Calendar) -> BudDropAction? {
         guard let bud = tree.bud(id) else { return nil }
         switch target {
@@ -50,7 +55,8 @@ public enum BudDrag {
             }
             return .planToday
         case .into(let place):
-            guard place != id, bud.parent != place, tree.bud(place) != nil,
+            // An area stays at the top: it moves among the others, never inside a place.
+            guard !isArea(bud), place != id, bud.parent != place, tree.bud(place) != nil,
                   !tree.ancestors(of: place).contains(id) else { return nil }
             return .move(under: place)
         case .archive:
