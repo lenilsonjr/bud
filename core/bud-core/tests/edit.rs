@@ -216,7 +216,10 @@ fn set_body_on_a_file_without_frontmatter_and_on_a_folder_bud() {
     vault.set_body("Plain.md", "new").unwrap();
     assert_eq!(read(dir.path(), "Plain.md"), "new");
     vault.set_body("Thread", "Thread notes\n").unwrap();
-    assert_eq!(read(dir.path(), "Thread.md"), "Thread notes\n");
+    assert_eq!(
+        read(dir.path(), "Thread.md"),
+        "---\nfolder: true\n---\nThread notes\n"
+    );
     assert_eq!(vault.children("Thread.md").unwrap().len(), 1);
     assert!(matches!(
         vault.set_body("Nope.md", "x").unwrap_err(),
@@ -928,7 +931,7 @@ fn reorder_gives_a_folder_without_a_file_one_beside_it() {
     vault.reorder(&paths, Some("Studio.md")).unwrap();
     assert_eq!(
         read(dir.path(), "Studio/Bindery.md"),
-        "---\norder: 1\n---\n"
+        "---\norder: 1\nfolder: true\n---\n"
     );
     assert!(vault.bud("Studio/Bindery").unwrap().is_none());
     let bindery = vault.bud("Studio/Bindery.md").unwrap().unwrap();
@@ -1042,7 +1045,7 @@ fn set_sort_keeps_how_a_folder_sorts_and_refuses_another_word() {
     vault.set_sort("Studio/Bindery", Some("manual")).unwrap();
     assert_eq!(
         read(dir.path(), "Studio/Bindery.md"),
-        "---\nsort: manual\n---\n"
+        "---\nsort: manual\nfolder: true\n---\n"
     );
     vault.set_sort("Studio.md", None).unwrap();
     assert!(!read(dir.path(), "Studio.md").contains("sort:"));
@@ -1051,12 +1054,26 @@ fn set_sort_keeps_how_a_folder_sorts_and_refuses_another_word() {
 }
 
 #[test]
-fn a_folder_given_a_file_still_has_its_folder() {
-    let (mut vault, _dir, _index) = vault_with(&LEVEL);
-    assert!(vault.has_folder("Studio/Bindery"));
-    vault.set_sort("Studio/Bindery", Some("name")).unwrap();
-    assert!(vault.has_folder("Studio/Bindery.md"));
-    assert!(vault.has_folder("Studio.md"));
-    assert!(!vault.has_folder("Studio/Ink.md"));
-    assert!(!vault.has_folder("Studio/Gone"));
+fn a_file_made_for_a_folder_carries_the_mark_and_a_persons_file_never_does() {
+    let (mut vault, dir, _index) = vault_with(&LEVEL);
+    assert!(
+        vault.bud("Studio/Bindery").unwrap().unwrap().folder,
+        "no file of its own"
+    );
+    assert!(!vault.bud("Studio/Ink.md").unwrap().unwrap().folder);
+    vault
+        .set_state("Studio/Bindery", Some(State::Open))
+        .unwrap();
+    assert_eq!(
+        read(dir.path(), "Studio/Bindery.md"),
+        "---\nstate: open\nfolder: true\n---\n"
+    );
+    assert!(vault.bud("Studio/Bindery.md").unwrap().unwrap().folder);
+    // Later edits keep the mark; a file the person wrote never gains it.
+    vault.set_sort("Studio/Bindery.md", Some("name")).unwrap();
+    assert!(read(dir.path(), "Studio/Bindery.md").contains("folder: true\n"));
+    vault.set_sort("Studio.md", Some("name")).unwrap();
+    assert!(!read(dir.path(), "Studio.md").contains("folder:"));
+    assert!(!vault.bud("Studio.md").unwrap().unwrap().folder);
+    assert_matches_rescan(&mut vault);
 }

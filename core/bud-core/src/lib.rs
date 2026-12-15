@@ -62,7 +62,7 @@ pub use tags::{TagCount, TagEdit, TagOrigin};
 pub use watch::{VaultListener, Watch};
 
 const SCHEMA: &str = include_str!("schema.sql");
-const SCHEMA_VERSION: i64 = 13;
+const SCHEMA_VERSION: i64 = 14;
 /// How many entries of the change log are kept: the newest. A revision older than what is left
 /// gets no answer from [`Vault::changes_since`], and its caller reads everything again.
 const CHANGES_KEPT: i64 = 10_000;
@@ -213,6 +213,9 @@ pub struct Bud {
     pub order: Option<i64>,
     /// `sort:`: how a folder sorts what it holds, `name`, `newest`, `oldest` or `manual`.
     pub sort: Option<String>,
+    /// A folder: a bud with no file of its own, or one whose file carries `folder: true`, the
+    /// mark the app writes into a file it made for a folder.
+    pub folder: bool,
     pub body: String,
     pub mtime: i64,
     pub place: Place,
@@ -355,13 +358,6 @@ impl Vault {
         )
     }
 
-    /// Whether a folder stands for the bud at `path` on disk: the folder that is the bud itself,
-    /// or the one beside its file (`Name/` beside `Name.md`), which holds its children.
-    pub fn has_folder(&self, path: &str) -> bool {
-        let dir = path.strip_suffix(".md").unwrap_or(path);
-        self.root.join(dir).is_dir()
-    }
-
     pub fn root(&self) -> &Path {
         &self.root
     }
@@ -465,10 +461,26 @@ impl Vault {
         let bud = self
             .bud(path)?
             .ok_or_else(|| Error::NoSuchBud(path.to_string()))?;
-        let mtime = self.put_file(path, written)?;
+        // A bud that is only a folder gets its file here: the file carries the folder's mark.
+        let marked;
+        let (written, props) = if path.ends_with(".md") {
+            (written.to_string(), props)
+        } else {
+            let mut own = match props {
+                Some(props) => props.clone(),
+                None => frontmatter::split(written)
+                    .0
+                    .map(frontmatter::parse)
+                    .unwrap_or_default(),
+            };
+            own.folder = true;
+            marked = own;
+            (frontmatter::write(written, &marked), Some(&marked))
+        };
+        let mtime = self.put_file(path, &written)?;
         let mut conn = lock(&self.conn);
         let tx = conn.transaction()?;
-        index_written(&tx, &bud, written, props, mtime)?;
+        index_written(&tx, &bud, &written, props, mtime)?;
         tx.commit()?;
         Ok(())
     }
@@ -669,8 +681,8 @@ fn insert_row(
     conn.execute(
         "INSERT INTO buds
          (path, parent, title, kind, state, when_date, due, pinned, created, source, body, mtime, place,
-          planted_from, from_state, emoji, length, closed, closed_from, sort_order, sort)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)
+          planted_from, from_state, emoji, length, closed, closed_from, sort_order, sort, folder)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)
          ON CONFLICT(path) DO UPDATE SET
             parent = excluded.parent, title = excluded.title, kind = excluded.kind,
             state = excluded.state, when_date = excluded.when_date, due = excluded.due,
@@ -679,7 +691,7 @@ fn insert_row(
             planted_from = excluded.planted_from, from_state = excluded.from_state,
             emoji = excluded.emoji, length = excluded.length,
             closed = excluded.closed, closed_from = excluded.closed_from,
-            sort_order = excluded.sort_order, sort = excluded.sort",
+            sort_order = excluded.sort_order, sort = excluded.sort, folder = excluded.folder",
         params![
             row.path,
             row.parent,
@@ -702,6 +714,7 @@ fn insert_row(
             props.closed_from,
             props.order,
             props.sort,
+            props.folder,
         ],
     )?;
     links::relink(conn, row.path, body)?;
@@ -711,7 +724,7 @@ fn insert_row(
 pub(crate) const SELECT: &str = "SELECT path, parent, title, kind, state, when_date, due, pinned, created, source, body, mtime, place,
     (SELECT group_concat(tag, char(31) ORDER BY position) FROM bud_tags
      WHERE bud_tags.source = buds.rowid AND origin = 'frontmatter'), planted_from, from_state, emoji, length,
-    closed, closed_from, sort_order, sort FROM buds";
+    closed, closed_from, sort_order, sort, folder FROM buds";
 const ORDER: &str = "ORDER BY created IS NULL, created, title COLLATE NOCASE";
 
 pub(crate) fn read_bud(row: &SqlRow<'_>) -> rusqlite::Result<Bud> {
@@ -739,6 +752,8 @@ pub(crate) fn read_bud(row: &SqlRow<'_>) -> rusqlite::Result<Bud> {
         closed_from: row.get(19)?,
         order: row.get(20)?,
         sort: row.get(21)?,
+        folder: !row.get::<_, String>(0)?.ends_with(".md")
+            || row.get::<_, Option<bool>>(22)?.unwrap_or(false),
         body: row.get(10)?,
         mtime: row.get(11)?,
         place: Place::from_column(&place),

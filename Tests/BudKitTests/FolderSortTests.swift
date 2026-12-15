@@ -222,18 +222,16 @@ final class FolderSortTests: XCTestCase {
         XCTAssertNil(cleared?.sort)
     }
 
-    /// A note with no text that the vault says has a folder on disk stays a folder once its sort
-    /// or its number gave it a file; a document stays a document.
-    func testANoteWithAFolderOnDiskStaysAFolderWithAFile() {
+    /// A folder that got a file for its sort or its number stays a folder: the vault says so by
+    /// the mark the file carries. A document with sub-notes stays a document.
+    func testTheVaultsMarkMakesAFolderAndNothingElseDoes() {
         let area = Bud(text: "📮 Newsletter")
-        let numbered = Bud(text: "Issues", parent: area.id, order: 2, folder: true)
-        XCTAssertTrue(AreaListing.isFolder(numbered, made: false, path: "Newsletter/Issues.md"))
+        let marked = Bud(text: "Issues", parent: area.id, order: 2, folder: true)
+        XCTAssertTrue(AreaListing.isFolder(marked, made: false))
         let document = Bud(text: "Issues", parent: area.id, order: 2)
-        XCTAssertFalse(AreaListing.isFolder(document, made: false, path: "Newsletter/Issues.md"), "no folder on disk: a document")
-        let written = Bud(text: "Voice and tone", parent: area.id, order: 2, body: "Warm, not corporate.", folder: true)
-        XCTAssertFalse(AreaListing.isFolder(written, made: false, path: "Newsletter/Voice and tone.md"), "text of its own")
-        let record = Tree(buds: [area, numbered]).records().first { $0.title == "Issues" }
+        XCTAssertFalse(AreaListing.isFolder(document, made: false), "empty and numbered, a file the person made: a document")
+        let record = Tree(buds: [area, marked]).records().first { $0.title == "Issues" }
         XCTAssertEqual(record?.folder, true)
-        XCTAssertEqual(Tree(records: Tree(buds: [area, numbered]).records()).bud(numbered.id)?.folder, true)
+        XCTAssertEqual(Tree(records: Tree(buds: [area, marked]).records()).bud(marked.id)?.folder, true)
     }
 }

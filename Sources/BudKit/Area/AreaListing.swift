@@ -158,15 +158,12 @@ public struct AreaListing: Hashable, Sendable {
         rows = folders + projects + documents + repositories + files
     }
 
-    /// Whether a bud is a folder: an area, one made as a folder, or, on disk, a note with no
-    /// text that is a folder: no `.md` of its own, or a folder beside its file as the vault
-    /// reports it (`Bud.folder`), so a folder that got a file for its sort or its place stays
-    /// one. A note with text is a document, whatever it holds, so its text stays editable.
-    /// `path` is nil while it is not known, or off disk.
-    public static func isFolder(_ bud: Bud, made: Bool, path: String?) -> Bool {
-        if bud.parent == rootID || made { return true }
-        guard !bud.isTodo, bud.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let path else { return false }
-        return !path.hasSuffix(".md") || bud.folder
+    /// Whether a bud is a folder: an area, one made as a folder here, or one the vault says is
+    /// a folder (`Bud.folder`): no file of its own, or a file the app made for it, which keeps
+    /// the folder's mark. A file the person made is a document, whatever it holds, so its text
+    /// stays editable.
+    public static func isFolder(_ bud: Bud, made: Bool) -> Bool {
+        bud.parent == rootID || made || bud.folder
     }
 
     /// What opening `row` does.

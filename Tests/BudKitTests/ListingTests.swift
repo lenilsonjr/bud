@@ -146,12 +146,13 @@ final class ListingTests: XCTestCase {
     }
 
     func testAFolderIsAnAreaOneMadeAsAFolderOrABudWithNoFile() {
-        XCTAssertTrue(AreaListing.isFolder(area, made: false, path: "Newsletter.md"), "an area is always a folder")
-        XCTAssertTrue(AreaListing.isFolder(empty, made: true, path: nil), "made as a folder, with no folder on disk")
-        XCTAssertTrue(AreaListing.isFolder(empty, made: false, path: "Newsletter/Archive drafts"), "on disk, no file of its own")
-        XCTAssertFalse(AreaListing.isFolder(issues, made: false, path: "Newsletter/Issues.md"), "a note with a file stays a document, children or not")
-        XCTAssertFalse(AreaListing.isFolder(empty, made: false, path: nil), "a path not known yet is no folder")
-        XCTAssertFalse(AreaListing.isFolder(voice, made: false, path: "Newsletter/Voice and tone"), "text of its own makes a document")
+        XCTAssertTrue(AreaListing.isFolder(area, made: false), "an area is always a folder")
+        XCTAssertTrue(AreaListing.isFolder(empty, made: true), "made as a folder, with no folder on disk")
+        var onDisk = empty
+        onDisk.folder = true
+        XCTAssertTrue(AreaListing.isFolder(onDisk, made: false), "the vault says so: no file of its own, or one it made")
+        XCTAssertFalse(AreaListing.isFolder(issues, made: false), "a note with a file stays a document, children or not")
+        XCTAssertFalse(AreaListing.isFolder(empty, made: false), "a note the vault does not call a folder")
     }
 
     func testModifiedReadsTodayTheWeekdayOrTheDate() {
