@@ -262,7 +262,25 @@ struct AreaPage: View {
         .zIndex(1)
     }
 
-    private var newMenu: some View {
+    /// New and its kinds. The system's menu button is an AppKit control the picture renderer
+    /// cannot draw, so a still picture draws its label alone, framed as the Sort button is.
+    @ViewBuilder private var newMenu: some View {
+        if still {
+            let shape = RoundedRectangle(cornerRadius: Radius.button, style: .continuous)
+            Label("New", systemImage: "plus")
+                .textRole(.label)
+                .foregroundStyle(Theme.text)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(Theme.raised, in: shape)
+                .overlay(shape.stroke(Theme.lineStrong, lineWidth: 1))
+                .fixedSize()
+        } else {
+            liveNewMenu
+        }
+    }
+
+    private var liveNewMenu: some View {
         Menu {
             ForEach(ListingNew.allCases, id: \.self) { kind in
                 Button(kind.label) { make(kind) }
