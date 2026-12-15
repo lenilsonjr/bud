@@ -45,14 +45,19 @@ public final class CaptureRelay {
             self.source = source
         }
 
-        /// The body a capture carries: where it came from, when that is known.
-        public var body: String { from.map { "from \($0)" } ?? "" }
+        /// "from Safari": the words naming the app a line was captured over; nil when unknown.
+        public static func origin(_ app: String?) -> String? { app.map { "from \($0)" } }
 
-        /// Where the line lands and the text it lands with: a to-do on Today when the text starts
-        /// with "[] ", which is left out of its title; where `landing` says otherwise. A box with
-        /// nothing after it leaves no text, which captures nothing.
+        /// The body a capture carries: where it came from, when that is known.
+        public var body: String { Self.origin(from) ?? "" }
+
+        /// Where the line lands and the text it lands with: where `landing` says, except that a
+        /// line left on the Inbox that starts with "[] " is a to-do on Today, the box left out of
+        /// its title. A box with nothing after it on the Inbox leaves no text, which captures
+        /// nothing. On Today or Note a box is plain text.
         public var resolved: (text: String, landing: Landing) {
             let line = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard landing == .inbox else { return (line, landing) }
             if line == "[]" { return ("", .today) }
             guard line.hasPrefix("[] ") else { return (line, landing) }
             return (line.dropFirst(3).trimmingCharacters(in: .whitespacesAndNewlines), .today)

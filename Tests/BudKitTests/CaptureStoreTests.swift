@@ -12,7 +12,7 @@ final class CaptureStoreTests: XCTestCase {
         XCTAssertEqual(bud.parent, inboxID)
         XCTAssertEqual(bud.source, BudStore.platformSource)
         XCTAssertEqual(store.tree.inbox().count, before + 1)
-        XCTAssertEqual(store.toasts.current?.action.message, "Captured to the Inbox")
+        XCTAssertEqual(store.toasts.current?.action.message, "Added to the Inbox")
     }
 
     func testGoingToAnInboxBudOpensTheInboxNotTheCanvas() throws {

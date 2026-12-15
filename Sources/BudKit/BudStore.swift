@@ -1068,7 +1068,7 @@ public final class BudStore: ObservableObject {
         return planted
     }
 
-    /// One line to where it belongs: the Inbox from the capture button (a capture, a note, with its
+    /// One line to where it belongs: the Inbox from the TV's add (a capture, a note, with its
     /// source), or under the bud on screen, Everything included (a bud of the kind asked for).
     @discardableResult
     public func plant(_ text: String, todo: Bool, at target: PlantTarget, source: String = BudStore.platformSource) -> Bud? {
@@ -1134,20 +1134,22 @@ public final class BudStore: ObservableObject {
         #endif
     }
 
-    /// Captures one line into the Inbox, a note or an open to-do, and offers to take it back,
-    /// saying so with `message`; a nil message captures quietly. `created` is the moment the line
-    /// was made elsewhere, nil for now; `id` the bud's, when the line brings one; `landed` runs
-    /// once the vault has taken it. A blank line, or an id the tree holds, captures nothing.
+    /// Captures one line into the Inbox, a note or an open to-do, with its `body` and `when` in
+    /// the same write, and offers to take it back, saying so with `message`; a nil message
+    /// captures quietly. `created` is the moment the line was made elsewhere, nil for now; `id`
+    /// the bud's, when the line brings one; `landed` runs once the vault has taken it. A blank
+    /// line, or an id the tree holds, captures nothing.
     @discardableResult
     public func capture(
         _ text: String, source: String = BudStore.platformSource, todo: Bool = false, created: Date? = nil,
-        message: String? = "Captured to the Inbox", id: UUID? = nil, landed: (@MainActor () -> Void)? = nil
+        body: String = "", when: Date? = nil, message: String? = CaptureRelay.Landing.inbox.message, id: UUID? = nil,
+        landed: (@MainActor () -> Void)? = nil
     ) -> Bud? {
         dayChanged()
         let line = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !line.isEmpty, id.map({ tree.bud($0) == nil }) ?? true else { return nil }
         var captured: Bud?
-        commit { captured = $0.capture(line, source: source, todo: todo, created: created ?? now, id: id ?? UUID()) }
+        commit { captured = $0.capture(line, source: source, todo: todo, created: created ?? now, id: id ?? UUID(), body: body, when: when) }
         guard let captured else { return nil }
         let id = captured.id
         write("capture \(line)", landed: landed) { [self] vault in
@@ -1156,6 +1158,11 @@ public final class BudStore: ObservableObject {
                 preferredPath: id.uuidString
             )
             book.learn(id, at: path)
+            guard when != nil || !body.isEmpty else { return }
+            try await edit(id) { vault, path in
+                if let when { try await vault.setWhen(path, when) }
+                if !body.isEmpty { try await vault.setBody(path, body) }
+            }
         }
         lastPlanted = Planted(id: id, at: now)
         if let message {
@@ -1174,7 +1181,7 @@ public final class BudStore: ObservableObject {
     public func capture(_ line: WatchLine, announce: Bool, landed: (@MainActor () -> Void)? = nil) -> Bud? {
         capture(
             line.text, source: WatchLine.source, todo: true, created: line.at,
-            message: announce ? "Added to the Inbox" : nil, id: line.id, landed: landed
+            message: announce ? CaptureRelay.Landing.inbox.message : nil, id: line.id, landed: landed
         )
     }
 
@@ -1195,10 +1202,10 @@ public final class BudStore: ObservableObject {
             })
             return nil
         }
-        guard let bud = capture(resolved.text, source: line.source, todo: true, message: resolved.landing.message) else { return nil }
-        if resolved.landing == .today { setWhen(bud.id, self.today) }
-        if !line.body.isEmpty { setBody(bud.id, line.body) }
-        return tree.bud(bud.id)
+        return capture(
+            resolved.text, source: line.source, todo: true, body: line.body,
+            when: resolved.landing == .today ? self.today : nil, message: resolved.landing.message
+        )
     }
 
     // MARK: Today's journal

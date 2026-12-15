@@ -10,8 +10,9 @@ enum AddMode: Hashable {
 
 /// The quick add sheet: one line and a kind, Return plants it, Esc cancels. Opened by the + on a
 /// card or the N key for the lit card, on Everything too. In capture mode, opened by the capture
-/// button at the top right, it offers what the Mac's panel offers: an open to-do in the Inbox
-/// unless Today or Note is picked, and a to-do on Today when typed after "[] ".
+/// button at the top right, it adds an open to-do to the Inbox with no day. On the iPhone and the
+/// iPad with the day face it offers what the Mac's panel offers: the Inbox unless Today or Note
+/// is picked, and a to-do on Today when typed after "[] " on the Inbox.
 struct AddSheet: View {
     @Environment(\.keys) private var keys
     @ObservedObject var store: BudStore
@@ -34,15 +35,27 @@ struct AddSheet: View {
 
     private var capturing: Bool { mode == .capture }
 
+    /// Whether a capture offers Today and Note beside the Inbox: on the day face, which shows
+    /// both, on the iPhone and the iPad.
+    private var offersLandings: Bool {
+        #if os(iOS)
+        return capturing && store.dayFace
+        #else
+        return false
+        #endif
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(heading)
                     .textRole(.heading)
                     .foregroundStyle(Theme.text)
-                Text(caption)
-                    .textRole(.caption)
-                    .foregroundStyle(Theme.text3)
+                if !capturing {
+                    Text("One line is enough. Details can come later.")
+                        .textRole(.caption)
+                        .foregroundStyle(Theme.text3)
+                }
             }
             TextField("What is it?", text: $text)
                 .textFieldStyle(.plain)
@@ -54,9 +67,9 @@ struct AddSheet: View {
                 .overlay(RoundedRectangle(cornerRadius: Radius.field, style: .continuous).stroke(typing ? Theme.leafLine : Theme.lineStrong, lineWidth: 1))
                 .focused($typing)
                 .onSubmit(plant)
-            if capturing {
+            if offersLandings {
                 Segmented(selection: $landing, options: CaptureRelay.Landing.allCases) { $0.title }
-            } else {
+            } else if !capturing {
                 HStack(spacing: 12) {
                     Text("Kind")
                         .textRole(.label)
@@ -86,15 +99,6 @@ struct AddSheet: View {
 
     private func close() { store.modal = nil }
 
-    private var caption: String {
-        guard capturing else { return "One line is enough. Details can come later." }
-        switch landing {
-        case .inbox: return "Lands in the Inbox. Give it a home later."
-        case .today: return "Lands on Today."
-        case .journal: return "Lands in today's journal."
-        }
-    }
-
     private var heading: String {
         switch mode {
         case .enrich(let parent): return PlantTarget.under(parent).title(in: store.tree)
@@ -106,7 +110,7 @@ struct AddSheet: View {
         guard !line.isEmpty else { return }
         switch mode {
         case .enrich(let parent): store.add(line, todo: todo, under: parent)
-        case .capture: store.capture(CaptureRelay.Line(text: line, landing: landing, source: BudStore.platformSource))
+        case .capture: store.capture(CaptureRelay.Line(text: line, landing: offersLandings ? landing : .inbox, source: BudStore.platformSource))
         }
         close()
     }
