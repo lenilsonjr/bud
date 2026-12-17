@@ -168,7 +168,7 @@ public actor MemoryPeers: Peers {
     public func ticket(withAddresses: Bool) async throws -> Ticket {
         counter += 1
         var random = Generator(seed: UInt64(counter) &* 0x9E37_79B9_7F4A_7C15)
-        let text = "bud1" + random.token(PeerText.ticketLength - 4)
+        let text = PeerText.ticketPrefix + random.base32(PeerText.ticketLength - PeerText.ticketPrefix.count)
         let noise: [[Bool]] = (0..<25).map { _ in (0..<25).map { _ in random.next() % 2 == 0 } }
         let qr: [[Bool]] = QRModules.encode(text) ?? noise
         let madeAt = clock()
@@ -179,7 +179,7 @@ public actor MemoryPeers: Peers {
 
     public func accept(_ text: String) async throws -> Device {
         guard PeerText.looksLikeTicket(text) else { throw AcceptError.notATicket }
-        let key = String(text.filter { !$0.isWhitespace }).lowercased()
+        let key = PeerText.squeezed(text)
         guard reachable, var ticket = issued[key] else { throw AcceptError.unreachable }
         guard !ticket.used, clock() < ticket.expiresAt else { throw AcceptError.usedOrExpired }
         ticket.used = true
@@ -216,7 +216,7 @@ public actor MemoryPeers: Peers {
         guard PeerText.looksLikeRequest(code) else { throw RequestError.notARequest }
         if readDelay > 0 { try? await Task.sleep(nanoseconds: UInt64(readDelay * 1_000_000_000)) }
         if let requestFailure { throw requestFailure }
-        let key = String(code.filter { !$0.isWhitespace }).lowercased()
+        let key = PeerText.squeezed(code)
         if let request = requests[key], clock() >= request.expiresAt { throw RequestError.expired }
         return Self.wordsOf(key)
     }
@@ -224,7 +224,7 @@ public actor MemoryPeers: Peers {
     public func confirmRequest(_ code: String) async throws -> Device {
         guard PeerText.looksLikeRequest(code) else { throw RequestError.notARequest }
         if let requestFailure { throw requestFailure }
-        let key = String(code.filter { !$0.isWhitespace }).lowercased()
+        let key = PeerText.squeezed(code)
         guard reachable, var request = requests[key] else { throw RequestError.unreachable }
         guard clock() < request.expiresAt else { throw RequestError.expired }
         guard !request.used else { throw RequestError.refused }
@@ -368,6 +368,7 @@ public actor MemoryPeers: Peers {
     private struct Generator {
         private var state: UInt64
         private static let alphabet = Array("0123456789abcdefghijklmnopqrstuvwxyz")
+        private static let base32 = Array("abcdefghijklmnopqrstuvwxyz234567")
 
         init(seed: UInt64) { state = seed | 1 }
 
@@ -378,6 +379,11 @@ public actor MemoryPeers: Peers {
 
         mutating func token(_ length: Int) -> String {
             String((0..<length).map { _ in Generator.alphabet[Int(next() % UInt64(Generator.alphabet.count))] })
+        }
+
+        /// Characters of the base32 alphabet a real ticket is written in.
+        mutating func base32(_ length: Int) -> String {
+            String((0..<length).map { _ in Generator.base32[Int(next() % UInt64(Generator.base32.count))] })
         }
     }
 }

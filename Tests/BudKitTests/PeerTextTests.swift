@@ -40,7 +40,36 @@ final class PeerTextTests: XCTestCase {
         XCTAssertTrue(PeerText.looksLikeTicket(ticketText(length: PeerText.ticketLength - PeerText.ticketTolerance)))
         XCTAssertTrue(PeerText.looksLikeTicket(ticketText(length: PeerText.ticketLength + PeerText.ticketTolerance)))
         XCTAssertFalse(PeerText.looksLikeTicket(ticketText(length: PeerText.ticketLength - PeerText.ticketTolerance - 1)))
-        XCTAssertFalse(PeerText.looksLikeTicket(ticketText(length: PeerText.ticketLength + PeerText.ticketTolerance + 1)))
+        XCTAssertTrue(PeerText.looksLikeTicket(ticketText(length: PeerText.ticketLength + PeerText.ticketTolerance + 1)))
+    }
+
+    func testALongerTicketLooksLikeATicket() {
+        // A custom relay or direct addresses make a ticket longer than the bare length.
+        let long = "bud1" + String(repeating: "k7f3q", count: 36)
+        XCTAssertGreaterThan(long.count, PeerText.ticketLength + PeerText.ticketTolerance)
+        XCTAssertTrue(PeerText.looksLikeTicket(long))
+        XCTAssertTrue(PeerText.looksLikeTicket(PeerText.grouped(long)))
+    }
+
+    func testATicketOutsideTheBase32AlphabetDoesNotLookLikeATicket() {
+        let text = ticketText()
+        for digit in ["8", "0", "1", "9"] {
+            let bad = String(text.dropLast()) + digit
+            XCTAssertFalse(PeerText.looksLikeTicket(bad), digit)
+        }
+        XCTAssertFalse(PeerText.looksLikeTicket(String(text.dropLast()) + "-"))
+    }
+
+    func testInvisibleCharactersFromAChatAreSqueezedOut() {
+        let grouped = PeerText.grouped(ticketText())
+        let pasted = "\u{FEFF}" + grouped.replacingOccurrences(of: " ", with: " \u{200B}") + "\u{2060}\u{200D}"
+        XCTAssertEqual(PeerText.squeezed(pasted), ticketText())
+        XCTAssertTrue(PeerText.looksLikeTicket(pasted))
+        XCTAssertEqual(PeerText.typedCount(pasted), "\(PeerText.ticketLength) of \(PeerText.ticketLength)")
+    }
+
+    func testSqueezedTakesOutSpacesAndLineBreaksAndLowersTheCase() {
+        XCTAssertEqual(PeerText.squeezed(" BUD12 9326M\nl64lz\tz \r\n"), "bud129326ml64lzz")
     }
 
     func testLooksLikeATicketNeedsTheRightStart() {
