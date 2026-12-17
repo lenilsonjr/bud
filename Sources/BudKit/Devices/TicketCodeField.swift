@@ -54,7 +54,7 @@ struct TicketCodeField: View {
 
 #if canImport(SwiftUI) && !os(tvOS)
 /// The ticket code field in entry mode: a mono text field that groups what is typed in fives,
-/// and a footer with how far along it is ("37 of 134"), "Looks like a ticket" or "Checked", with
+/// and a footer with how far along it is ("37 of 136"), "Looks like a ticket" or "Checked", with
 /// Paste at the right where the layout asks for it.
 struct TicketEntryField: View {
     @Binding var text: String

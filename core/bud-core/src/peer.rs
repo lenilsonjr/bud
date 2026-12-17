@@ -202,6 +202,14 @@ impl std::fmt::Debug for JoinRequest {
     }
 }
 
+/// The text in lower case with every space, tab and line break taken out.
+fn squeezed(text: &str) -> String {
+    text.chars()
+        .filter(|c| !c.is_whitespace())
+        .collect::<String>()
+        .to_ascii_lowercase()
+}
+
 impl JoinRequest {
     /// The request as a string of letters and digits.
     pub fn encode(&self) -> String {
@@ -212,10 +220,10 @@ impl JoinRequest {
         )
     }
 
-    /// The request of a string; letter case does not matter.
+    /// The request of a string; letter case and whitespace anywhere in it do not matter.
     pub fn parse(text: &str) -> Result<JoinRequest> {
         let bad = |why: &str| Error::Invalid(format!("not a join request: {why}"));
-        let text = text.trim().to_ascii_lowercase();
+        let text = squeezed(text);
         let body = text
             .strip_prefix(REQUEST_PREFIX)
             .ok_or_else(|| bad("wrong start"))?;
@@ -385,10 +393,11 @@ impl Ticket {
         )
     }
 
-    /// The ticket of a string; letter case does not matter.
+    /// The ticket of a string; letter case and whitespace anywhere in it do not matter, so the
+    /// code shown in groups of five reads the same as the bare code.
     pub fn parse(text: &str) -> Result<Ticket> {
         let bad = |why: &str| Error::Invalid(format!("not a pairing ticket: {why}"));
-        let text = text.trim().to_ascii_lowercase();
+        let text = squeezed(text);
         let body = text
             .strip_prefix(TICKET_PREFIX)
             .ok_or_else(|| bad("wrong start"))?;
