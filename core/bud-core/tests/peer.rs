@@ -197,6 +197,46 @@ fn a_ticket_is_a_short_string_that_round_trips() {
     }
 }
 
+/// The code in groups of five with spaces, a line break every five groups and stray tabs, as
+/// someone pasting it from the screen or a message would bring it.
+fn grouped(code: &str) -> String {
+    let chars: Vec<char> = code.chars().collect();
+    let groups: Vec<String> = chars.chunks(5).map(|c| c.iter().collect()).collect();
+    let lines: Vec<String> = groups.chunks(5).map(|g| g.join(" ")).collect();
+    format!("  {}\t\r\n", lines.join("\n"))
+}
+
+#[test]
+fn a_ticket_grouped_with_spaces_and_line_breaks_reads_as_the_bare_code() {
+    let ticket = Ticket {
+        node: [13; 32],
+        id: [8; 16],
+        relay: Relay::Default,
+        key: [2; 32],
+        addrs: vec![],
+    };
+    let text = ticket.encode();
+    let pasted = grouped(&text);
+    assert!(pasted.contains(' ') && pasted.contains('\n'), "{pasted}");
+    assert_eq!(Ticket::parse(&pasted).unwrap(), ticket);
+    assert_eq!(Ticket::parse(&pasted.to_uppercase()).unwrap(), ticket);
+    assert!(Ticket::parse("bud1 \t\n").is_err());
+}
+
+#[test]
+fn a_ticket_with_no_addresses_is_136_characters() {
+    for relay in [Relay::Default, Relay::Off] {
+        let ticket = Ticket {
+            node: [14; 32],
+            id: [9; 16],
+            relay,
+            key: [3; 32],
+            addrs: vec![],
+        };
+        assert_eq!(ticket.encode().len(), 136);
+    }
+}
+
 #[test]
 fn a_damaged_ticket_is_refused() {
     let ticket = Ticket {
@@ -1304,6 +1344,16 @@ fn a_join_request_is_a_short_string_whose_six_words_both_sides_derive() {
         "a ticket is not a request"
     );
     assert!(JoinRequest::parse("budr1abc").is_err());
+}
+
+#[test]
+fn a_join_request_grouped_with_spaces_and_line_breaks_reads_as_the_bare_code() {
+    let t = Peer::new(None, None);
+    let request = t.node.join_request().unwrap();
+    let pasted = grouped(&request.encode());
+    assert!(pasted.contains(' ') && pasted.contains('\n'), "{pasted}");
+    assert_eq!(JoinRequest::parse(&pasted).unwrap(), request);
+    assert_eq!(JoinRequest::parse(&pasted.to_uppercase()).unwrap(), request);
 }
 
 #[test]

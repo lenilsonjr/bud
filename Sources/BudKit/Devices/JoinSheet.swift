@@ -64,7 +64,7 @@ public enum JoinText {
 
 /// What the entry field's footer says.
 public enum EntryStatus: Equatable, Sendable {
-    /// "37 of 134" while the text is short of a ticket.
+    /// "37 of 136" while the text is short of a ticket.
     case typing(count: String)
     /// The text has the shape of a ticket; Join wakes.
     case looksLikeTicket

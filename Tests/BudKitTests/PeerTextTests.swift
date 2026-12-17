@@ -17,13 +17,23 @@ final class PeerTextTests: XCTestCase {
     }
 
     func testTypedCountCountsTheCharactersWithoutSpaces() {
-        XCTAssertEqual(PeerText.typedCount("bud12 9326m l64lz z"), "16 of 134")
-        XCTAssertEqual(PeerText.typedCount(""), "0 of 134")
+        XCTAssertEqual(PeerText.typedCount("bud12 9326m l64lz z"), "16 of 136")
+        XCTAssertEqual(PeerText.typedCount(""), "0 of 136")
     }
 
     func testLooksLikeATicket() {
         XCTAssertTrue(PeerText.looksLikeTicket(ticketText()))
         XCTAssertTrue(PeerText.looksLikeTicket("  " + PeerText.grouped(ticketText()).uppercased() + "\n"))
+    }
+
+    func testLooksLikeATicketOfTheLengthTheCoreProduces() {
+        // A ticket with no addresses as the core encodes it: 136 characters.
+        let core = "bud1byha4dqobyha4dqobyha4dqobyha4dqobyha4dqobyha4dqobyhascijbeeqscijbeeqscijbeeqsaadambqgaydambqgaydambqgaydambqgaydambqgaydambqgaydamaa"
+        XCTAssertEqual(core.count, 136)
+        XCTAssertEqual(PeerText.ticketLength, 136)
+        XCTAssertTrue(PeerText.looksLikeTicket(core))
+        XCTAssertTrue(PeerText.looksLikeTicket(PeerText.grouped(core)))
+        XCTAssertEqual(PeerText.typedCount(PeerText.grouped(core)), "136 of 136")
     }
 
     func testLooksLikeATicketToleratesALittleLengthDrift() {

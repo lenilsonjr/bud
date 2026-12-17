@@ -2,8 +2,8 @@ import Foundation
 
 /// The words and numbers the pairing frames show, kept pure so they test on their own.
 public enum PeerText {
-    /// How many characters a ticket has.
-    public static let ticketLength = 134
+    /// How many characters a ticket with no addresses has, as the core encodes it.
+    public static let ticketLength = 136
     /// How far a typed ticket may be from that and still look like one.
     public static let ticketTolerance = 6
 
@@ -20,7 +20,7 @@ public enum PeerText {
             .joined(separator: " ")
     }
 
-    /// "37 of 134": the characters typed so far against the length of a ticket.
+    /// "37 of 136": the characters typed so far against the length of a ticket.
     public static func typedCount(_ text: String) -> String {
         "\(squeezed(text).count) of \(ticketLength)"
     }
