@@ -202,10 +202,14 @@ impl std::fmt::Debug for JoinRequest {
     }
 }
 
-/// The text in lower case with every space, tab and line break taken out.
+/// The text in lower case with every space, tab and line break taken out, and the invisible
+/// characters chat and mail apps slip into copied text: zero width space, non-joiner and
+/// joiner, word joiner, and the byte order mark.
 fn squeezed(text: &str) -> String {
     text.chars()
-        .filter(|c| !c.is_whitespace())
+        .filter(|c| {
+            !c.is_whitespace() && !matches!(c, '\u{200B}'..='\u{200D}' | '\u{2060}' | '\u{FEFF}')
+        })
         .collect::<String>()
         .to_ascii_lowercase()
 }

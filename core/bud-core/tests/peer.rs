@@ -224,6 +224,20 @@ fn a_ticket_grouped_with_spaces_and_line_breaks_reads_as_the_bare_code() {
 }
 
 #[test]
+fn a_ticket_pasted_from_a_chat_with_invisible_characters_reads_as_the_bare_code() {
+    let ticket = Ticket {
+        node: [15; 32],
+        id: [10; 16],
+        relay: Relay::Off,
+        key: [4; 32],
+        addrs: vec![],
+    };
+    let text = ticket.encode();
+    let pasted = format!("\u{FEFF}{} \u{200B}{}\u{2060}", &text[..5], &text[5..]);
+    assert_eq!(Ticket::parse(&pasted).unwrap(), ticket);
+}
+
+#[test]
 fn a_ticket_with_no_addresses_is_136_characters() {
     for relay in [Relay::Default, Relay::Off] {
         let ticket = Ticket {
