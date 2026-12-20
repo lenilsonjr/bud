@@ -39,11 +39,12 @@ fn properties(bud: &Bud) -> Properties {
 }
 
 /// Whether `bud` is a child of `under`: a bud's path, a place's name, or none for the top of
-/// Everything, where finished chapters stand among the areas.
+/// Everything, where finished chapters stand among the areas. The Archive is a level of its
+/// own, as the Inbox and the Warehouse are: the areas archived there are not at the top.
 fn is_child(bud: &Bud, under: Option<&str>) -> bool {
     let top = bud.parent.is_none();
     match under {
-        None => top && matches!(bud.place, Place::Everything | Place::Archive),
+        None => top && bud.place == Place::Everything,
         Some("Inbox") => top && bud.place == Place::Inbox,
         Some("Archive") => top && bud.place == Place::Archive,
         Some("Warehouse") => top && bud.place == Place::Warehouse,
@@ -588,7 +589,8 @@ impl Vault {
 
     /// Put the children of `under` in the order of `paths`, numbered 1..n in that sequence,
     /// before the rest of the level. `under` is a bud's path, `Inbox`, `Archive`, `Warehouse`, or
-    /// none for the top of Everything, whose finished chapters stand among the areas. A path that
+    /// none for the top of Everything, whose finished chapters stand among the areas; each place
+    /// is a level of its own. A path that
     /// is gone, or not a child of `under`, is skipped; a child left out keeps its place after
     /// them. Kept in the tree document: no file is written.
     pub fn reorder(&mut self, paths: &[String], under: Option<&str>) -> Result<()> {
@@ -624,11 +626,7 @@ impl Vault {
     /// The children of `under`, as [`Vault::reorder`] reads it.
     fn children_of(&self, under: Option<&str>) -> Result<Vec<Bud>> {
         Ok(match under {
-            None => {
-                let mut top = self.roots(Place::Everything)?;
-                top.extend(self.roots(Place::Archive)?);
-                top
-            }
+            None => self.roots(Place::Everything)?,
             Some("Inbox") => self.roots(Place::Inbox)?,
             Some("Archive") => self.roots(Place::Archive)?,
             Some("Warehouse") => self.roots(Place::Warehouse)?,

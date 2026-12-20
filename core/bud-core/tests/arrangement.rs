@@ -235,3 +235,63 @@ fn a_folder_whose_file_is_deleted_outside_is_no_folder_for_the_next_note() {
     vault.sync().unwrap();
     assert!(!vault.bud("Plans.md").unwrap().unwrap().folder);
 }
+
+/// Each top-level bud's number in a place, by path.
+fn numbers(vault: &Vault, place: bud_core::Place) -> BTreeMap<String, Option<i64>> {
+    vault
+        .roots(place)
+        .unwrap()
+        .into_iter()
+        .map(|bud| (bud.path, bud.order))
+        .collect()
+}
+
+/// The Archive is a level of its own, as the Inbox and the Warehouse are: putting the top of
+/// Everything in order, or sorting it by name, leaves the archived areas as they were, and
+/// putting the Archive in order leaves the top of Everything as it was.
+#[test]
+fn the_archive_is_a_level_apart_from_the_top_of_everything() {
+    use bud_core::Place;
+    let dir = tempfile::tempdir().unwrap();
+    let index = tempfile::tempdir().unwrap();
+    common::copy_dir(&common::fixture(), dir.path());
+    std::fs::write(dir.path().join("Archive/Old thing.md"), "Kept\n").unwrap();
+    let mut vault = open(dir.path(), index.path());
+    let top = numbers(&vault, Place::Everything);
+
+    let archived = ["Archive/Old thing.md", "Archive/Pilot issue.md"].map(String::from);
+    vault.reorder(&archived, Some("Archive")).unwrap();
+    let archive = numbers(&vault, Place::Archive);
+    assert_eq!(archive["Archive/Old thing.md"], Some(1));
+    assert_eq!(archive["Archive/Pilot issue.md"], Some(2));
+    assert_eq!(
+        numbers(&vault, Place::Everything),
+        top,
+        "The top is left as it was"
+    );
+
+    let areas = ["Routines", "Gift ideas.md"].map(String::from);
+    vault.reorder(&areas, None).unwrap();
+    assert_eq!(numbers(&vault, Place::Everything)["Routines"], Some(1));
+    assert_eq!(
+        numbers(&vault, Place::Archive),
+        archive,
+        "The Archive is left as it was"
+    );
+
+    // An archived area named for the top is not of that level.
+    vault
+        .reorder(&["Archive/Pilot issue.md".to_string()], None)
+        .unwrap();
+    assert_eq!(numbers(&vault, Place::Archive), archive);
+
+    vault.clear_order(None, None).unwrap();
+    assert!(numbers(&vault, Place::Everything)
+        .values()
+        .all(Option::is_none));
+    assert_eq!(
+        numbers(&vault, Place::Archive),
+        archive,
+        "Sort by name on Everything leaves the Archive alone"
+    );
+}
