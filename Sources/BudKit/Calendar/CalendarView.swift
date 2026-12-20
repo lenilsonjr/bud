@@ -149,13 +149,15 @@ struct CalendarView: View {
     private var compactTitleRow: some View {
         let range = store.calendarState.range
         let controls = CalendarPhone.titleRow(for: range)
-        return HStack(spacing: 8) {
+        return HStack(spacing: 6) {
             Text(store.calendarTitle)
                 .textStyle(TextStyle(typeface: .display, size: 20, weight: 500))
                 .foregroundStyle(Theme.text)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
                 .accessibilityIdentifier("calendar-title")
+                // The title takes the room the controls leave, without a spacer's extra gap.
+                .frame(maxWidth: controls.contains(.length) ? nil : .infinity, alignment: .leading)
             if controls.contains(.length) {
                 Button(store.customRange.lengthLine) { picking = true }
                     .buttonStyle(.plain)
@@ -164,8 +166,8 @@ struct CalendarView: View {
                     .lineLimit(1)
                     .fixedSize()
                     .accessibilityIdentifier("calendar-range-length")
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Spacer(minLength: 0)
             HStack(spacing: 2) {
                 arrow("chevron.left", label: "Previous \(range.stepName)") { store.shiftCalendar(by: -1) }
                 arrow("chevron.right", label: "Next \(range.stepName)") { store.shiftCalendar(by: 1) }
