@@ -103,7 +103,7 @@ final class BoardDropTests: XCTestCase {
     }
 
     func testTheColumnRuleAgreesWithTheBoard() {
-        var tree = Tree.seed(now: Date(timeIntervalSince1970: 1_794_000_000))
+        var tree = Tree.seedAsMade(now: Date(timeIntervalSince1970: 1_794_000_000))
         let newsletter = tree.children(of: rootID).first { $0.text == "Launch the newsletter" }!
         let kids = tree.children(of: newsletter.id)
         tree.addTag(kids[0].id, "researching")
@@ -135,7 +135,7 @@ final class BoardDropTests: XCTestCase {
     }
 
     func testTheBoardKnowsItsColumnTagsAndFindsACardAnywhere() {
-        var tree = Tree.seed(now: Date(timeIntervalSince1970: 1_794_000_000))
+        var tree = Tree.seedAsMade(now: Date(timeIntervalSince1970: 1_794_000_000))
         let newsletter = tree.children(of: rootID).first { $0.text == "Launch the newsletter" }!
         let kids = tree.children(of: newsletter.id)
         tree.addTag(kids[0].id, "researching")

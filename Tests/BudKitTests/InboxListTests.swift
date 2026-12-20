@@ -7,7 +7,7 @@ final class InboxListTests: XCTestCase {
     private let now = Tree.stillNow
 
     func testTheSeedsCapturesAreInTheInboxNewestFirst() {
-        let seed = Tree.seed(now: now)
+        let seed = Tree.seedAsMade(now: now)
         let waiting = seed.inboxWaiting()
         XCTAssertEqual(waiting.map(\.text), ["A recipe to try for the first issue", "Ask the printer about paper samples"])
         XCTAssertTrue(waiting.allSatisfy { !$0.isTodo }, "A capture is a note, and a note counts as open")
@@ -65,7 +65,7 @@ final class InboxListTests: XCTestCase {
     }
 
     func testTheCountMatchesTheList() {
-        var tree = Tree.seed(now: now)
+        var tree = Tree.seedAsMade(now: now)
         let todo = tree.add("Call the printer", todo: true, under: inboxID, created: now)
         tree.add("Choose the paper weight", todo: true, under: inboxID, created: now)
         _ = tree.close(todo.id, cascade: false)
@@ -87,7 +87,7 @@ final class InboxListTests: XCTestCase {
     }
 
     func testOnlyTheInboxRowCarriesACount() {
-        let seed = Tree.seed(now: now)
+        let seed = Tree.seedAsMade(now: now)
         for item in SidebarItem.items(in: seed) where item != .inbox {
             XCTAssertNil(SidebarItem.count(of: item, in: seed), "\(item)")
         }
@@ -98,7 +98,7 @@ final class InboxListTests: XCTestCase {
 @MainActor
 final class InboxListStoreTests: XCTestCase {
     private func sidebarStore() -> BudStore {
-        let tree = Tree.sidebarSeed()
+        let tree = Tree.seed()
         let store = BudStore(vault: MemoryVault(tree: tree, fileURL: nil), tree: tree)
         store.dayFace = true
         return store

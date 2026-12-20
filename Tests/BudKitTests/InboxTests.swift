@@ -16,7 +16,7 @@ final class InboxTests: XCTestCase {
     }
 
     func testInboxBudsAreNotUnderTheRootOrInAnyLens() throws {
-        var t = Tree.seed()
+        var t = Tree.seedAsMade()
         let before = t.walk(under: rootID).map(\.id)
         let pinned = t.pinned().map(\.id)
         let openCount = t.openTodos().flatMap(\.todos).count
@@ -34,7 +34,7 @@ final class InboxTests: XCTestCase {
     }
 
     func testSearchFindsInboxBudsWithTheTrailInbox() throws {
-        var t = Tree.seed()
+        var t = Tree.seedAsMade()
         let captured = t.capture("Zebra idea", source: "ipad")
         let hits = TreeSearcher(tree: t).search("zebra")
         XCTAssertEqual(hits.map(\.id), [captured.id])
@@ -113,7 +113,7 @@ final class InboxTests: XCTestCase {
     }
 
     func testTheSeedHoldsTwoCapturesOneOfThemEnrichedYesterday() throws {
-        let t = Tree.seed()
+        let t = Tree.seedAsMade()
         let inbox = t.inbox()
         XCTAssertEqual(inbox.count, 2)
         XCTAssertTrue(inbox.allSatisfy { $0.source != nil && $0.parent == inboxID && !$0.isTodo })

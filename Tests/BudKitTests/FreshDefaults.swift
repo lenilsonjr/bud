@@ -17,3 +17,15 @@ extension XCTestCase {
         KeyLayout(defaults: try freshDefaults(), desktop: desktop)
     }
 }
+
+#if canImport(SwiftUI)
+extension BudStore {
+    /// `BudStore(fileURL: nil)` over the sample world as it was first made, every project at the
+    /// top: the world the older store tests were written on.
+    @MainActor
+    static func asMade(devices: DeviceStore? = nil, defaults: UserDefaults = .standard, keys: KeyLayout = Keys.layout) -> BudStore {
+        let tree = Tree.seedAsMade(now: (devices ?? .shared).now())
+        return BudStore(vault: MemoryVault(tree: tree, fileURL: nil), tree: tree, devices: devices, defaults: defaults, keys: keys)
+    }
+}
+#endif

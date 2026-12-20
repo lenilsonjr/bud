@@ -246,7 +246,6 @@ enum Catalog {
             // The sheet on the sidebar's face, with the keys of Today's list.
             Screen(surface: "day", state: "shortcuts", shots: Shot.both([.mac]), classic: false) { store in
                 store.dayFace = true
-                try sidebarWorld(store)
                 store.show(.today)
                 store.modal = .shortcuts
             },
@@ -255,7 +254,8 @@ enum Catalog {
             // folded on the sidebar.
             Screen(surface: "day", state: "calendar-month", shots: Shot.both([.mac]), classic: false) { store in
                 store.dayFace = true
-                try sidebarWorld(store, folded: true)
+                let side = try XCTUnwrap(store.tree.children(of: rootID).first { $0.text == "Side project" })
+                store.foldedAreas = [side.id]
                 store.show(.calendar)
                 store.calendarState = CalendarState(range: .month)
                 store.railOpen = true
@@ -263,33 +263,15 @@ enum Catalog {
             // The Inbox on the sidebar's face: a captured note, a to-do and a to-do with to-dos
             // inside, newest first.
             Screen(surface: "day", state: "inbox", shots: Shot.both([.mac]), classic: false) { store in
-                try sidebarWorld(store)
                 try inbox(store)
             },
             // A project's row open on the sidebar, under its area and lit, its page beside it.
             Screen(surface: "day", state: "project", shots: Shot.both([.mac]), classic: false) { store in
                 store.dayFace = true
-                try sidebarWorld(store)
                 let language = try XCTUnwrap(store.tree.walk(under: rootID).first { $0.text == "Learn a language" })
                 store.show(.project(language.id))
             },
         ]
-    }
-
-    /// The sample vault laid out as the sidebar reads one: Routines an area holding Health reset
-    /// and Learn a language, Side project an area holding the newsletter, folded when `folded`
-    /// says, Q4 roadmap a project in no area, and Gift ideas a loose note, which has no row.
-    @MainActor
-    static func sidebarWorld(_ store: BudStore, folded: Bool = false) throws {
-        func top(_ title: String) throws -> UUID {
-            try XCTUnwrap(store.tree.children(of: rootID).first { $0.text == title }).id
-        }
-        let routines = try top("Routines"), side = try top("Side project")
-        XCTAssertTrue(store.move(try top("Health reset"), under: routines))
-        XCTAssertTrue(store.move(try top("Learn a language"), under: routines))
-        XCTAssertTrue(store.move(try top("Launch the newsletter"), under: side))
-        store.foldedAreas = folded ? [side] : []
-        store.toasts.dismiss()
     }
 
     /// The sample vault's Inbox with three rows: the printer capture made a to-do with one

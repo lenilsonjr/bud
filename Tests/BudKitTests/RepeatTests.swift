@@ -16,7 +16,7 @@ final class RepeatTests: XCTestCase {
 
     /// The store with a to-do holding two, set to repeat every Monday, and its repeat.
     private func repeating() async throws -> (BudStore, Bud, Bud, Trigger) {
-        let store = BudStore(vault: MemoryVault(tree: Tree.seed()))
+        let store = BudStore(vault: MemoryVault(tree: Tree.seedAsMade()))
         await store.reload()
         let thread = try XCTUnwrap(store.tree.children(of: rootID).first)
         let todo = try XCTUnwrap(store.add("Send the weekly issue", todo: true, under: thread.id))

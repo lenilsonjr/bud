@@ -200,7 +200,7 @@ final class FolderSortTests: XCTestCase {
     func testTheMemoryVaultKeepsAFoldersSortAcrossAReload() async throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("sort-\(UUID().uuidString).json")
         defer { try? FileManager.default.removeItem(at: file) }
-        let vault = MemoryVault(tree: Tree.seed(), fileURL: file)
+        let vault = MemoryVault(tree: Tree.seedAsMade(), fileURL: file)
         let top = await vault.tree.children(of: rootID).first
         let area = try XCTUnwrap(top)
         try await vault.setSort(area.id.uuidString, FolderSort.newest.rawValue)

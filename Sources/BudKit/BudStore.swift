@@ -1362,9 +1362,10 @@ public final class BudStore: ObservableObject {
     }
 
     /// Whether the Inbox's row takes `id`: a bud not there yet, or a to-do there with a day to
-    /// take off. Never an area: a reorder of the sidebar that overshoots files nothing.
+    /// take off. Never a row of the sidebar, an area or a project: a reorder of the sidebar that
+    /// overshoots files nothing.
     public func takesIntoInbox(_ id: UUID) -> Bool {
-        guard let bud = tree.bud(id), !BudDrag.isArea(bud) else { return false }
+        guard let bud = tree.bud(id), !BudDrag.isArea(bud), !isSidebarRow(id) else { return false }
         return bud.parent != inboxID || (bud.isTodo && bud.when != nil)
     }
 
@@ -1542,13 +1543,15 @@ public final class BudStore: ObservableObject {
         return true
     }
 
-    /// Adds an area under the root and opens its page with its name ready to type over.
+    /// Adds an area under the root as a folder, `addFolder`'s way, so the vault itself keeps it
+    /// an area while it holds nothing, and opens its page with its name ready to type over. A
+    /// name taken at the top gets a number. Returns the area at once where the vault keeps no
+    /// folders; on disk it opens once the vault reads the folder back, and nil comes back.
     @discardableResult
     public func addArea() -> Bud? {
-        guard let area = add("New area", todo: false, under: rootID) else { return nil }
-        madeRows.insert(area.id)
-        rename(page: area.id)
-        return area
+        let taken = Set(tree.children(of: rootID).map(\.text))
+        let name = (["New area"] + (2...99).map { "New area \($0)" }).first { !taken.contains($0) } ?? "New area"
+        return addFolder(name, under: rootID) { [weak self] in self?.rename(page: $0) }
     }
 
     /// Adds a project under an area, or under the root for one in no area, and opens its page
@@ -1557,7 +1560,9 @@ public final class BudStore: ObservableObject {
     @discardableResult
     public func addProject(under parent: UUID) -> Bud? {
         guard let project = add("New project", todo: true, under: parent) else { return nil }
-        madeRows.insert(project.id)
+        madeProjects.insert(project.id)
+        // Its area shows its projects, so the row lit is one the sidebar draws.
+        foldedAreas.remove(parent)
         rename(page: project.id)
         return project
     }
@@ -1565,12 +1570,23 @@ public final class BudStore: ObservableObject {
     /// What `id` opens as, from the tree and what the vault read of it: the one rule the pages
     /// route by.
     public func pageKind(_ id: UUID) -> PageKind? {
-        PageKind.of(id, in: tree, isFolder: isFolder, isProject: isProject, madeArea: { [madeRows] in madeRows.contains($0) })
+        PageKind.of(id, in: tree, isFolder: isFolder, isProject: isProject, folders: madeFolders)
+    }
+
+    /// The loose projects and each area with its projects, read once, the projects through
+    /// `isProject` and its cache. A draw of the sidebar reads it once.
+    public var sidebarSections: SidebarSections {
+        SidebarItem.sections(in: tree, folders: madeFolders) { [self] in isProject($0.id) }
     }
 
     /// The sidebar's rows as it draws them now, the projects of a folded area left out.
     public var sidebarItems: [SidebarItem] {
-        SidebarItem.items(in: tree, made: madeRows, folded: foldedAreas)
+        sidebarSections.items(folded: foldedAreas)
+    }
+
+    /// The areas, as the sidebar lists them: the one rule every list of areas takes.
+    public var areas: [AreaRow] {
+        SidebarItem.areas(in: tree, folders: madeFolders)
     }
 
     /// Folds an area's projects away under its row, or shows them again.
@@ -1595,7 +1611,7 @@ public final class BudStore: ObservableObject {
         case .area: show(.area(id))
         case .project:
             // A project with a row of its own opens under it, lit.
-            if dayFace, SidebarItem.items(in: tree, made: madeRows).contains(.project(id)) { show(.project(id)) } else { openProject(id) }
+            if dayFace, sidebarSections.items().contains(.project(id)) { show(.project(id)) } else { openProject(id) }
         case .folder, .document: openAsFile(id)
         case nil: return false
         }
@@ -2285,7 +2301,7 @@ public final class BudStore: ObservableObject {
     /// The row, or Today for an area or a project no longer on the sidebar.
     private func stillShown(_ row: SidebarItem) -> SidebarItem {
         switch row {
-        case .area, .project: return SidebarItem.items(in: tree, made: madeRows).contains(row) ? row : .today
+        case .area, .project: return sidebarSections.items().contains(row) ? row : .today
         case .today, .inbox, .calendar, .archive: return row
         }
     }
@@ -2346,6 +2362,8 @@ public final class BudStore: ObservableObject {
             // The center's move lights the row it lives under: this one stays lit.
             opened = item
             project = id
+            // Opened from Go anywhere or made under a folded area: the area shows it again.
+            if let area = tree.bud(id)?.parent, area != rootID { foldedAreas.remove(area) }
         case .calendar:
             surface = .calendar
         case .today, .inbox:
@@ -2372,9 +2390,17 @@ public final class BudStore: ObservableObject {
         project = id
     }
 
-    /// Closes the project open over the row, back to the row's own page.
+    /// Closes the project open over the row, back to the row's own page. A project opened from
+    /// its own row has no page under it: it goes up to its area's row, or Today for a loose one.
     public func closeProject() {
+        if case .project(let id) = opened, project == id { return show(rowAbove(id)) }
         project = nil
+    }
+
+    /// The row above a project's own row: its area's, or Today for a loose project.
+    private func rowAbove(_ project: UUID) -> SidebarItem {
+        guard let area = tree.bud(project)?.parent, area != rootID else { return .today }
+        return .area(area)
     }
 
     /// Shows the open project's document in its page's place, to edit its title and note.
@@ -2387,18 +2413,24 @@ public final class BudStore: ObservableObject {
     /// Kept until the tree changes.
     public func isProject(_ id: UUID) -> Bool {
         if let known = projectKnown[id] { return known }
-        let found = tree.bud(id).map { SidebarItem.isProject($0, in: tree, made: madeRows) } ?? false
+        let found = tree.bud(id).map { $0.isTodo && (madeProjects.contains(id) || SidebarItem.isProject($0, in: tree)) } ?? false
         projectKnown[id] = found
         return found
     }
 
-    /// The row a bud lives under on the sidebar: its area or its loose project, as
+    /// The row a bud lives under on the sidebar: its project's or its area's, as
     /// `SidebarItem.row(for:)` finds it, or the Archive for a closed one at the top. Nil for a
     /// bud with no row: the root, the Inbox, the Warehouse, a loose note and what it holds.
     private func sidebarRow(of id: UUID) -> SidebarItem? {
-        if let row = SidebarItem.row(for: id, in: tree, made: madeRows) { return row }
-        guard let top = SidebarItem.area(containing: id, in: tree), tree.bud(top)?.isDone == true else { return nil }
-        return .archive
+        guard let found = SidebarItem.row(for: id, in: tree, folders: madeFolders, isProject: { [self] in isProject($0.id) })
+        else { return nil }
+        return found.row ?? (found.top.isDone ? .archive : nil)
+    }
+
+    /// Whether `id` is a row of the sidebar, an area or a project, which a drag only reorders or
+    /// moves into an area: it never files into the Inbox nor plans onto Today.
+    public func isSidebarRow(_ id: UUID) -> Bool {
+        sidebarSections.items().contains { $0 == .area(id) || $0 == .project(id) }
     }
 
     /// Lights the row a bud lives under on the sidebar, `sidebarRow(of:)`. A bud with no row
@@ -2418,7 +2450,7 @@ public final class BudStore: ObservableObject {
         guard dayFace, let open = opened else { return }
         switch open {
         case .area, .project:
-            guard !SidebarItem.items(in: tree, made: madeRows).contains(open) else { return }
+            guard !sidebarSections.items().contains(open) else { return }
             follow(center)
             if opened == open { opened = .today }
         case .today, .inbox, .calendar, .archive:
@@ -2431,7 +2463,7 @@ public final class BudStore: ObservableObject {
     @discardableResult
     public func upFromProject() -> Bool {
         guard case .project(let id) = opened, project == id, !editingProject,
-              case .area(let area)? = SidebarItem.row(for: id, in: tree, made: madeRows) else { return false }
+              case .area(let area) = rowAbove(id) else { return false }
         show(.area(area))
         return true
     }
@@ -2593,8 +2625,8 @@ public final class BudStore: ObservableObject {
     /// Buds made as folders here, so a vault with no folder still lists them as folders.
     @Published public private(set) var madeFolders: Set<UUID> = []
 
-    /// Buds made as areas or projects here, which the sidebar shows before they hold anything.
-    @Published public private(set) var madeRows: Set<UUID> = [] {
+    /// To-dos made as projects here, which the sidebar shows before they hold a to-do.
+    @Published public private(set) var madeProjects: Set<UUID> = [] {
         didSet { projectKnown = [:] }
     }
 
@@ -2645,21 +2677,30 @@ public final class BudStore: ObservableObject {
     /// Makes a folder in `parent`: a folder on disk, which the vault's watch reads back as a bud,
     /// or a bud kept as a folder where the vault has none. Refused, with a toast, while the
     /// vault has not yet said where `parent` is.
-    public func addFolder(_ name: String, under parent: UUID) {
+    /// `made` runs with the new folder's id once the tree holds it: at once where the vault
+    /// keeps no folders, which returns the bud, else after the vault reads the folder back.
+    @discardableResult
+    public func addFolder(_ name: String, under parent: UUID, made: ((UUID) -> Void)? = nil) -> Bud? {
         guard vault.vaultFolder != nil else {
-            if let bud = add(name, todo: false, under: parent) { madeFolders.insert(bud.id) }
-            return
+            guard let bud = add(name, todo: false, under: parent) else { return nil }
+            madeFolders.insert(bud.id)
+            made?(bud.id)
+            return bud
         }
         guard let folder = folderURL(of: parent) else {
             toasts.show(Undoable(message: "Still saving. Try again in a moment", systemImage: "clock"))
-            return
+            return nil
         }
         do {
             try FileManager.default.createDirectory(at: folder.appendingPathComponent(name), withIntermediateDirectories: true)
-            Task { await reload() }
+            Task {
+                await reload()
+                if let made, let bud = tree.children(of: parent).first(where: { $0.text == name && isFolder($0.id) }) { made(bud.id) }
+            }
         } catch {
             toasts.show(Undoable(message: "Could not make the folder", systemImage: "exclamationmark.triangle"))
         }
+        return nil
     }
 
     /// The listing of the folder `id`, from the tree and what the vault read of its folder.
@@ -3505,7 +3546,8 @@ extension BudStore {
     /// dialog, as a tick does. Returns whether the bud changed.
     @discardableResult
     public func land(_ id: UUID, on target: BudDropTarget) -> Bool {
-        guard let bud = tree.bud(id),
+        // A row of the sidebar never plans onto Today.
+        guard let bud = tree.bud(id), target != .today || !isSidebarRow(id),
               let action = BudDrag.action(for: id, on: target, in: tree, today: today, calendar: calendar) else { return false }
         switch action {
         case .planToday:

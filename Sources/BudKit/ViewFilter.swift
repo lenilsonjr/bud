@@ -172,12 +172,14 @@ public struct ViewQuery: Hashable, Sendable {
     }
 
     /// The same groups from the to-dos `todos(in:)` found already, so a page that also counts
-    /// them walks the tree once.
-    public static func groups(of found: [Bud], in tree: Tree) -> [ViewGroup] {
+    /// them walks the tree once. `folders` is the store's `madeFolders`, as the sidebar's area
+    /// rule takes it.
+    public static func groups(of found: [Bud], in tree: Tree, folders: Set<UUID> = []) -> [ViewGroup] {
         let ids = Set(found.map(\.id))
         let parents = Dictionary(tree.buds.map { ($0.id, $0.parent) }, uniquingKeysWith: { first, _ in first })
         // The sidebar's areas; a to-do under a loose project or a loose note is in no area.
-        let open = Set(SidebarItem.areas(in: tree).map(\.id))
+        let areas = SidebarItem.areas(in: tree, folders: folders)
+        let open = Set(areas.map(\.id))
         var byArea: [UUID: [UUID]] = [:]
         var loose: [UUID] = []
         for bud in found {
@@ -199,7 +201,7 @@ public struct ViewQuery: Hashable, Sendable {
                 loose.append(bud.id)
             }
         }
-        var out: [ViewGroup] = SidebarItem.areas(in: tree).compactMap { area in
+        var out: [ViewGroup] = areas.compactMap { area in
             byArea[area.id].map { ViewGroup(area: area, todos: $0) }
         }
         if !loose.isEmpty { out.append(ViewGroup(area: nil, todos: loose)) }

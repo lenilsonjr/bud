@@ -105,7 +105,7 @@ final class WatchLineTests: XCTestCase {
 @MainActor
 final class WatchCaptureStoreTests: XCTestCase {
     func testAWatchLineLandsInTheInboxOpenWithNoWhenAndItsWord() async throws {
-        let store = BudStore(fileURL: nil)
+        let store = BudStore.asMade()
         let at = Date(timeIntervalSince1970: (store.now.timeIntervalSince1970 - 90).rounded(.down))
         let line = try XCTUnwrap(WatchLine(text: "Book the venue", at: at))
         var landed = false
@@ -126,7 +126,7 @@ final class WatchCaptureStoreTests: XCTestCase {
     }
 
     func testAWatchLineTakenInTheBackgroundShowsNoToast() throws {
-        let store = BudStore(fileURL: nil)
+        let store = BudStore.asMade()
         let line = try XCTUnwrap(WatchLine(text: "Book the venue"))
         XCTAssertNotNil(store.capture(line, announce: false))
         XCTAssertNil(store.toasts.current)

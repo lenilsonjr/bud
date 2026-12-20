@@ -12,7 +12,7 @@ final class BoardTests: XCTestCase {
 
     /// The newsletter thread with a few tags, one done, one cancelled: the board's world.
     private func world() -> (Tree, UUID) {
-        var tree = Tree.seed(now: now)
+        var tree = Tree.seedAsMade(now: now)
         let newsletter = tree.children(of: rootID).first { $0.text == "Launch the newsletter" }!
         let kids = tree.children(of: newsletter.id)
         let name = kids[0], sender = kids[1], design = kids[2]
@@ -143,7 +143,7 @@ final class BoardTests: XCTestCase {
 @MainActor
 final class BoardStoreTests: XCTestCase {
     func testTheColumnsSetOnOneDeviceAreReadByAnotherOnTheSameVault() async throws {
-        let vault = MemoryVault(tree: Tree.seed())
+        let vault = MemoryVault(tree: Tree.seedAsMade())
         let mac = BudStore(vault: vault)
         await mac.settle()
         let newsletter = try XCTUnwrap(mac.tree.children(of: rootID).first { $0.text == "Launch the newsletter" })
@@ -172,7 +172,7 @@ final class BoardStoreTests: XCTestCase {
     }
 
     func testAnEntryAnotherBuildWroteBadlyIsSkipped() async throws {
-        let vault = MemoryVault(tree: Tree.seed())
+        let vault = MemoryVault(tree: Tree.seedAsMade())
         try await vault.setShared(.board, "not-an-id", "{\"tags\":[\"a\"]}")
         try await vault.setShared(.board, rootID.uuidString, "not json")
         try await vault.setShared(.board, inboxID.uuidString, "{\"tags\":[\"inbox\"]}")

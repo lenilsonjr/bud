@@ -60,7 +60,7 @@ final class SourceStyleTests: XCTestCase {
     }
 
     func testWikiLinksReadLeafToABudAndGreyToNone() throws {
-        let tree = Tree.seed()
+        let tree = Tree.seedAsMade()
         let text = "Settle [[Pick a name]] and [[No such page]]"
         XCTAssertEqual(try look(of: "Pick a name", in: text, tree: tree).ink, .leaf)
         XCTAssertEqual(try look(of: "No such page", in: text, tree: tree).ink, .text3)
@@ -78,7 +78,7 @@ final class SourceStyleTests: XCTestCase {
         let text = "# One\nsome **bold** and [[Q4 roadmap]]\n" as NSString
         var pass = SourcePass()
         let all = pass.reset(text)
-        let runs = pass.runs(all, in: text, links: SourceLinks(Tree.seed()))
+        let runs = pass.runs(all, in: text, links: SourceLinks(Tree.seedAsMade()))
         XCTAssertEqual(pass.lines.count, 3, "The newline at the end leaves an empty last line")
         XCTAssertEqual(runs.first?.range.lowerBound, 0)
         XCTAssertEqual(runs.last?.range.upperBound, text.length)
@@ -166,7 +166,7 @@ final class SourceStyleTests: XCTestCase {
     }
 
     func testTheLinkKeyMovesWithTitlesNotBodies() throws {
-        var tree = Tree.seed()
+        var tree = Tree.seedAsMade()
         let key = SourceLinks.key(tree)
         let i = try XCTUnwrap(tree.buds.indices.first)
         tree.buds[i].body = "changed"
@@ -180,7 +180,7 @@ final class SourceStyleTests: XCTestCase {
         let body = (0..<2_000).map { n in
             n % 4 == 0 ? "## Issue \(n) with **bold** news" : "- [ ] Ask [[Pick a name]] about https://example.org/\(n) #brand"
         }.joined(separator: "\n") as NSString
-        let links = SourceLinks(Tree.seed())
+        let links = SourceLinks(Tree.seedAsMade())
         var pass = SourcePass()
         let clock = ContinuousClock()
         let opened = clock.measure {

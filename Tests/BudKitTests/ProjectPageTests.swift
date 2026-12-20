@@ -58,7 +58,7 @@ final class ProjectPageTests: XCTestCase {
 @MainActor
 final class ProjectPageStoreTests: XCTestCase {
     func testOpeningAProjectShowsItsPageUntilAnotherRowOpens() throws {
-        let store = BudStore(fileURL: nil)
+        let store = BudStore.asMade()
         store.dayFace = true
         store.show(.inbox)
         let project = try XCTUnwrap(store.tree.projects(on: store.now).first { $0.project.parent != rootID }?.project)
@@ -81,7 +81,7 @@ final class ProjectPageStoreTests: XCTestCase {
 @MainActor
 final class ProjectPageNavigationTests: XCTestCase {
     private func opened() throws -> (BudStore, UUID) {
-        let store = BudStore(fileURL: nil)
+        let store = BudStore.asMade()
         store.dayFace = true
         store.show(.inbox)
         let project = try XCTUnwrap(store.tree.projects(on: store.now).first { $0.project.parent != rootID }?.project.id)
@@ -103,7 +103,7 @@ final class ProjectPageNavigationTests: XCTestCase {
     }
 
     func testEditShowsTheDocumentWhereverTheProjectLives() throws {
-        let store = BudStore(fileURL: nil)
+        let store = BudStore.asMade()
         store.dayFace = true
         store.show(.inbox)
         let outer = store.add("Sort the loose ends", todo: true, under: inboxID)
@@ -127,7 +127,7 @@ final class ProjectPageNavigationTests: XCTestCase {
     }
 
     func testATodoWithNothingInsideOpensAsItsDocument() throws {
-        let store = BudStore(fileURL: nil)
+        let store = BudStore.asMade()
         store.dayFace = true
         let plain = try XCTUnwrap(store.tree.walk(under: rootID).first { $0.state == .open && store.tree.todosInside($0.id).isEmpty })
         store.openProject(plain.id)

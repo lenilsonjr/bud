@@ -37,7 +37,7 @@ final class InlineAddTests: XCTestCase {
     }
 
     func testTheBarSitsUnderTheNearestCardTheCanvasShows() {
-        var t = Tree.seed()
+        var t = Tree.seedAsMade()
         let thread = t.children(of: rootID)[0]
         let deep = t.add("Deep", todo: false, under: t.add("Middle", todo: false, under: t.children(of: thread.id)[0].id).id)
         let layout = LayoutEngine.layout(of: t, center: rootID)
@@ -49,7 +49,7 @@ final class InlineAddTests: XCTestCase {
     }
 
     func testThePlaceholderNamesWhereTheLineLands() {
-        let t = Tree.seed()
+        let t = Tree.seedAsMade()
         let thread = t.children(of: rootID)[0]
         XCTAssertEqual(InlineAdd(under: rootID, todo: false).placeholder(in: t), "Add a thread")
         XCTAssertEqual(InlineAdd(under: thread.id, todo: false).placeholder(in: t), "Add under \(thread.text)")
@@ -163,7 +163,7 @@ final class LinkLineTests: XCTestCase {
 @MainActor
 final class InlineAddStoreTests: XCTestCase {
     func testAddingALinkedItemSavesTheLinkOnTheTodo() async throws {
-        let store = BudStore(vault: MemoryVault(tree: Tree.seed()))
+        let store = BudStore(vault: MemoryVault(tree: Tree.seedAsMade()))
         await store.reload()
         let link = try XCTUnwrap(URL(string: "https://linear.app/fieldnotes/issue/ABC-123/fix-the-welcome-email"))
         let bud = try XCTUnwrap(store.addToday("Fix the welcome email", link: link))
@@ -175,7 +175,7 @@ final class InlineAddStoreTests: XCTestCase {
     }
 
     func testAKnownLinkPastedOnTheDayPageSavesALinkedTodoOnTheShownDay() async throws {
-        let store = BudStore(vault: MemoryVault(tree: Tree.seed()))
+        let store = BudStore(vault: MemoryVault(tree: Tree.seedAsMade()))
         await store.reload()
         store.stepDay(by: 1)
         var line = LinkLine()

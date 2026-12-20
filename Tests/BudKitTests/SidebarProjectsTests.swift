@@ -1,21 +1,6 @@
 import XCTest
 @testable import BudKit
 
-extension Tree {
-    /// The seed laid out as the sidebar reads a vault: Routines an area holding Health reset and
-    /// Learn a language, Side project an area holding the newsletter, Q4 roadmap a project in no
-    /// area, and Gift ideas a loose note.
-    static func sidebarSeed(now: Date = Date()) -> Tree {
-        var tree = seed(now: now)
-        func id(_ title: String) -> UUID { tree.children(of: rootID).first { $0.text == title }!.id }
-        let routines = id("Routines"), side = id("Side project")
-        _ = tree.move(id("Health reset"), under: routines)
-        _ = tree.move(id("Learn a language"), under: routines)
-        _ = tree.move(id("Launch the newsletter"), under: side)
-        return tree
-    }
-}
-
 final class SidebarProjectsTests: XCTestCase {
     /// A loose note, a loose project, an area with two projects and a sub-project inside one, a
     /// done project, and an area of its own after it.
@@ -66,28 +51,37 @@ final class SidebarProjectsTests: XCTestCase {
         XCTAssertEqual(SidebarItem.projects(of: world.area, in: world.tree).map(\.id), [world.second, world.first])
     }
 
-    func testOneMadeThisSessionShowsBeforeItHoldsAnything() {
+    func testAnEmptyFolderIsAnAreaAndAPlainToDoNoProject() {
         var world = World()
-        let area = world.tree.add("New area", todo: false, under: rootID).id
+        let made = world.tree.add("New area", todo: false, under: rootID).id
         let project = world.tree.add("New project", todo: true, under: world.other).id
-        XCTAssertFalse(SidebarItem.items(in: world.tree).contains(.area(area)), "An empty note is a loose note")
+        XCTAssertFalse(SidebarItem.items(in: world.tree).contains(.area(made)), "An empty note is a loose note")
         XCTAssertFalse(SidebarItem.items(in: world.tree).contains(.project(project)), "A plain to-do is no project")
-        let items = SidebarItem.items(in: world.tree, made: [area, project])
-        XCTAssertTrue(items.contains(.area(area)))
-        XCTAssertEqual(items.firstIndex(of: .project(project)), items.firstIndex(of: .area(world.other)).map { $0 + 1 })
+        XCTAssertTrue(SidebarItem.items(in: world.tree, folders: [made]).contains(.area(made)), "Made as a folder")
+        let onDisk = world.tree.add("Trips", todo: false, under: rootID).id
+        world.tree.buds[world.tree.buds.firstIndex { $0.id == onDisk }!].folder = true
+        XCTAssertTrue(SidebarItem.items(in: world.tree).contains(.area(onDisk)), "The vault calls it a folder")
+        let sections = SidebarItem.sections(in: world.tree) { $0.id == project || SidebarItem.isProject($0, in: world.tree) }
+        XCTAssertEqual(sections.projects(under: world.other), [project], "The store's test says which to-dos are projects")
+        XCTAssertEqual(sections.area(of: project), world.other)
     }
 
-    func testEachBudBelongsToTheRowOfItsAreaOrItsLooseProject() {
+    func testEachBudBelongsToTheRowOfItsProjectOrItsArea() {
         let world = World()
         let tree = world.tree
-        XCTAssertEqual(SidebarItem.row(for: world.area, in: tree), .area(world.area))
-        XCTAssertEqual(SidebarItem.row(for: world.first, in: tree), .area(world.area))
-        XCTAssertEqual(SidebarItem.row(for: world.sub, in: tree), .area(world.area))
-        XCTAssertEqual(SidebarItem.row(for: world.done, in: tree), .area(world.area))
-        XCTAssertEqual(SidebarItem.row(for: world.loose, in: tree), .project(world.loose))
+        func row(_ id: UUID) -> SidebarItem? { SidebarItem.row(for: id, in: tree)?.row }
+        XCTAssertEqual(row(world.area), .area(world.area))
+        XCTAssertEqual(row(world.first), .project(world.first))
+        XCTAssertEqual(row(world.sub), .project(world.first), "Under a project with a row: the project's")
+        let notes = tree.children(of: world.area).first { $0.text == "Meeting notes" }!.id
+        XCTAssertEqual(row(notes), .area(world.area))
+        XCTAssertEqual(row(world.done), .area(world.area), "A done project has no row: its area's")
+        XCTAssertEqual(row(world.loose), .project(world.loose))
         let inside = tree.children(of: world.loose).first!.id
-        XCTAssertEqual(SidebarItem.row(for: inside, in: tree), .project(world.loose))
-        XCTAssertNil(SidebarItem.row(for: world.note, in: tree), "A loose note has no row")
+        XCTAssertEqual(row(inside), .project(world.loose))
+        XCTAssertNil(row(world.note), "A loose note has no row")
+        XCTAssertEqual(SidebarItem.row(for: world.sub, in: tree)?.top.id, world.area, "The top comes with the row")
+        XCTAssertEqual(SidebarItem.row(for: world.note, in: tree)?.top.id, world.note)
         XCTAssertNil(SidebarItem.row(for: rootID, in: tree))
         XCTAssertNil(SidebarItem.row(for: inboxID, in: tree))
         XCTAssertNil(SidebarItem.row(for: warehouseID, in: tree))
@@ -99,17 +93,22 @@ final class SidebarProjectsTests: XCTestCase {
     func testARootToDoOpensAsAProjectAndALooseNoteAsADocument() {
         let world = World()
         let tree = world.tree
-        func kind(_ id: UUID, made: Set<UUID> = []) -> PageKind? {
-            PageKind.of(id, in: tree, isFolder: { tree.bud($0)?.parent == rootID }, isProject: { _ in false }, madeArea: made.contains)
+        func kind(_ id: UUID, folders: Set<UUID> = []) -> PageKind? {
+            PageKind.of(id, in: tree, isFolder: { tree.bud($0)?.parent == rootID }, isProject: { _ in false }, folders: folders)
         }
         XCTAssertEqual(kind(world.loose), .project)
         XCTAssertEqual(kind(world.area), .area)
         XCTAssertEqual(kind(world.note), .document)
-        XCTAssertEqual(kind(world.note, made: [world.note]), .area, "One made as an area is one at once")
+        XCTAssertEqual(kind(world.note, folders: [world.note]), .area, "One made as a folder is an area at once")
+    }
+
+    func testAnOlderSampleStillReadsAsTheSample() {
+        XCTAssertTrue(OldBuds.isSample(Tree.seed()))
+        XCTAssertTrue(OldBuds.isSample(Tree.seedAsMade()), "Its projects at the top, as it was first made")
     }
 
     func testSeedHasALooseProjectAndTwoAreasWithTheirProjects() throws {
-        let tree = Tree.sidebarSeed(now: Tree.stillNow)
+        let tree = Tree.seed(now: Tree.stillNow)
         let titles = SidebarItem.items(in: tree).compactMap { item -> String? in
             switch item {
             case .area(let id), .project(let id): return tree.bud(id)?.text
@@ -130,7 +129,7 @@ final class SidebarStoreVaultTests: XCTestCase {
     }
 
     private func loaded() async -> (BudStore, MemoryVault) {
-        let vault = MemoryVault(tree: Tree.sidebarSeed())
+        let vault = MemoryVault(tree: Tree.seed())
         let store = BudStore(vault: vault, defaults: (try? freshDefaults()) ?? .standard)
         await store.reload()
         await store.started()
@@ -242,6 +241,86 @@ final class SidebarStoreVaultTests: XCTestCase {
         let area = try XCTUnwrap(store.addArea())
         XCTAssertTrue(store.sidebarItems.contains(.area(area.id)))
         XCTAssertEqual(store.opened, .area(area.id))
+    }
+
+    func testANewEmptyAreaIsAFolderAndStaysAnAreaAfterAReload() async throws {
+        let (store, _) = await loaded()
+        let made = try XCTUnwrap(store.addArea())
+        XCTAssertTrue(store.madeFolders.contains(made.id), "Made as a folder")
+        XCTAssertEqual(store.pageKind(made.id), .area)
+        await store.settle()
+        await store.reload()
+        XCTAssertTrue(store.sidebarItems.contains(.area(made.id)))
+        XCTAssertTrue(store.areas.contains { $0.id == made.id }, "The area picker lists it")
+        XCTAssertEqual(store.pageKind(made.id), .area)
+        let second = try XCTUnwrap(store.addArea())
+        XCTAssertEqual(second.text, "New area 2", "A name taken at the top gets a number")
+    }
+
+    func testANoteInsideAProjectKeepsTheProjectsRowLit() async throws {
+        let (store, _) = await loaded()
+        let side = try area("Side project", in: store)
+        let project = try XCTUnwrap(SidebarItem.projects(of: side, in: store.tree).first).id
+        let note = try XCTUnwrap(store.tree.children(of: project).first { !$0.isTodo }).id
+        store.show(.project(project))
+        store.openAsFile(note)
+        XCTAssertEqual(store.opened, .project(project))
+        XCTAssertEqual(store.page, note)
+        let loose = try XCTUnwrap(store.add("Ideas for the fair", todo: false, under: side))
+        store.openAsFile(loose.id)
+        XCTAssertEqual(store.opened, .area(side), "Right in the area: the area's row")
+    }
+
+    func testEscOnAProjectFromItsOwnRowGoesUpToItsArea() async throws {
+        let (store, _) = await loaded()
+        let routines = try area("Routines", in: store)
+        let project = try XCTUnwrap(SidebarItem.projects(of: routines, in: store.tree).first).id
+        store.show(.project(project))
+        store.closeProject()
+        XCTAssertEqual(store.opened, .area(routines))
+        XCTAssertNil(store.project)
+        let loose = try XCTUnwrap(SidebarItem.looseProjects(in: store.tree).first).id
+        store.show(.project(loose))
+        store.closeProject()
+        XCTAssertEqual(store.opened, .today, "A loose project goes up to Today")
+        XCTAssertNil(store.project)
+        // Over another row the project closes back to that row's own page.
+        store.show(.area(routines))
+        store.openProject(project)
+        store.closeProject()
+        XCTAssertEqual(store.opened, .area(routines))
+        XCTAssertNil(store.project)
+    }
+
+    func testAFoldedAreaUnfoldsForAProjectMadeOrOpenedInIt() async throws {
+        let (store, _) = await loaded()
+        let routines = try area("Routines", in: store)
+        let project = try XCTUnwrap(SidebarItem.projects(of: routines, in: store.tree).first).id
+        store.toggleFold(routines)
+        store.show(.project(project))
+        XCTAssertFalse(store.foldedAreas.contains(routines), "Opened from Go anywhere")
+        XCTAssertTrue(store.sidebarItems.contains(.project(project)))
+        store.toggleFold(routines)
+        let made = try XCTUnwrap(store.addProject(under: routines))
+        XCTAssertFalse(store.foldedAreas.contains(routines))
+        XCTAssertTrue(store.sidebarItems.contains(.project(made.id)))
+    }
+
+    func testASidebarRowNeverFilesIntoTheInboxNorPlansOntoToday() async throws {
+        let (store, _) = await loaded()
+        let routines = try area("Routines", in: store)
+        let project = try XCTUnwrap(SidebarItem.projects(of: routines, in: store.tree).first).id
+        let loose = try XCTUnwrap(SidebarItem.looseProjects(in: store.tree).first).id
+        let made = try XCTUnwrap(store.addProject(under: routines)).id
+        for id in [routines, project, loose, made] {
+            XCTAssertFalse(store.takesIntoInbox(id))
+            XCTAssertFalse(store.fileInInbox(id))
+            XCTAssertFalse(store.land(id, on: .today))
+        }
+        XCTAssertEqual(store.tree.bud(made)?.parent, routines)
+        XCTAssertNil(store.tree.bud(made)?.when)
+        let inside = try XCTUnwrap(store.tree.children(of: project).first { $0.isTodo && !$0.isDone }).id
+        XCTAssertTrue(store.takesIntoInbox(inside), "A to-do inside a project still files")
     }
 
     func testTheAreasMenuOffersNewProject() async throws {

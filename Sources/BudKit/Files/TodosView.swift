@@ -11,7 +11,7 @@ struct TodosView: View {
 
     var body: some View {
         let found = ViewQuery(filters).todos(in: store.tree, now: store.now, calendar: store.calendar)
-        let groups = ViewQuery.groups(of: found, in: store.tree)
+        let groups = ViewQuery.groups(of: found, in: store.tree, folders: store.madeFolders)
         let count = found.count
         ViewPageFrame(title: "To-dos", store: store) {
             ViewHead(ViewText.todos(count: count, filters: filters)) {

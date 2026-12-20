@@ -25,7 +25,7 @@ final class SurfaceTests: XCTestCase {
 @MainActor
 final class SurfaceDestinationTests: XCTestCase {
     func testGoingToEverythingFromAQuietViewLandsWhereItShows() throws {
-        let store = BudStore(fileURL: nil)
+        let store = BudStore.asMade()
         let thread = try XCTUnwrap(store.tree.children(of: rootID).first)
         for quiet in [Surface.board, .calendar] {
             store.surface = quiet
@@ -45,7 +45,7 @@ final class SurfaceDestinationTests: XCTestCase {
     }
 
     func testGoingToAPlaceOrALensFromAQuietViewOpensFiles() {
-        let store = BudStore(fileURL: nil)
+        let store = BudStore.asMade()
         let places: [Destination: Place] = [.inbox: .inbox, .archive: .archive, .trash: .trash]
         for (destination, place) in places {
             store.surface = .board

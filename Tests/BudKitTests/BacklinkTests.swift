@@ -4,7 +4,7 @@ import XCTest
 final class BacklinkTests: XCTestCase {
     /// The newsletter world with three pages and two journal lines naming "Design notes".
     private func world() throws -> (Tree, Bud, [String: [JournalLine]]) {
-        var tree = Tree.seed()
+        var tree = Tree.seedAsMade()
         let design = try XCTUnwrap(tree.buds.first { $0.text == "Design notes" })
         let outline = try XCTUnwrap(tree.buds.first { $0.text == "First issue outline" })
         let short = try XCTUnwrap(tree.buds.first { $0.text == "Short names read better in the inbox" })

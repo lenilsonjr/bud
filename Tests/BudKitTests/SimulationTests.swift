@@ -26,7 +26,7 @@ final class SimulationTests: XCTestCase {
     }
 
     func testACardAtRestCostsNothing() {
-        var sim = Simulation(layout: LayoutEngine.layout(of: Tree.seed(), center: rootID))
+        var sim = Simulation(layout: LayoutEngine.layout(of: Tree.seedAsMade(), center: rootID))
         XCTAssertTrue(sim.isAtRest)
         let before = sim.positions
         sim.step(dt: dt)
@@ -35,7 +35,7 @@ final class SimulationTests: XCTestCase {
     }
 
     func testADisplacedCardReturnsAndNothingOverlaps() throws {
-        let tree = Tree.seed()
+        let tree = Tree.seedAsMade()
         var sim = Simulation(layout: LayoutEngine.layout(of: tree, center: rootID))
         let id = try XCTUnwrap(tree.children(of: rootID).first).id
         sim.displace(id, by: Vector(dx: 300, dy: 0))
@@ -63,7 +63,7 @@ final class SimulationTests: XCTestCase {
     }
 
     func testACentreChangeSettlesWithinOneAndAHalfSeconds() throws {
-        let tree = Tree.seed()
+        let tree = Tree.seedAsMade()
         let newsletter = try XCTUnwrap(tree.children(of: rootID).first { $0.text == "Launch the newsletter" })
         var sim = Simulation(layout: LayoutEngine.layout(of: tree, center: rootID))
         sim.retarget(to: LayoutEngine.layout(of: tree, center: newsletter.id))
@@ -75,7 +75,7 @@ final class SimulationTests: XCTestCase {
     }
 
     func testANewBudGrowsFromItsParent() throws {
-        var tree = Tree.seed()
+        var tree = Tree.seedAsMade()
         let newsletter = try XCTUnwrap(tree.children(of: rootID).first { $0.text == "Launch the newsletter" })
         var sim = Simulation(layout: LayoutEngine.layout(of: tree, center: rootID))
         let bud = tree.add("Fresh", todo: false, under: newsletter.id)
@@ -87,7 +87,7 @@ final class SimulationTests: XCTestCase {
     }
 
     func testAHeldCardStaysPutUntilReleased() throws {
-        let tree = Tree.seed()
+        let tree = Tree.seedAsMade()
         var sim = Simulation(layout: LayoutEngine.layout(of: tree, center: rootID))
         let id = try XCTUnwrap(tree.children(of: rootID).first).id
         let spot = CGPoint(x: 400, y: 300)
@@ -102,7 +102,7 @@ final class SimulationTests: XCTestCase {
     }
 
     func testACardDraggedOntoANeighbourPushesItAndBothSettle() throws {
-        let tree = Tree.seed()
+        let tree = Tree.seedAsMade()
         var sim = Simulation(layout: LayoutEngine.layout(of: tree, center: rootID))
         let kids = tree.children(of: rootID)
         let a = try XCTUnwrap(kids.first).id, b = try XCTUnwrap(kids.dropFirst().first).id
@@ -119,7 +119,7 @@ final class SimulationTests: XCTestCase {
     }
 
     func testARetargetMidMotionDropsGoneCardsAndLetsGoOfAHeldOne() throws {
-        var tree = Tree.seed()
+        var tree = Tree.seedAsMade()
         var sim = Simulation(layout: LayoutEngine.layout(of: tree, center: rootID))
         let kids = tree.children(of: rootID)
         let held = try XCTUnwrap(kids.first).id, other = try XCTUnwrap(kids.last).id
@@ -136,7 +136,7 @@ final class SimulationTests: XCTestCase {
     }
 
     func testTheLinesFollowTheMovingCards() throws {
-        let tree = Tree.seed()
+        let tree = Tree.seedAsMade()
         var sim = Simulation(layout: LayoutEngine.layout(of: tree, center: rootID))
         let id = try XCTUnwrap(tree.children(of: rootID).first).id
         sim.displace(id, by: Vector(dx: 50, dy: 50))

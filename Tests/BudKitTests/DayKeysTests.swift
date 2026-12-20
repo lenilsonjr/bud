@@ -2,7 +2,7 @@ import XCTest
 @testable import BudKit
 
 final class DayKeysTests: XCTestCase {
-    private let seed = Tree.sidebarSeed(now: Tree.stillNow)
+    private let seed = Tree.seed(now: Tree.stillNow)
     private let keys = KeyLayout(defaults: UserDefaults(suiteName: "day-keys-\(UUID())")!, desktop: false)
 
     func testANumberOpensTodayTheInboxCalendarThenTheAreasInOrderUpToNine() throws {
@@ -524,7 +524,7 @@ final class DayKeysTests: XCTestCase {
 @MainActor
 final class DayKeysStoreTests: XCTestCase {
     private func sidebarStore() -> BudStore {
-        let tree = Tree.sidebarSeed()
+        let tree = Tree.seed()
         let store = BudStore(vault: MemoryVault(tree: tree, fileURL: nil), tree: tree)
         store.dayFace = true
         return store
@@ -548,7 +548,7 @@ final class DayKeysStoreTests: XCTestCase {
         for id in [Command.ID.canvas, .files, .board, .calendar, .newUnderThis] {
             XCTAssertFalse(store.perform(id), "\(id)")
         }
-        let classic = BudStore(fileURL: nil)
+        let classic = BudStore.asMade()
         XCTAssertFalse(classic.perform(.today), "The classic face keeps ⌘1 for the canvas")
         XCTAssertTrue(classic.perform(.canvas))
     }

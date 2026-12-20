@@ -3,7 +3,7 @@ import XCTest
 
 final class TVReadTextTests: XCTestCase {
     func testTheNextStepIsTheSoonestOpenToDoInside() throws {
-        let tree = Tree.seed()
+        let tree = Tree.seedAsMade()
         let newsletter = try XCTUnwrap(tree.children(of: rootID).first)
         XCTAssertEqual(TVReadText.nextStep(in: tree, under: newsletter.id), "Next: Verify the address")
         XCTAssertEqual(TVReadText.playPauseHint(in: tree, under: newsletter.id), "Play/Pause closes Verify the address")
@@ -15,7 +15,7 @@ final class TVReadTextTests: XCTestCase {
     }
 
     func testTheInsideLineCountsChildrenAndOpenToDos() throws {
-        let tree = Tree.seed()
+        let tree = Tree.seedAsMade()
         let newsletter = try XCTUnwrap(tree.children(of: rootID).first)
         XCTAssertEqual(TVReadText.insideLine(in: tree, under: newsletter.id), "4 inside · 2 open")
         XCTAssertGreaterThan(tree.openCount(under: newsletter.id), 2, "open counts the children only, not the to-dos below them")

@@ -22,7 +22,7 @@ final class PullFromTests: XCTestCase {
 
     /// The seed with no `when` or `due` anywhere.
     private func plain() -> Tree {
-        var tree = Tree.seed(now: now)
+        var tree = Tree.seedAsMade(now: now)
         for bud in tree.buds {
             tree.setWhen(bud.id, nil)
             tree.setDue(bud.id, nil)
@@ -92,7 +92,7 @@ final class PullFromTests: XCTestCase {
 @MainActor
 final class PullFromStoreTests: XCTestCase {
     func testPullingSetsWhenToTodayAndKeepsTheFileInItsArea() async throws {
-        let tree = Tree.seed(now: Tree.stillNow)
+        let tree = Tree.seedAsMade(now: Tree.stillNow)
         let vault = MemoryVault(tree: tree)
         let store = BudStore(vault: vault, tree: tree, defaults: try freshDefaults())
         await store.reload()
@@ -113,7 +113,7 @@ final class PullFromStoreTests: XCTestCase {
     }
 
     func testPullFromAndFindAreMadeAgainWhenTheTreeChanges() async throws {
-        let tree = Tree.seed(now: Tree.stillNow)
+        let tree = Tree.seedAsMade(now: Tree.stillNow)
         let store = BudStore(vault: MemoryVault(tree: tree), tree: tree, defaults: try freshDefaults())
         XCTAssertEqual(store.pullFromFind("masthead"), [])
         let bud = try XCTUnwrap(store.add("Pick the masthead font", todo: true, under: inboxID))
@@ -124,7 +124,7 @@ final class PullFromStoreTests: XCTestCase {
 
     func testPullFromCanBeHiddenAndTheChoiceIsKept() throws {
         let defaults = try freshDefaults()
-        let tree = Tree.seed()
+        let tree = Tree.seedAsMade()
         let store = BudStore(vault: MemoryVault(tree: tree), tree: tree, defaults: defaults)
         store.pullFromShown = true
         store.pullFromShown = false

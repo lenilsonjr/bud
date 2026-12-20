@@ -92,7 +92,7 @@ public struct BudRootView: View {
                             .keyboardShortcut(windowKey(id))
                     }
                     // ⌘4 and the digits after it open the areas in order.
-                    let count = SidebarItem.areas(in: store.tree, made: store.madeRows).count
+                    let count = store.areas.count
                     let areas = DayKeys.areaKeys(first: store.keys.key(for: .firstArea), count: count)
                     ForEach(Array(areas.enumerated()), id: \.offset) { index, key in
                         Button("") { store.showRow(number: DayKeys.firstAreaNumber + index) }

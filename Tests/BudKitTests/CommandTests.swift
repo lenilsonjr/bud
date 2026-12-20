@@ -177,7 +177,7 @@ import Combine
 @MainActor
 final class CommandStoreTests: XCTestCase {
     private func store() -> (BudStore, UUID) {
-        let store = BudStore(fileURL: nil)
+        let store = BudStore.asMade()
         let bud = store.tree.children(of: rootID).first { store.tree.hasChildren($0.id) }!.id
         return (store, bud)
     }
@@ -412,7 +412,7 @@ final class CommandStoreTests: XCTestCase {
 
     func testEveryKeyIsTheRecordersWhileARowRecords() throws {
         let keys = try freshLayout(desktop: false)
-        let store = BudStore(fileURL: nil, keys: keys)
+        let store = BudStore.asMade(keys: keys)
         store.perform(.shortcuts)
         keys.startRecording(.soil)
         XCTAssertFalse(store.allows(.shortcuts), "Not even the sheet's own key closes it")
@@ -432,7 +432,7 @@ final class CommandStoreTests: XCTestCase {
     func testTheStoreReadsTheLayoutItWasGivenAndTheAppsOtherwise() throws {
         XCTAssertTrue(BudStore(vault: MemoryVault(tree: Tree())).keys === Keys.layout, "The app's store reads the app's keys")
         let keys = try freshLayout(desktop: false)
-        let store = BudStore(fileURL: nil, keys: keys)
+        let store = BudStore.asMade(keys: keys)
         XCTAssertTrue(store.keys === keys)
         var changes = 0
         let feed = store.objectWillChange.sink { _ in changes += 1 }

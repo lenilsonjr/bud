@@ -2,7 +2,7 @@ import XCTest
 @testable import BudKit
 
 final class SidebarTests: XCTestCase {
-    private let seed = Tree.sidebarSeed(now: Tree.stillNow)
+    private let seed = Tree.seed(now: Tree.stillNow)
 
     func testTheSidebarListsTheThreeViewsThenTheProjectsAndAreasThenTheArchive() {
         let areas = SidebarItem.areas(in: seed)
@@ -89,12 +89,12 @@ final class SidebarTests: XCTestCase {
 @MainActor
 final class SidebarStoreTests: XCTestCase {
     func testTheMacOpensOnToday() {
-        XCTAssertEqual(BudStore(fileURL: nil).opened, .today)
+        XCTAssertEqual(BudStore.asMade().opened, .today)
     }
 
     /// A store drawn as the Mac's sidebar, over the seed laid out in areas.
     private func sidebarStore() -> BudStore {
-        let tree = Tree.sidebarSeed()
+        let tree = Tree.seed()
         let store = BudStore(vault: MemoryVault(tree: tree, fileURL: nil), tree: tree)
         store.dayFace = true
         return store
@@ -190,7 +190,7 @@ final class SidebarStoreTests: XCTestCase {
     }
 
     func testOpeningAnAreaMakesItTheCenter() throws {
-        let store = BudStore(fileURL: nil)
+        let store = BudStore.asMade()
         let area = try XCTUnwrap(store.tree.children(of: rootID).first)
         store.place = .inbox
         store.show(.area(area.id))
@@ -202,7 +202,7 @@ final class SidebarStoreTests: XCTestCase {
     }
 
     func testTheGearOpensTheSettingsCard() {
-        let store = BudStore(fileURL: nil)
+        let store = BudStore.asMade()
         XCTAssertNil(store.modal)
         store.openSettings()
         XCTAssertEqual(store.modal, .settings)

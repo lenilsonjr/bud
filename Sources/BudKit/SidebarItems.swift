@@ -2,10 +2,11 @@ import Foundation
 
 /// The rows of the Mac's sidebar, top to bottom: Today, the Inbox and Calendar, then the loose
 /// projects, then each area with its projects under it, then the Archive. An area is an open bud
-/// right under the root that is no to-do and holds something, or one made as an area this
-/// session; a project is an open to-do with to-dos inside, or one made as a project this
-/// session, right under an area or right under the root. Nothing deeper has a row, and only the
-/// Inbox carries a count.
+/// right under the root that is no to-do and a folder: one the vault calls a folder, one made as
+/// a folder here, or one holding something. A project is an open to-do with to-dos inside, right
+/// under an area or right under the root. Nothing deeper has a row, and only the Inbox carries a
+/// count. `folders` is what `BudStore.madeFolders` holds, the folders made where the vault keeps
+/// none; `isProject` is the store's cached test, `isProject(_:in:)` by default.
 public enum SidebarItem: Hashable, Sendable {
     case today
     case inbox
@@ -17,18 +18,22 @@ public enum SidebarItem: Hashable, Sendable {
     /// The rows above the projects and the areas, in their order.
     public static let views: [SidebarItem] = [.today, .inbox, .calendar]
 
-    /// Every row in the order the sidebar draws them: the views, the loose projects in the root
-    /// level's order, each area then its projects in the area level's order, and the Archive.
-    /// `made` holds the buds made as areas or projects this session, which show before they
-    /// hold anything; the projects of an area in `folded` are left out, as the sidebar hides
-    /// them.
-    public static func items(in tree: Tree, made: Set<UUID> = [], folded: Set<UUID> = []) -> [SidebarItem] {
-        var rows = views + looseProjects(in: tree, made: made).map { SidebarItem.project($0.id) }
-        for area in areas(in: tree, made: made) {
-            rows.append(.area(area.id))
-            if !folded.contains(area.id) { rows += projects(of: area.id, in: tree, made: made).map { .project($0.id) } }
+    /// Every row in the order the sidebar draws them, the projects of an area in `folded` left
+    /// out: `SidebarSections.items(folded:)`.
+    public static func items(in tree: Tree, folders: Set<UUID> = [], folded: Set<UUID> = []) -> [SidebarItem] {
+        sections(in: tree, folders: folders).items(folded: folded)
+    }
+
+    /// The loose projects and each area with its projects, read in one pass over the levels.
+    public static func sections(
+        in tree: Tree, folders: Set<UUID> = [], isProject: ((Bud) -> Bool)? = nil
+    ) -> SidebarSections {
+        let isProject = isProject ?? { Self.isProject($0, in: tree) }
+        let projects = { (parent: UUID) in
+            tree.children(of: parent).filter { !$0.isDone && isProject($0) }.map(AreaRow.init)
         }
-        return rows + [.archive]
+        let areas = Self.areas(in: tree, folders: folders)
+        return SidebarSections(loose: projects(rootID), areas: areas.map { ($0, projects($0.id)) })
     }
 
     /// The number a row shows at its end: what is in the Inbox, `Tree.inboxWaiting`. Nil at
@@ -39,44 +44,66 @@ public enum SidebarItem: Hashable, Sendable {
         return count > 0 ? count : nil
     }
 
-    /// The areas, in the root level's order. A closed one is in the Archive; an open note with
-    /// nothing inside is a loose note, and a to-do there a loose project.
-    public static func areas(in tree: Tree, made: Set<UUID> = []) -> [AreaRow] {
-        tree.children(of: rootID).filter { isArea($0, in: tree, made: made) }.map(AreaRow.init)
+    /// The areas, in the root level's order. A closed one is in the Archive; an open note that
+    /// is no folder and holds nothing is a loose note, and a to-do there a loose project.
+    public static func areas(in tree: Tree, folders: Set<UUID> = []) -> [AreaRow] {
+        tree.children(of: rootID).filter { isArea($0, in: tree, folders: folders) }.map(AreaRow.init)
     }
 
     /// The projects in no area, right under the root, in the root level's order.
-    public static func looseProjects(in tree: Tree, made: Set<UUID> = []) -> [AreaRow] {
-        projects(of: rootID, in: tree, made: made)
+    public static func looseProjects(in tree: Tree) -> [AreaRow] {
+        projects(of: rootID, in: tree)
     }
 
     /// The open projects right under `parent`, an area or the root, in its level's order.
-    public static func projects(of parent: UUID, in tree: Tree, made: Set<UUID> = []) -> [AreaRow] {
-        tree.children(of: parent).filter { !$0.isDone && isProject($0, in: tree, made: made) }.map(AreaRow.init)
+    public static func projects(of parent: UUID, in tree: Tree) -> [AreaRow] {
+        tree.children(of: parent).filter { !$0.isDone && isProject($0, in: tree) }.map(AreaRow.init)
     }
 
-    /// Whether `bud` is an area: right under the root, open, no to-do, and a folder, holding
-    /// something, or made as an area this session.
-    public static func isArea(_ bud: Bud, in tree: Tree, made: Set<UUID> = []) -> Bool {
+    /// Whether `bud` is an area: right under the root, open, no to-do, and a folder the vault
+    /// says is one, one made as a folder here (`folders`), or one holding something. The one
+    /// rule the sidebar, `PageKind`, `AreaListing.isFolder`, the lens groups and the area picker
+    /// share.
+    public static func isArea(_ bud: Bud, in tree: Tree, folders: Set<UUID> = []) -> Bool {
         bud.parent == rootID && !bud.isDone && !bud.isTodo
-            && (bud.folder || made.contains(bud.id) || tree.hasChildren(bud.id))
+            && (bud.folder || folders.contains(bud.id) || tree.hasChildren(bud.id))
     }
 
-    /// Whether `bud` is a project wherever it sits: a to-do with to-dos inside, or one made as a
-    /// project this session.
-    public static func isProject(_ bud: Bud, in tree: Tree, made: Set<UUID> = []) -> Bool {
-        bud.isTodo && (made.contains(bud.id) || !tree.todosInside(bud.id).isEmpty)
+    /// Whether `bud` is a project wherever it sits: a to-do with to-dos inside, children or
+    /// linked.
+    public static func isProject(_ bud: Bud, in tree: Tree) -> Bool {
+        bud.isTodo && !tree.todosInside(bud.id).isEmpty
     }
 
-    /// The row a bud belongs to on the sidebar: the area for anything under an area, the
-    /// project for itself and anything under a loose project. Nil for the root, the Inbox, the
-    /// Warehouse, a loose note and a closed bud at the top, and for anything under them. One
-    /// pass over the tree for the parents, then one step per level.
-    public static func row(for id: UUID, in tree: Tree, made: Set<UUID> = []) -> SidebarItem? {
-        guard let top = area(containing: id, in: tree), let bud = tree.bud(top) else { return nil }
-        if isArea(bud, in: tree, made: made) { return .area(top) }
-        if !bud.isDone, isProject(bud, in: tree, made: made) { return .project(top) }
-        return nil
+    /// The row a bud lives under on the sidebar, with the bud right under the root it lives
+    /// under, `top`, so a caller asks no second walk: a project right under an area for itself
+    /// and anything under it, else the area; a loose project for itself and anything under it.
+    /// A nil row for a loose note, a closed bud at the top and anything under them; nil for the
+    /// root, the Inbox and the Warehouse and anything in them. One pass over the tree for the
+    /// parents, then one step per level.
+    public static func row(
+        for id: UUID, in tree: Tree, folders: Set<UUID> = [], isProject: ((Bud) -> Bool)? = nil
+    ) -> (row: SidebarItem?, top: Bud)? {
+        let isProject = isProject ?? { Self.isProject($0, in: tree) }
+        let parents = Dictionary(tree.buds.map { ($0.id, $0.parent) }, uniquingKeysWith: { first, _ in first })
+        // The bud's line up to the root: itself first, the top last.
+        var line: [UUID] = []
+        var cursor = id
+        var seen: Set<UUID> = []
+        while let parent = parents[cursor], seen.insert(cursor).inserted {
+            line.append(cursor)
+            if parent == rootID { break }
+            cursor = parent
+        }
+        guard let last = line.last, parents[last] == rootID, let top = tree.bud(last) else { return nil }
+        if isArea(top, in: tree, folders: folders) {
+            if line.count > 1, let inside = tree.bud(line[line.count - 2]), !inside.isDone, isProject(inside) {
+                return (.project(inside.id), top)
+            }
+            return (.area(top.id), top)
+        }
+        if !top.isDone, isProject(top) { return (.project(top.id), top) }
+        return (nil, top)
     }
 
     /// The bud right under the root a bud lives under: itself when it sits there, else the
@@ -90,6 +117,37 @@ public enum SidebarItem: Hashable, Sendable {
             cursor = parent
         }
         return nil
+    }
+}
+
+/// The sidebar's rows read once: the loose projects, and each area with its open projects, in
+/// their levels' order. A draw reads it once and takes both its rows and the rows each row drags
+/// among from it.
+public struct SidebarSections: Sendable {
+    public let loose: [AreaRow]
+    public let areas: [(area: AreaRow, projects: [AreaRow])]
+
+    /// Every row in the order the sidebar draws them: the views, the loose projects, each area
+    /// then its projects, and the Archive. The projects of an area in `folded` are left out, as
+    /// the sidebar hides them.
+    public func items(folded: Set<UUID> = []) -> [SidebarItem] {
+        var rows = SidebarItem.views + loose.map { SidebarItem.project($0.id) }
+        for (area, projects) in areas {
+            rows.append(.area(area.id))
+            if !folded.contains(area.id) { rows += projects.map { .project($0.id) } }
+        }
+        return rows + [.archive]
+    }
+
+    /// The projects shown under `parent`, an area or the root for the loose ones.
+    public func projects(under parent: UUID) -> [UUID] {
+        if parent == rootID { return loose.map(\.id) }
+        return areas.first { $0.area.id == parent }?.projects.map(\.id) ?? []
+    }
+
+    /// The area a shown project sits under; nil for a loose one or one not shown.
+    public func area(of project: UUID) -> UUID? {
+        areas.first { $0.projects.contains { $0.id == project } }?.area.id
     }
 }
 

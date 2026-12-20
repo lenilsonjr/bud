@@ -25,7 +25,7 @@ final class CalendarDaysTests: XCTestCase {
     /// Tuesday 3 at 14:00 and due by 14:30, the sender address due Tuesday 3 with no time, and the
     /// seed's walk at 10:00 that morning.
     private func world() -> Tree {
-        var tree = Tree.seed(now: now)
+        var tree = Tree.seedAsMade(now: now)
         let onboarding = tree.walk(under: rootID).first { $0.text == "Review the onboarding flow" }!
         tree.setWhen(onboarding.id, at(2026, 11, 2))
         tree.setDue(onboarding.id, at(2026, 11, 23))

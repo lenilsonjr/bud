@@ -82,11 +82,10 @@ final class TodoRowSnapshotTests: XCTestCase {
     /// picture cannot draw a popover.
     func testRendersTheCardsPickers() throws {
         let folder = try pictureFolder()
-        let store = stillStore()
+        let store = stillStore(asMade: false)
         let now = store.now
         let calendar = Calendar.current
         let afternoon = calendar.date(bySettingHour: 14, minute: 0, second: 0, of: now)!
-        try Catalog.sidebarWorld(store)
         let areas = SidebarItem.areas(in: store.tree)
         let counts = store.tree.tagCounts()
         let pickers: [(String, AnyView)] = [

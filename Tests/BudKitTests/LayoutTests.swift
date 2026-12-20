@@ -3,7 +3,7 @@ import XCTest
 
 final class TreeTests: XCTestCase {
     func testSeedAndOperations() throws {
-        var t = Tree.seed()
+        var t = Tree.seedAsMade()
         XCTAssertEqual(t.children(of: rootID).count, 7)
         let newsletter = try XCTUnwrap(t.children(of: rootID).first { $0.text == "Launch the newsletter" })
         XCTAssertTrue(newsletter.isTodo)
@@ -37,7 +37,7 @@ final class TreeTests: XCTestCase {
 
 final class QuickAddTests: XCTestCase {
     func testTheKindFollowsTheParent() throws {
-        let t = Tree.seed()
+        let t = Tree.seedAsMade()
         let newsletter = try XCTUnwrap(t.children(of: rootID).first { $0.text == "Launch the newsletter" })
         XCTAssertFalse(t.suggestsTodo(under: rootID), "A note under the root")
         XCTAssertTrue(t.suggestsTodo(under: newsletter.id), "A to-do under a to-do")
@@ -48,7 +48,7 @@ final class QuickAddTests: XCTestCase {
     #if canImport(Combine)
     @MainActor
     func testABlankLinePlantsNothingAndALineIsTrimmed() throws {
-        let store = BudStore(fileURL: nil)
+        let store = BudStore.asMade()
         let before = store.tree.children(of: rootID).count
         store.add("   ", todo: true, under: rootID)
         store.add("\n", todo: false, under: rootID)
@@ -64,7 +64,7 @@ final class QuickAddTests: XCTestCase {
 
 final class OpenedCardTests: XCTestCase {
     func testStatusLabelAndPeek() throws {
-        var t = Tree.seed()
+        var t = Tree.seedAsMade()
         let newsletter = try XCTUnwrap(t.children(of: rootID).first { $0.text == "Launch the newsletter" })
         XCTAssertEqual(newsletter.statusLabel, "To-do")
         t.toggle(newsletter.id)
@@ -82,7 +82,7 @@ final class OpenedCardTests: XCTestCase {
     #if canImport(Combine)
     @MainActor
     func testOpenAsFileSwitchesToFilesOnThatBud() throws {
-        let store = BudStore(fileURL: nil)
+        let store = BudStore.asMade()
         let newsletter = try XCTUnwrap(store.tree.children(of: rootID).first { $0.text == "Launch the newsletter" })
         let leaf = try XCTUnwrap(store.tree.walk(under: newsletter.id).first { !store.tree.hasChildren($0.id) })
         store.openAsFile(leaf.id)
@@ -95,7 +95,7 @@ final class OpenedCardTests: XCTestCase {
 
 final class OutlineTests: XCTestCase {
     func testOutlineShowsOnlyWhatIsExpanded() throws {
-        let t = Tree.seed()
+        let t = Tree.seedAsMade()
         let top = t.children(of: rootID)
         XCTAssertEqual(t.outline(expanded: []).map(\.id), top.map(\.id), "Closed: the top level only")
         XCTAssertTrue(t.outline(expanded: []).allSatisfy { $0.depth == 0 })
@@ -115,7 +115,7 @@ final class OutlineTests: XCTestCase {
 
 final class SearcherTests: XCTestCase {
     func testSubstringHitsCarryTheirTrailAndComeInReadingOrder() throws {
-        let t = Tree.seed()
+        let t = Tree.seedAsMade()
         let s = TreeSearcher(tree: t)
         XCTAssertEqual(s.search("   ").count, TreeSearcher.recentCount, "An empty query lists the recent buds")
 
@@ -178,7 +178,7 @@ final class UndoTests: XCTestCase {
 
     @MainActor
     func testPlantingOffersUndoThatRemovesTheBud() throws {
-        let store = BudStore(fileURL: nil)
+        let store = BudStore.asMade()
         let before = store.tree.children(of: rootID).count
         let planted = try XCTUnwrap(store.add("Water the fern", todo: true, under: rootID))
         XCTAssertEqual(store.toasts.current?.action.message, "Planted under Everything")
@@ -207,7 +207,7 @@ final class LightTests: XCTestCase {
     }
 
     func testAnOrbitIsTheParentAndTheSiblings() throws {
-        let t = Tree.seed()
+        let t = Tree.seedAsMade()
         let newsletter = try XCTUnwrap(t.children(of: rootID).first { $0.text == "Launch the newsletter" })
         let kids = t.children(of: newsletter.id)
         let first = try XCTUnwrap(kids.first)
@@ -222,7 +222,7 @@ final class LightTests: XCTestCase {
 
 final class PropertiesTests: XCTestCase {
     func testTheSeedCarriesBodiesDatesAndAPin() throws {
-        let t = Tree.seed()
+        let t = Tree.seedAsMade()
         let newsletter = try XCTUnwrap(t.children(of: rootID).first { $0.text == "Launch the newsletter" })
         XCTAssertTrue(newsletter.pinned)
         XCTAssertFalse(newsletter.body.isEmpty)
@@ -234,7 +234,7 @@ final class PropertiesTests: XCTestCase {
     }
 
     func testSmallMutationsSetEachProperty() throws {
-        var t = Tree.seed()
+        var t = Tree.seedAsMade()
         let bud = try XCTUnwrap(t.children(of: rootID).last)
         let day = Date(timeIntervalSince1970: 1_800_000_000)
         t.setBody(bud.id, "A line below the title.")
@@ -300,7 +300,7 @@ final class LensTests: XCTestCase {
     }
 
     func testOpenTodosGroupByThreadAndPinnedListsThePins() throws {
-        let t = Tree.seed()
+        let t = Tree.seedAsMade()
         let groups = t.openTodos()
         XCTAssertEqual(groups.first?.thread.text, "Launch the newsletter")
         XCTAssertTrue(groups.allSatisfy { !$0.todos.isEmpty })
@@ -315,7 +315,7 @@ final class LensTests: XCTestCase {
 
 final class DocumentTests: XCTestCase {
     func testTheFilePathReadsLikeTheDisk() throws {
-        let t = Tree.seed()
+        let t = Tree.seedAsMade()
         let name = try XCTUnwrap(t.walk(under: rootID).first { $0.text == "Pick a name" })
         XCTAssertEqual(t.filePath(of: name.id), "Everything / Launch the newsletter / pick-a-name.md")
         XCTAssertEqual(Tree.fileName(for: "Short names read better in the inbox"), "short-names-read-better-in-the-inbox.md")
@@ -375,7 +375,7 @@ final class NextStepTests: XCTestCase {
     }
 
     func testTheSeedPutsTheOverdueOneFirst() throws {
-        let t = Tree.seed()
+        let t = Tree.seedAsMade()
         XCTAssertEqual(t.nextStep(under: rootID)?.text, "Verify the address", "Overdue beats every other date")
     }
 }
@@ -397,7 +397,7 @@ final class LayoutTests: XCTestCase {
     }
 
     func testEverythingIsOnTheCanvasAtFullSizeWithoutOverlaps() {
-        let tree = Tree.seed()
+        let tree = Tree.seedAsMade()
         let layout = LayoutEngine.layout(of: tree, center: rootID)
         XCTAssertEqual(layout.cards.count, tree.walk(under: rootID).count + 1, "Nothing under the root is hidden")
         XCTAssertTrue(tree.inbox().allSatisfy { layout.cards[$0.id] == nil }, "The inbox is not on the canvas")
@@ -421,7 +421,7 @@ final class LayoutTests: XCTestCase {
     }
 
     func testCenteringABudBringsItsOrbitToTheMiddleAndTrailsAncestorsUpLeft() throws {
-        let tree = Tree.seed()
+        let tree = Tree.seedAsMade()
         let newsletter = try XCTUnwrap(tree.children(of: rootID).first { $0.text == "Launch the newsletter" })
         let apartment = try XCTUnwrap(tree.children(of: newsletter.id).first)
         let layout = LayoutEngine.layout(of: tree, center: apartment.id)
@@ -440,7 +440,7 @@ final class LayoutTests: XCTestCase {
     }
 
     func testCrowdedBudsGrowOutwardAndStayClear() {
-        var tree = Tree.seed()
+        var tree = Tree.seedAsMade()
         let newsletter = tree.children(of: rootID).first { $0.text == "Launch the newsletter" }!
         let review = tree.add("Review", todo: true, under: newsletter.id)
         for i in 0..<40 { tree.add("Detail \(i)", todo: false, under: review.id) }
@@ -452,7 +452,7 @@ final class LayoutTests: XCTestCase {
     }
 
     func testTheCenteredThreadIsTheHubAndEverythingTrailsAsAHub() throws {
-        let tree = Tree.seed()
+        let tree = Tree.seedAsMade()
         let newsletter = try XCTUnwrap(tree.children(of: rootID).first { $0.text == "Launch the newsletter" })
         let layout = LayoutEngine.layout(of: tree, center: newsletter.id)
         XCTAssertEqual(layout.cards[newsletter.id]?.hub, true, "A centered thread draws as the hub")
@@ -467,7 +467,7 @@ final class LayoutTests: XCTestCase {
     }
 
     func testNoCardOverlapsTheHubSizedCenter() throws {
-        let tree = Tree.seed()
+        let tree = Tree.seedAsMade()
         let newsletter = try XCTUnwrap(tree.children(of: rootID).first { $0.text == "Launch the newsletter" })
         let layout = LayoutEngine.layout(of: tree, center: newsletter.id)
         let ids = layout.order
@@ -482,7 +482,7 @@ final class LayoutTests: XCTestCase {
     }
 
     func testTheLedeIsTheFirstParagraphOfTheBody() throws {
-        var tree = Tree.seed()
+        var tree = Tree.seedAsMade()
         let newsletter = try XCTUnwrap(tree.children(of: rootID).first { $0.text == "Launch the newsletter" })
         XCTAssertEqual(tree.lede(of: newsletter.id), "A monthly letter for the garden club: one story, one tip, one date.")
         let roadmap = try XCTUnwrap(tree.children(of: rootID).first { $0.text == "Q4 roadmap" })
@@ -511,7 +511,7 @@ final class RecentSearchTests: XCTestCase {
     }
 
     func testTheSeedsRecentBudsIncludeTodaysCapture() {
-        let hits = TreeSearcher(tree: Tree.seed()).search("")
+        let hits = TreeSearcher(tree: Tree.seedAsMade()).search("")
         XCTAssertEqual(hits.first?.trail, ["Inbox"], "The capture made today is the newest bud")
     }
 }

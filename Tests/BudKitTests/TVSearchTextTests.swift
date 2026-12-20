@@ -12,7 +12,7 @@ final class TVSearchTextTests: XCTestCase {
     }
 
     func testAHitBecomesARowWithItsTrail() throws {
-        let tree = Tree.seed()
+        let tree = Tree.seedAsMade()
         let hit = try XCTUnwrap(TreeSearcher(tree: tree).search("verify").first)
         let row = try XCTUnwrap(TVFilesText.row(hit.id, in: tree))
         XCTAssertEqual(row.title, "Verify the address")

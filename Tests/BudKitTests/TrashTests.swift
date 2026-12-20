@@ -3,7 +3,7 @@ import XCTest
 
 final class TrashTests: XCTestCase {
     func testTrashHandsBackTheWholeBranchAndRestorePutsItBackAsItWas() throws {
-        var t = Tree.seed()
+        var t = Tree.seedAsMade()
         let thread = try XCTUnwrap(t.children(of: rootID).first { $0.text == "Launch the newsletter" })
         let branch = t.descendants(of: thread.id) + [thread.id]
         let before = t
@@ -17,14 +17,14 @@ final class TrashTests: XCTestCase {
     }
 
     func testTrashingAnUnknownBudChangesNothing() {
-        var t = Tree.seed()
+        var t = Tree.seedAsMade()
         let before = t
         XCTAssertTrue(t.trash(UUID()).isEmpty)
         XCTAssertEqual(t, before)
     }
 
     func testRestoreSkipsABudThatIsAlreadyThere() throws {
-        var t = Tree.seed()
+        var t = Tree.seedAsMade()
         let thread = try XCTUnwrap(t.children(of: rootID).first)
         let count = t.buds.count
         t.restore([thread])
@@ -36,7 +36,7 @@ final class TrashTests: XCTestCase {
 @MainActor
 final class MenuStoreTests: XCTestCase {
     func testTrashPostsAToastAndUndoRestoresTheBranch() async throws {
-        let store = BudStore(fileURL: nil)
+        let store = BudStore.asMade()
         let thread = try XCTUnwrap(store.tree.children(of: rootID).first { $0.text == "Launch the newsletter" })
         let branch = store.tree.descendants(of: thread.id) + [thread.id]
         let before = store.tree
@@ -51,7 +51,7 @@ final class MenuStoreTests: XCTestCase {
     }
 
     func testTrashingTheCenterStepsOutToTheRoot() throws {
-        let store = BudStore(fileURL: nil)
+        let store = BudStore.asMade()
         let thread = try XCTUnwrap(store.tree.children(of: rootID).first)
         store.center = thread.id
         store.trash(thread.id)
@@ -59,7 +59,7 @@ final class MenuStoreTests: XCTestCase {
     }
 
     func testMakeTodoTurnsANoteIntoAnOpenToDoAndLeavesAToDoAlone() throws {
-        let store = BudStore(fileURL: nil)
+        let store = BudStore.asMade()
         let note = try XCTUnwrap(store.tree.walk(under: rootID).first { !$0.isTodo })
         store.makeTodo(note.id)
         XCTAssertEqual(store.tree.bud(note.id)?.state, .open)

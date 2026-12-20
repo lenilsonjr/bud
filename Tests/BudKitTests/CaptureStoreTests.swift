@@ -5,7 +5,7 @@ import XCTest
 @MainActor
 final class CaptureStoreTests: XCTestCase {
     func testCaptureTrimsAndLandsInTheInboxWithTheToast() throws {
-        let store = BudStore(fileURL: nil)
+        let store = BudStore.asMade()
         let before = store.tree.inbox().count
         let bud = try XCTUnwrap(store.capture("  Water the ferns \n"))
         XCTAssertEqual(bud.text, "Water the ferns")
@@ -16,7 +16,7 @@ final class CaptureStoreTests: XCTestCase {
     }
 
     func testGoingToAnInboxBudOpensTheInboxNotTheCanvas() throws {
-        let store = BudStore(fileURL: nil)
+        let store = BudStore.asMade()
         let captured = try XCTUnwrap(store.capture("A thought"))
         store.go(to: captured.id, inFiles: false)
         XCTAssertTrue(store.inboxOpen)
@@ -30,7 +30,7 @@ final class CaptureStoreTests: XCTestCase {
     }
 
     func testCaptureRefusesABlankLine() {
-        let store = BudStore(fileURL: nil)
+        let store = BudStore.asMade()
         let before = store.tree
         XCTAssertNil(store.capture("   \n "))
         XCTAssertEqual(store.tree, before)
@@ -38,7 +38,7 @@ final class CaptureStoreTests: XCTestCase {
     }
 
     func testUndoingACaptureTakesItBack() async throws {
-        let store = BudStore(fileURL: nil)
+        let store = BudStore.asMade()
         let bud = try XCTUnwrap(store.capture("Water the ferns"))
         store.toasts.undo()
         try await Task.sleep(for: .milliseconds(100))
@@ -46,7 +46,7 @@ final class CaptureStoreTests: XCTestCase {
     }
 
     func testMovePostsAToastAndUndoMovesItBack() async throws {
-        let store = BudStore(fileURL: nil)
+        let store = BudStore.asMade()
         let target = try XCTUnwrap(store.tree.children(of: rootID).first { $0.text == "Q4 roadmap" })
         let captured = try XCTUnwrap(store.tree.inbox().first)
         store.move(captured.id, under: target.id)
@@ -59,7 +59,7 @@ final class CaptureStoreTests: XCTestCase {
     }
 
     func testTheInboxCountDropsWhenACaptureIsMovedOut() throws {
-        let store = BudStore(fileURL: nil)
+        let store = BudStore.asMade()
         let before = store.tree.inbox().count
         let captured = try XCTUnwrap(store.tree.inbox().first)
         let target = try XCTUnwrap(store.tree.children(of: rootID).first)
@@ -68,7 +68,7 @@ final class CaptureStoreTests: XCTestCase {
     }
 
     func testMoveUnderItsOwnDescendantIsRefusedWithoutAToast() throws {
-        let store = BudStore(fileURL: nil)
+        let store = BudStore.asMade()
         let thread = try XCTUnwrap(store.tree.children(of: rootID).first { $0.text == "Launch the newsletter" })
         let child = try XCTUnwrap(store.tree.children(of: thread.id).first)
         let before = store.tree
@@ -83,7 +83,7 @@ final class CaptureStoreTests: XCTestCase {
 @MainActor
 final class EntryCueTests: XCTestCase {
     func testTheStoreRecordsWhatWasPlantedLastAndForHowLongItIsFresh() throws {
-        let store = BudStore(fileURL: nil)
+        let store = BudStore.asMade()
         XCTAssertNil(store.lastPlanted)
         let planted = try XCTUnwrap(store.add("Write the welcome note", todo: true, under: rootID))
         let record = try XCTUnwrap(store.lastPlanted)

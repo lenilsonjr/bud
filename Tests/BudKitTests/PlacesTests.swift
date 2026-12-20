@@ -7,7 +7,7 @@ final class PlacesTests: XCTestCase {
     }
 
     func testTrashKeepsTheBranchInTheTrashHeadFirstWithTheTime() throws {
-        var t = Tree.seed()
+        var t = Tree.seedAsMade()
         let thread = try newsletter(in: t)
         let when = Date(timeIntervalSince1970: 1_793_750_400)
         let count = t.descendants(of: thread.id).count
@@ -21,7 +21,7 @@ final class PlacesTests: XCTestCase {
     }
 
     func testRestoreByIdPutsTheBranchBackAndEmptiesItsSlot() throws {
-        var t = Tree.seed()
+        var t = Tree.seedAsMade()
         let thread = try newsletter(in: t)
         let before = t
         t.trash(thread.id)
@@ -32,7 +32,7 @@ final class PlacesTests: XCTestCase {
     }
 
     func testRestoreOfABranchWhoseParentIsGoneLandsUnderEverything() throws {
-        var t = Tree.seed()
+        var t = Tree.seedAsMade()
         let thread = try newsletter(in: t)
         let child = try XCTUnwrap(t.children(of: thread.id).first)
         t.trash(child.id)
@@ -45,7 +45,7 @@ final class PlacesTests: XCTestCase {
     }
 
     func testDeleteForeverAndEmptyTrashDropBranches() throws {
-        var t = Tree.seed()
+        var t = Tree.seedAsMade()
         let threads = t.children(of: rootID)
         XCTAssertGreaterThanOrEqual(threads.count, 2)
         t.trash(threads[0].id)
@@ -58,7 +58,7 @@ final class PlacesTests: XCTestCase {
     }
 
     func testTrashedBranchesStayOutOfSearchAndTheOutline() throws {
-        var t = Tree.seed()
+        var t = Tree.seedAsMade()
         let thread = try newsletter(in: t)
         t.trash(thread.id)
         XCTAssertFalse(TreeSearcher(tree: t).search("newsletter").contains { $0.id == thread.id })
@@ -66,20 +66,20 @@ final class PlacesTests: XCTestCase {
     }
 
     func testAFileWithoutTheTrashKeyStillLoadsAndTheTrashRoundTrips() throws {
-        var t = Tree.seed()
+        var t = Tree.seedAsMade()
         let thread = try newsletter(in: t)
         t.trash(thread.id)
         let data = try JSONEncoder().encode(t)
         let back = try JSONDecoder().decode(Tree.self, from: data)
         XCTAssertEqual(back, t)
-        let old = try JSONEncoder().encode(["buds": Tree.seed().buds])
+        let old = try JSONEncoder().encode(["buds": Tree.seedAsMade().buds])
         let loaded = try JSONDecoder().decode(Tree.self, from: old)
         XCTAssertTrue(loaded.trashed.isEmpty)
-        XCTAssertEqual(loaded.buds.count, Tree.seed().buds.count)
+        XCTAssertEqual(loaded.buds.count, Tree.seedAsMade().buds.count)
     }
 
     func testArchivedIsTheClosedThreadsInTheirOrder() throws {
-        var t = Tree.seed()
+        var t = Tree.seedAsMade()
         XCTAssertTrue(t.archived().isEmpty)
         let threads = t.children(of: rootID)
         t.close(threads[1].id, cascade: true)
@@ -101,7 +101,7 @@ final class PlacesTests: XCTestCase {
 @MainActor
 final class PlaceStoreTests: XCTestCase {
     func testOpeningAPlaceClearsTheLensAndACenterChangeClearsThePlace() throws {
-        let store = BudStore(fileURL: nil)
+        let store = BudStore.asMade()
         store.open(.today)
         store.openTrash()
         XCTAssertEqual(store.place, .trash)
@@ -120,7 +120,7 @@ final class PlaceStoreTests: XCTestCase {
     }
 
     func testRestoreFromTheStorePostsAToastAndUndoTrashesAgain() async throws {
-        let store = BudStore(fileURL: nil)
+        let store = BudStore.asMade()
         let thread = try XCTUnwrap(store.tree.children(of: rootID).first { $0.text == "Launch the newsletter" })
         store.trash(thread.id)
         store.restore(thread.id)
@@ -134,7 +134,7 @@ final class PlaceStoreTests: XCTestCase {
     }
 
     func testDeleteForeverAsksFirstThroughTheModalAndThenDrops() throws {
-        let store = BudStore(fileURL: nil)
+        let store = BudStore.asMade()
         let thread = try XCTUnwrap(store.tree.children(of: rootID).first)
         store.trash(thread.id)
         store.modal = .deleteForever(id: thread.id)
@@ -146,7 +146,7 @@ final class PlaceStoreTests: XCTestCase {
     }
 
     func testTheCanvasLensFollowsTheTreeAndClearsToNothing() throws {
-        let store = BudStore(fileURL: nil)
+        let store = BudStore.asMade()
         XCTAssertTrue(store.canvasLight.isEmpty)
         store.canvasLens = .todos
         let open = try XCTUnwrap(store.tree.walk(under: rootID).first { $0.state == .open })
@@ -158,7 +158,7 @@ final class PlaceStoreTests: XCTestCase {
     }
 
     func testALensWithNoHitsLeavesTheLightEmptyWhileOn() {
-        let store = BudStore(fileURL: nil)
+        let store = BudStore.asMade()
         store.canvasLens = LensQuery(kind: .note, state: .done)
         XCTAssertTrue(store.canvasLight.isEmpty, "Nothing matches: the bar says so")
     }

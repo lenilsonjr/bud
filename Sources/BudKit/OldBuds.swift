@@ -53,9 +53,11 @@ public enum OldBuds {
         return planted
     }
 
-    /// Whether the tree is the sample world as it was made, by its shape.
+    /// Whether the tree is the sample world as it was made, by its shape: laid out in its
+    /// areas, or as an older sample had it, every project at the top.
     static func isSample(_ tree: Tree) -> Bool {
-        shape(of: tree) == shape(of: Tree.seed())
+        let shape = shape(of: tree)
+        return shape == self.shape(of: Tree.seed()) || shape == self.shape(of: Tree.seedAsMade())
     }
 
     /// What tells a person's buds from the untouched sample world: each bud's title, where it

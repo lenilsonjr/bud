@@ -56,7 +56,7 @@ final class WriteRefusalTests: XCTestCase {
     }
 
     func testARefusedTrashRefusesOnceAndTheNextOneHolds() async throws {
-        let vault = MemoryVault(tree: Tree.seed())
+        let vault = MemoryVault(tree: Tree.seedAsMade())
         let seed = await vault.tree
         let thread = try XCTUnwrap(seed.children(of: rootID).first)
         await vault.refuseNextTrash(.refused("No room"))
@@ -74,7 +74,7 @@ final class WriteRefusalTests: XCTestCase {
     }
 
     func testARefusedMoveRefusesOnce() async throws {
-        let vault = MemoryVault(tree: Tree.seed())
+        let vault = MemoryVault(tree: Tree.seedAsMade())
         let seed = await vault.tree
         let thread = try XCTUnwrap(seed.children(of: rootID).first)
         await vault.refuseNextMove(.refused("Not there"))
@@ -90,7 +90,7 @@ final class WriteRefusalTests: XCTestCase {
     }
 
     func testABudMovedUnderTheStoreAnswersToItsNewPathOnly() async throws {
-        let vault = MemoryVault(tree: Tree.seed())
+        let vault = MemoryVault(tree: Tree.seedAsMade())
         let seed = await vault.tree
         let thread = try XCTUnwrap(seed.children(of: rootID).first)
         let child = try XCTUnwrap(seed.children(of: thread.id).first)
