@@ -215,6 +215,41 @@ fn reserved_roots_are_places_and_dot_folders_are_skipped() {
     assert_eq!(vault.roots(Place::Inbox).unwrap().len(), 1);
 }
 
+/// An Obsidian vault often has an `Archive` folder of its own: a file in it with a folder beside
+/// it is one bud in the Archive place with its children, never in Everything, and reading it
+/// writes nothing.
+#[test]
+fn an_archive_folder_the_vault_already_has_is_the_place_and_is_left_as_it_is() {
+    let copy = copy_of_fixture();
+    let archive = copy.path().join("Archive");
+    std::fs::write(archive.join("Old thing.md"), "Kept for the record.\n").unwrap();
+    std::fs::create_dir_all(archive.join("Old thing")).unwrap();
+    std::fs::write(archive.join("Old thing/Leftover.md"), "").unwrap();
+    let before = fingerprint(copy.path());
+    let (mut vault, _index) = open(copy.path());
+    vault.rescan().unwrap();
+    let old = vault.bud("Archive/Old thing.md").unwrap().unwrap();
+    assert_eq!(old.place, Place::Archive);
+    assert_eq!(old.parent, None);
+    let leftover = vault.bud("Archive/Old thing/Leftover.md").unwrap().unwrap();
+    assert_eq!(leftover.place, Place::Archive);
+    assert_eq!(leftover.parent.as_deref(), Some("Archive/Old thing.md"));
+    assert_eq!(vault.bud("Archive/Old thing").unwrap(), None);
+    let archived: Vec<String> = vault
+        .roots(Place::Archive)
+        .unwrap()
+        .into_iter()
+        .map(|b| b.title)
+        .collect();
+    assert!(archived.contains(&"Old thing".to_string()));
+    assert!(!vault
+        .roots(Place::Everything)
+        .unwrap()
+        .iter()
+        .any(|b| b.title == "Old thing"));
+    assert_eq!(fingerprint(copy.path()), before);
+}
+
 #[test]
 fn bad_frontmatter_is_a_note_and_pinned_reads_true() {
     let (mut vault, _index) = open(&fixture());
