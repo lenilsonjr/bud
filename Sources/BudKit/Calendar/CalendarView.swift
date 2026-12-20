@@ -128,27 +128,30 @@ struct CalendarView: View {
 
     private var switches: some View {
         HStack(spacing: 10) {
-            ranges
+            ranges.modifier(picker)
             Segmented(selection: $store.calendarState.layout, options: CalendarLayout.allCases, label: { $0.rawValue }, icon: { $0 == .calendar ? "calendar" : "calendar.day.timeline.left" })
                 .accessibilityIdentifier("calendar-layout")
         }
     }
 
-    /// The range segments; choosing Custom opens the picker under them.
+    /// The range segments, bare: whoever places them carries the picker.
     private var ranges: some View {
         Segmented(selection: $store.calendarState.range, options: CalendarRange.allCases, label: { $0.rawValue }, icon: { $0 == .custom ? "calendar.badge.clock" : nil })
             .accessibilityIdentifier("calendar-range")
-            .onChange(of: store.calendarState.range) { _, range in if range == .custom { picking = true } }
-            .popover(isPresented: still ? .constant(false) : $picking, arrowEdge: .bottom) {
-                RangePicker(store: store) { picking = false }
-            }
     }
 
-    /// The phone's first row: the title, smaller, the day's written short, and shrinking to fit, the custom range's
-    /// length beside it, then the arrows, Today and New to-do at the row's end.
+    /// Choosing Custom opens the range picker under the segments. It sits on the view that
+    /// holds them, never on one of a `ViewThatFits`'s choices, so the picker stays up when the
+    /// choice changes under it.
+    private var picker: RangePicking {
+        RangePicking(store: store, picking: $picking, still: still)
+    }
+
+    /// The phone's first row: the title, smaller, the day's written short, and shrinking to fit;
+    /// the custom range's length beside it; then the arrows, Today and New to-do at the row's
+    /// end. Capture, the phone's page bar's plus, plants with no day, so New to-do stays here.
     private var compactTitleRow: some View {
         let range = store.calendarState.range
-        let controls = CalendarPhone.titleRow(for: range)
         return HStack(spacing: 6) {
             Text(store.calendarPhoneTitle)
                 .textStyle(TextStyle(typeface: .display, size: 20, weight: 500))
@@ -157,14 +160,15 @@ struct CalendarView: View {
                 .minimumScaleFactor(0.8)
                 .accessibilityIdentifier("calendar-title")
                 // The title takes the room the controls leave, without a spacer's extra gap.
-                .frame(maxWidth: controls.contains(.length) ? nil : .infinity, alignment: .leading)
-            if controls.contains(.length) {
+                .frame(maxWidth: range == .custom ? nil : .infinity, alignment: .leading)
+            if range == .custom {
                 Button(store.customRange.lengthLine) { picking = true }
                     .buttonStyle(.plain)
                     .textRole(.label)
                     .foregroundStyle(Theme.text3)
                     .lineLimit(1)
                     .fixedSize()
+                    .help("Change the range")
                     .accessibilityIdentifier("calendar-range-length")
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -175,11 +179,10 @@ struct CalendarView: View {
             .fixedSize()
             Button("Today") { store.calendarToday() }
                 .buttonStyle(.budSecondary)
+                .help("Back to today")
                 .fixedSize()
-            if controls.contains(.newTodo) {
-                NewTodoButton(store: store, day: store.calendarFocus, glyph: true, identifier: "calendar-new-todo")
-                    .fixedSize()
-            }
+            NewTodoButton(store: store, day: store.calendarFocus, glyph: true, identifier: "calendar-new-todo")
+                .fixedSize()
         }
     }
 
@@ -202,6 +205,7 @@ struct CalendarView: View {
             // No narrower bound than zero, so segments wider than the row never widen it.
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             .clipped()
+            .modifier(picker)
             Button { store.calendarState.layout = layout.to } label: {
                 Image(systemName: layout.symbol)
                     .textRole(.label)
@@ -251,7 +255,7 @@ struct CalendarView: View {
             } else if store.calendarState.range == .week {
                 TimelineView(.periodic(from: .now, by: 60)) { _ in
                     if compact {
-                        PhoneWeekView(week: store.weekPlan, day: store.dayPlan, store: store)
+                        PhoneWeekView(days: store.weekDays, day: store.dayPlan, store: store)
                     } else {
                         WeekView(plan: store.weekPlan, store: store)
                     }
@@ -288,6 +292,22 @@ struct CalendarView: View {
             .foregroundStyle(Theme.text3)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Theme.canvas)
+    }
+}
+
+/// The range picker under the segments: Custom chosen opens it, and so does `picking`. A still
+/// picture never shows it.
+struct RangePicking: ViewModifier {
+    @ObservedObject var store: BudStore
+    @Binding var picking: Bool
+    let still: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: store.calendarState.range) { _, range in if range == .custom { picking = true } }
+            .popover(isPresented: still ? .constant(false) : $picking, arrowEdge: .bottom) {
+                RangePicker(store: store) { picking = false }
+            }
     }
 }
 
