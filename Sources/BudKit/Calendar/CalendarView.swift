@@ -8,7 +8,8 @@ import SwiftUI
 /// quarter's grid and the other timelines say they are coming in the grid's place. Choosing
 /// Custom opens the range picker over the segments; its length beside the title opens it again.
 /// On the sidebar's face ← and → step the range and T comes back to today. A swipe across the
-/// grid steps it too, and a pinch moves the range in or out a rung.
+/// grid steps it too, and a pinch moves the range in or out a rung. On a phone the head is two
+/// rows inside the width and the week is a strip of its days over the chosen day's hours.
 struct CalendarView: View {
     @ObservedObject var store: BudStore
     @Environment(\.compact) private var compact
@@ -21,11 +22,16 @@ struct CalendarView: View {
     var body: some View {
         Group {
             if compact {
-                // On a phone the head spans the width over the grid.
-                VStack(spacing: 0) {
-                    head
-                    main
+                // On a phone the head spans the width over the grid, and neither is ever wider
+                // than the page: a head that measures more is clipped, never the grid widened.
+                GeometryReader { geo in
+                    VStack(spacing: 0) {
+                        head.frame(width: geo.size.width).clipped()
+                        main.frame(width: geo.size.width)
+                    }
+                    .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
                 }
+                .clipped()
             } else {
                 // The Threads column runs from the top beside the head, its eyebrow on the
                 // title's baseline, its ground filling over it.
@@ -54,14 +60,14 @@ struct CalendarView: View {
         .onAppear { if store.dayFace { hasKeys = true } }
     }
 
-    /// The title and the switches on one row where they fit; the switches under the title on a
-    /// phone, or wherever one row would clip them.
+    /// The title and the switches on one row where they fit; the switches under the title
+    /// wherever one row would clip them. On a phone, the compact head's two rows.
     @ViewBuilder private var head: some View {
         Group {
             if compact {
                 VStack(alignment: .leading, spacing: 8) {
-                    titleRow
-                    switches
+                    compactTitleRow
+                    compactSwitches
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
@@ -122,14 +128,91 @@ struct CalendarView: View {
 
     private var switches: some View {
         HStack(spacing: 10) {
-            Segmented(selection: $store.calendarState.range, options: CalendarRange.allCases, label: { $0.rawValue }, icon: { $0 == .custom ? "calendar.badge.clock" : nil })
-                .accessibilityIdentifier("calendar-range")
-                .onChange(of: store.calendarState.range) { _, range in if range == .custom { picking = true } }
-                .popover(isPresented: still ? .constant(false) : $picking, arrowEdge: .bottom) {
-                    RangePicker(store: store) { picking = false }
-                }
+            ranges
             Segmented(selection: $store.calendarState.layout, options: CalendarLayout.allCases, label: { $0.rawValue }, icon: { $0 == .calendar ? "calendar" : "calendar.day.timeline.left" })
                 .accessibilityIdentifier("calendar-layout")
+        }
+    }
+
+    /// The range segments; choosing Custom opens the picker under them.
+    private var ranges: some View {
+        Segmented(selection: $store.calendarState.range, options: CalendarRange.allCases, label: { $0.rawValue }, icon: { $0 == .custom ? "calendar.badge.clock" : nil })
+            .accessibilityIdentifier("calendar-range")
+            .onChange(of: store.calendarState.range) { _, range in if range == .custom { picking = true } }
+            .popover(isPresented: still ? .constant(false) : $picking, arrowEdge: .bottom) {
+                RangePicker(store: store) { picking = false }
+            }
+    }
+
+    /// The phone's first row: the title, smaller and shrinking to fit, the custom range's
+    /// length beside it, then the arrows, Today and New to-do at the row's end.
+    private var compactTitleRow: some View {
+        let range = store.calendarState.range
+        let controls = CalendarPhone.titleRow(for: range)
+        return HStack(spacing: 8) {
+            Text(store.calendarTitle)
+                .textStyle(TextStyle(typeface: .display, size: 20, weight: 500))
+                .foregroundStyle(Theme.text)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .accessibilityIdentifier("calendar-title")
+            if controls.contains(.length) {
+                Button(store.customRange.lengthLine) { picking = true }
+                    .buttonStyle(.plain)
+                    .textRole(.label)
+                    .foregroundStyle(Theme.text3)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .accessibilityIdentifier("calendar-range-length")
+            }
+            Spacer(minLength: 0)
+            HStack(spacing: 2) {
+                arrow("chevron.left", label: "Previous \(range.stepName)") { store.shiftCalendar(by: -1) }
+                arrow("chevron.right", label: "Next \(range.stepName)") { store.shiftCalendar(by: 1) }
+            }
+            .fixedSize()
+            Button("Today") { store.calendarToday() }
+                .buttonStyle(.budSecondary)
+                .fixedSize()
+            if controls.contains(.newTodo) {
+                NewTodoButton(store: store, day: store.calendarFocus, glyph: true, identifier: "calendar-new-todo")
+                    .fixedSize()
+            }
+        }
+    }
+
+    /// The phone's second row: the range segments, scrolling sideways when they do not fit, and
+    /// the layout switch as one button at the row's end.
+    private var compactSwitches: some View {
+        let layout = CalendarPhone.layoutSwitch(from: store.calendarState.layout)
+        return HStack(spacing: 8) {
+            Group {
+                if still {
+                    // A still picture draws no scroll view: the segments as they open, clipped.
+                    ranges.fixedSize()
+                } else {
+                    ViewThatFits(in: .horizontal) {
+                        ranges.fixedSize()
+                        ScrollView(.horizontal, showsIndicators: false) { ranges }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .clipped()
+            Button { store.calendarState.layout = layout.to } label: {
+                Image(systemName: layout.symbol)
+                    .textRole(.label)
+                    .foregroundStyle(Theme.text2)
+                    .frame(width: 28, height: 24)
+                    .raisedSegment()
+            }
+            .buttonStyle(.plain)
+            .padding(2)
+            .background(Theme.sidebar, in: RoundedRectangle(cornerRadius: Radius.segmented, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Radius.segmented, style: .continuous).stroke(Theme.line, lineWidth: 1))
+            .help(layout.label)
+            .accessibilityLabel(layout.label)
+            .accessibilityIdentifier("calendar-layout")
         }
     }
 
@@ -163,7 +246,13 @@ struct CalendarView: View {
             } else if store.calendarState.range == .day {
                 TimelineView(.periodic(from: .now, by: 60)) { _ in DayView(plan: store.dayPlan, store: store) }
             } else if store.calendarState.range == .week {
-                TimelineView(.periodic(from: .now, by: 60)) { _ in WeekView(plan: store.weekPlan, store: store) }
+                TimelineView(.periodic(from: .now, by: 60)) { _ in
+                    if compact {
+                        PhoneWeekView(week: store.weekPlan, day: store.dayPlan, store: store)
+                    } else {
+                        WeekView(plan: store.weekPlan, store: store)
+                    }
+                }
             } else if store.calendarState.range == .year || store.calendarState.range == .custom {
                 YearView(grid: store.yearGrid)
             } else {
@@ -174,7 +263,10 @@ struct CalendarView: View {
         .clipped()
         .modifier(CalendarPaging(
             carry: carry, isActive: !store.searching && store.modal == nil,
-            onStep: { step in quietly { store.shiftCalendar(by: step) } }, onZoom: { zoom in quietly { store.zoomCalendar(zoom) } }
+            onStep: { step in
+                let range = CalendarPhone.swipeStep(for: store.calendarState.range, compact: compact)
+                quietly { store.shiftCalendar(by: step, stepping: range) }
+            }, onZoom: { zoom in quietly { store.zoomCalendar(zoom) } }
         ))
         .environment(\.calendarCarry, carry)
         .newTodoHost(store)

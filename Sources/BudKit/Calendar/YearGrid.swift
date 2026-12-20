@@ -107,8 +107,12 @@ public struct YearGrid: Equatable, Sendable {
     }
 
     /// The months in rows of four, the last row shorter when they do not divide.
-    public var rows: [[SmallMonth]] {
-        stride(from: 0, to: months.count, by: Self.columns).map { Array(months[$0..<min($0 + Self.columns, months.count)]) }
+    public var rows: [[SmallMonth]] { rows(columns: Self.columns) }
+
+    /// The months in rows of `columns`, at least one, the last row shorter when they do not divide.
+    public func rows(columns: Int) -> [[SmallMonth]] {
+        let columns = max(columns, 1)
+        return stride(from: 0, to: months.count, by: columns).map { Array(months[$0..<min($0 + columns, months.count)]) }
     }
 
     public func month(_ month: YearMonth) -> SmallMonth? { months.first { $0.month == month } }
