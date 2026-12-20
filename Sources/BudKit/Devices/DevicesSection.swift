@@ -38,6 +38,10 @@ struct DevicesSection: View {
                 .textRole(.caption)
                 .foregroundStyle(Theme.text3)
                 .fixedSize(horizontal: false, vertical: true)
+            Text(DevicesText.arrangement)
+                .textRole(.caption)
+                .foregroundStyle(Theme.text3)
+                .fixedSize(horizontal: false, vertical: true)
             if let notice {
                 Text(notice)
                     .textRole(.caption)
