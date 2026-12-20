@@ -2227,14 +2227,30 @@ public final class BudStore: ObservableObject {
     }
 
     /// Open as file: the Files view with this bud as the page. The center is the selection there.
+    /// On the sidebar a bud no area holds, in the Inbox or the Warehouse, opens with no row, and
+    /// Back returns to the row it was opened from.
     public func openAsFile(_ id: UUID) {
+        let from = opened ?? backRow
         navigations += 1
         remember(id)
         center = id
         clearPages()
         surface = .files
+        guard dayFace else { return }
         // The same bud again moves no center, so the sidebar is told here as well.
-        if dayFace { follow(id) }
+        follow(id, asPage: true)
+        rowBeforePage = opened == nil ? from.map { ($0, id) } : nil
+    }
+
+    /// The row open before a page with no row opened from it, and that page.
+    private var rowBeforePage: (row: SidebarItem, page: UUID)?
+
+    /// The row Back returns to from the page with no row shown now: the one it was opened from,
+    /// while that page is still the one shown. Nil for any other page.
+    public var backRow: SidebarItem? {
+        guard let rowBeforePage, opened == nil, center == rowBeforePage.page, lens == nil, place == nil,
+              savedLens == nil, savedView == nil else { return nil }
+        return rowBeforePage.row
     }
 
     /// The lens, the saved lens and the place Files shows over the center's page.
@@ -2330,12 +2346,15 @@ public final class BudStore: ObservableObject {
     }
 
     /// Lights the row a bud lives under on the sidebar: its area, or the Archive for a closed
-    /// one. A bud with no area (the root, a removed area) falls back to Today unless a page with
-    /// no row is open.
-    private func follow(_ id: UUID) {
+    /// one. A bud with no area opened as a page, `asPage`, shows with no row; one the center
+    /// merely moved to (the root, a removed area) falls back to Today unless a page with no row
+    /// or the calendar is open.
+    private func follow(_ id: UUID, asPage: Bool = false) {
         if let area = SidebarItem.area(containing: id, in: tree) {
             opened = tree.bud(area)?.isDone == true ? .archive : .area(area)
             surface = .files
+        } else if asPage {
+            opened = nil
         } else if opened != nil, opened != .calendar {
             opened = .today
         }

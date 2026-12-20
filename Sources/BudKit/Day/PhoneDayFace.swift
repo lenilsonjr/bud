@@ -61,7 +61,8 @@ struct PhoneDayFace: View {
         var path: [Route]
         switch store.opened {
         case nil:
-            path = [.elsewhere]
+            // A page opened from a row, such as an Inbox to-do's, goes back to that row.
+            path = (store.backRow.map { [Route.row($0)] } ?? []) + [.elsewhere]
         case .area(let area)?:
             path = [.row(.area(area))]
             if let page = store.page, page != area {
@@ -104,6 +105,10 @@ struct PhoneDayFace: View {
                 case .area, .folder: AreaPage(id: id, store: store).id(id)
                 case .project, .document, nil: DocumentView(id: id, store: store).id(id)
                 }
+            case .row(.today): DayPage(store: store)
+            case .row(.inbox): InboxDayPage(store: store)
+            case .row(.calendar): CalendarView(store: store)
+            case .row(.projects): ProjectsPage(store: store)
             default:
                 DayFace(store: store).page
             }
