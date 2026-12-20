@@ -37,7 +37,7 @@ final class ProjectsTests: XCTestCase {
         Tree(buds: [newsletter, garden, issue, pick, sender, survey, questions, money, invoices, review, inbox, loose, end])
     }
 
-    func testTheViewListsEveryOpenTodoWithTodosInsideGroupedByArea() {
+    func testTheTreeListsEveryOpenTodoWithTodosInside() {
         let tree = tree()
         let lines = tree.projects(on: now, calendar: utc)
         XCTAssertEqual(
@@ -49,30 +49,6 @@ final class ProjectsTests: XCTestCase {
         XCTAssertEqual([surveyed?.done, surveyed?.total], [0, 1], "a linked to-do counts; a link in prose does not")
         XCTAssertEqual(surveyed?.next?.id, questions.id, "a linked to-do can be next")
 
-        let sections = ProjectSection.sections(lines, in: tree, on: now, calendar: utc)
-        XCTAssertEqual(sections.map(\.title), ["On the calendar today", "Launch the newsletter", "Garden club", "In no area", "Repeating"])
-        XCTAssertEqual(sections[1].emoji, "🚀")
-        XCTAssertEqual(sections.map { $0.lines.map(\.project.id) }, [
-            [money.id], [issue.id], [survey.id], [loose.id], [review.id],
-        ])
-        XCTAssertEqual(ProjectSection.summary(lines), "4 open, 1 repeating")
-    }
-
-    func testARowCarriesProgressNextAndDeadline() throws {
-        let lines = tree().projects(on: now, calendar: utc)
-        let parts = { (id: UUID) in ProjectRowParts(lines.first { $0.project.id == id }!, now: self.now, calendar: self.utc) }
-        let issue = parts(self.issue.id)
-        XCTAssertEqual(issue.progress, "1 of 2")
-        XCTAssertEqual(issue.fraction, 0.5)
-        XCTAssertEqual(issue.next, "Next: Set up the sender")
-        XCTAssertEqual(issue.trail?.hasPrefix("due "), true)
-        XCTAssertEqual(issue.emoji, "📮")
-        XCTAssertEqual(issue.title, "Ship the first issue")
-        XCTAssertEqual(parts(money.id).trail, "today 14:00, 1h")
-        let review = parts(self.review.id)
-        XCTAssertTrue(review.repeats)
-        XCTAssertEqual(review.next, "1 to-do inside")
-        XCTAssertEqual(review.trail?.hasPrefix("next "), true)
     }
 
     func testAddingATodoInsideATodoMakesItAProject() {

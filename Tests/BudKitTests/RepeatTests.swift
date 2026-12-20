@@ -49,7 +49,7 @@ final class RepeatTests: XCTestCase {
         XCTAssertEqual(template.parent, warehouseID)
         XCTAssertEqual(store.tree.children(of: template.id).map(\.text), ["Draft the intro", "Pick the links"])
         XCTAssertEqual(store.tree.children(of: thread.id).filter { $0.text == "Send the weekly issue" }.count, 1, "the to-do is the first copy")
-        XCTAssertTrue(try XCTUnwrap(store.projectLines.first { $0.project.id == todo.id }).repeats, "and lists with the repeating ones")
+        XCTAssertTrue(try XCTUnwrap(store.tree.projects(on: store.today, calendar: store.calendar, repeating: store.repeatIndex.todos).first { $0.project.id == todo.id }).repeats, "and lists with the repeating ones")
 
         await store.reloadTriggers()
         XCTAssertEqual(store.repeatRule(of: todo.id), monday, "the repeat is in the vault")
@@ -84,7 +84,7 @@ final class RepeatTests: XCTestCase {
 
     func testACopyLandsWhereTheTodoLivesNow() async throws {
         let (store, _, todo, trigger) = try await repeating()
-        let roadmap = try XCTUnwrap(SidebarItem.areas(in: store.tree).first { $0.name == "Q4 roadmap" })
+        let roadmap = try XCTUnwrap(store.tree.children(of: rootID).first { $0.text == "Q4 roadmap" }.map(AreaRow.init))
         XCTAssertTrue(store.move(todo.id, under: roadmap.id))
         store.update(todo.id, text: "Send the issue", todo: true)
         await store.settle()

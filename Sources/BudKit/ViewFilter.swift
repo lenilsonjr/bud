@@ -176,7 +176,8 @@ public struct ViewQuery: Hashable, Sendable {
     public static func groups(of found: [Bud], in tree: Tree) -> [ViewGroup] {
         let ids = Set(found.map(\.id))
         let parents = Dictionary(tree.buds.map { ($0.id, $0.parent) }, uniquingKeysWith: { first, _ in first })
-        let open = Set(tree.children(of: rootID).filter { !$0.isDone }.map(\.id))
+        // The sidebar's areas; a to-do under a loose project or a loose note is in no area.
+        let open = Set(SidebarItem.areas(in: tree).map(\.id))
         var byArea: [UUID: [UUID]] = [:]
         var loose: [UUID] = []
         for bud in found {

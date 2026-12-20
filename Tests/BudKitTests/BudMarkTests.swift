@@ -9,6 +9,8 @@ final class BudMarkTests: XCTestCase {
         let marked = tree.add("Garden club", todo: false, under: rootID)
         tree.setEmoji(marked.id, "🌱")
         let plain = tree.add("Reading", todo: false, under: rootID)
+        tree.add("Spring fair", todo: false, under: marked.id)
+        tree.add("Book list", todo: false, under: plain.id)
         let rows = SidebarItem.areas(in: tree)
         XCTAssertEqual(rows.map(\.mark), [.emoji("🌱"), .symbol(PageKind.area.symbol)])
         XCTAssertEqual(BudMark.of(try XCTUnwrap(tree.bud(marked.id)), kind: .area), .emoji("🌱"))
@@ -59,7 +61,7 @@ final class BudMarkTests: XCTestCase {
         XCTAssertEqual(AreaListing.kind(ofExtension: "fig"), "Design file")
     }
 
-    func testEverythingAndProjectsGroupsWearTheSameMark() throws {
+    func testEverythingAndTheSidebarWearTheSameMark() throws {
         var tree = Tree()
         let area = tree.add("Newsletter", todo: false, under: rootID)
         let rows = EverythingTree.rows(tree: tree, isFolder: { tree.bud($0)?.parent == rootID }, isProject: { _ in false }, open: [])
@@ -67,9 +69,6 @@ final class BudMarkTests: XCTestCase {
         tree.setEmoji(area.id, "📮")
         let marked = EverythingTree.rows(tree: tree, isFolder: { tree.bud($0)?.parent == rootID }, isProject: { _ in false }, open: [])
         XCTAssertEqual(marked.first?.mark, .emoji("📮"))
-        let section = ProjectSection(kind: .area(area.id), emoji: "📮", title: "Newsletter", lines: [])
-        XCTAssertEqual(section.mark, .emoji("📮"))
-        XCTAssertNil(ProjectSection(kind: .repeating, title: "Repeating", lines: []).mark)
     }
 
     func testADoneToDoWearsTheTickedBoxAndAToDoKeepsItsBoxOverItsEmoji() throws {

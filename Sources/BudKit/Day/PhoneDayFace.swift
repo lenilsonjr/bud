@@ -63,17 +63,19 @@ struct PhoneDayFace: View {
         case nil:
             // A page opened from a row, such as an Inbox to-do's, goes back to that row.
             path = (store.backRow.map { [Route.row($0)] } ?? []) + [.elsewhere]
-        case .area(let area)?:
-            path = [.row(.area(area))]
-            if let page = store.page, page != area {
-                path += AreaListing.crumbs(page, in: store.tree).drop { $0 != area }.dropFirst().map(Route.bud)
+        case .area(let row)?, .project(let row)?:
+            path = [.row(store.opened ?? .area(row))]
+            if let page = store.page, page != row {
+                path += AreaListing.crumbs(page, in: store.tree).drop { $0 != row }.dropFirst().map(Route.bud)
             }
         case .archive?:
             path = [.row(.archive)] + (store.page.map { [Route.bud($0)] } ?? [])
         case let item?:
             path = [.row(item)]
         }
-        if let project = store.project, store.tree.bud(project) != nil, path.last != .bud(project) {
+        // A project's own row is its page already.
+        if let project = store.project, store.tree.bud(project) != nil, path.last != .bud(project),
+           path.last != .row(.project(project)) {
             path.append(.bud(project))
         }
         return path
@@ -99,7 +101,8 @@ struct PhoneDayFace: View {
     @ViewBuilder private func destination(_ route: Route) -> some View {
         switch route {
         case .row(let item):
-            // An area's row is the area's own page; the folders and pages inside it are pushed.
+            // An area's or a project's row is its own page; the folders and pages inside it are
+            // pushed.
             DayFace.rowPage(for: item, page: Self.ownPage(item), store: store)
         case .bud(let id):
             if id == store.project, store.tree.bud(id) != nil {
@@ -115,10 +118,12 @@ struct PhoneDayFace: View {
         }
     }
 
-    /// The bud a row's own page is: an area's, none for the others.
+    /// The bud a row's own page is: an area's or a project's, none for the others.
     private static func ownPage(_ item: SidebarItem) -> UUID? {
-        if case .area(let id) = item { return id }
-        return nil
+        switch item {
+        case .area(let id), .project(let id): return id
+        case .today, .inbox, .calendar, .archive: return nil
+        }
     }
 
     /// The bar's title: the row's name, the folder's or the document's, or the page's with no row.
@@ -127,9 +132,8 @@ struct PhoneDayFace: View {
         case .row(.today): return "Today"
         case .row(.inbox): return "Inbox"
         case .row(.calendar): return "Calendar"
-        case .row(.projects): return "Projects"
         case .row(.archive): return "Archive"
-        case .row(.area(let id)), .bud(let id): return store.tree.bud(id).map { AreaRow($0).name } ?? ""
+        case .row(.area(let id)), .row(.project(let id)), .bud(let id): return store.tree.bud(id).map { AreaRow($0).name } ?? ""
         case .elsewhere:
             if let place = store.place { return place.rawValue }
             if let lens = store.lens { return lens.rawValue }

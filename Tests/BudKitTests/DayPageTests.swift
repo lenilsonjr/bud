@@ -294,7 +294,7 @@ final class DayPageStoreVaultTests: XCTestCase {
         XCTAssertEqual(store.shownDay, store.calendar.date(byAdding: .day, value: 1, to: store.today))
         XCTAssertEqual(store.railDay, store.shownDay)
         store.showToday()
-        store.show(.projects)
+        store.show(.inbox)
         XCTAssertEqual(store.railDay, store.today)
         store.stepRail(by: -1)
         XCTAssertEqual(store.railDay, store.calendar.date(byAdding: .day, value: -1, to: store.today))

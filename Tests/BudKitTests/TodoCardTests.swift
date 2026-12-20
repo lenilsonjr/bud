@@ -274,7 +274,7 @@ final class TodoCardStoreTests: XCTestCase {
         let store = BudStore(vault: vault)
         await store.reload()
         let todo = try XCTUnwrap(store.tree.walk(under: rootID).first { $0.text == "Pick a name" })
-        let roadmap = try XCTUnwrap(SidebarItem.areas(in: store.tree).first { $0.name == "Q4 roadmap" })
+        let roadmap = try XCTUnwrap(store.tree.children(of: rootID).first { $0.text == "Q4 roadmap" }.map(AreaRow.init))
         let calendar = Calendar.current
         let at = calendar.date(bySettingHour: 14, minute: 0, second: 0, of: store.now)!
         store.setWhen(todo.id, choosing: .time(at, minutes: 60))

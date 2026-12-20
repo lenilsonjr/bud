@@ -1,7 +1,7 @@
 import Foundation
 
-/// Where a dragged bud can land on the day face. Calendar and Projects take nothing, so they
-/// have no case: a drag over them shows no highlight.
+/// Where a dragged bud can land on the day face. Calendar takes nothing, so it has no case: a
+/// drag over it shows no highlight.
 public enum BudDropTarget: Hashable, Sendable {
     /// The Today row, Today's list and the day page around it. It plans a to-do, never an area,
     /// a project or a note.
@@ -39,9 +39,10 @@ public enum BudDrag {
         action(for: id, on: .today, in: tree, today: today, calendar: calendar) == .planToday
     }
 
-    /// Whether `bud` is an area: open, right under the root.
+    /// Whether `bud` is an area, or may become one: open, right under the root, no to-do. A
+    /// to-do there is a loose project, which a drop moves into an area.
     public static func isArea(_ bud: Bud) -> Bool {
-        bud.parent == rootID && !bud.isDone
+        bud.parent == rootID && !bud.isDone && !bud.isTodo
     }
 
     public static func action(for id: UUID, on target: BudDropTarget, in tree: Tree, today: Date, calendar: Calendar) -> BudDropAction? {

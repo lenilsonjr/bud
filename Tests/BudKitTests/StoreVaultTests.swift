@@ -13,6 +13,15 @@ final class StoreVaultTests: XCTestCase {
         return (store, vault)
     }
 
+    /// The same over the seed laid out in areas, as the sidebar reads a vault.
+    private func laidOut() async -> (BudStore, MemoryVault) {
+        let vault = MemoryVault(tree: Tree.sidebarSeed())
+        let store = BudStore(vault: vault)
+        await store.reload()
+        await store.started()
+        return (store, vault)
+    }
+
     private func titles(_ records: [BudRecord]) -> Set<String> { Set(records.map(\.title)) }
 
     /// Waits until `condition` holds, for up to two seconds, so a slow runner gets the time it
@@ -1364,7 +1373,7 @@ final class StoreVaultTests: XCTestCase {
     }
 
     func testRenamePageOpensAnAreaOnItsRowWithTheNameAsked() async throws {
-        let (store, _) = await loaded()
+        let (store, _) = await laidOut()
         let routines = try named("Routines", in: store)
         store.rename(page: routines.id)
         XCTAssertEqual(store.pageKind(routines.id), .area)
@@ -1375,15 +1384,16 @@ final class StoreVaultTests: XCTestCase {
     }
 
     func testRenamePageOpensAFolderAsItsListingWithTheNameAsked() async throws {
-        let (store, _) = await loaded()
+        let (store, _) = await laidOut()
         store.dayFace = true
         let newsletter = try named("Launch the newsletter", in: store)
+        let area = try named("Side project", in: store)
         store.addFolder("Drafts", under: newsletter.id)
         let drafts = try named("Drafts", in: store)
         store.rename(page: drafts.id)
         XCTAssertEqual(store.pageKind(drafts.id), .folder)
         XCTAssertTrue(store.isFolder(drafts.id))
-        XCTAssertEqual(store.opened, .area(newsletter.id))
+        XCTAssertEqual(store.opened, .area(area.id))
         XCTAssertEqual(store.page, drafts.id)
         XCTAssertNil(store.project)
         XCTAssertEqual(store.naming, drafts.id)
@@ -1823,7 +1833,7 @@ final class StoreVaultTests: XCTestCase {
 
     /// An area dragged above another keeps its place in the vault, and after a relaunch.
     func testAnAreaDroppedAboveAnotherKeepsItsPlace() async throws {
-        let (store, vault) = await loaded()
+        let (store, vault) = await laidOut()
         let areas = SidebarItem.areas(in: store.tree).map(\.id)
         let last = try XCTUnwrap(areas.last)
         XCTAssertTrue(store.drop(last, at: 0, in: areas))

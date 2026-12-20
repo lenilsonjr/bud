@@ -28,11 +28,12 @@ final class SortSnapshotTests: XCTestCase {
         let folder = try pictureFolder()
         let store = stillStore()
         store.dayFace = true
+        try Catalog.sidebarWorld(store)
         let areas = SidebarItem.areas(in: store.tree).map(\.id)
-        XCTAssertGreaterThanOrEqual(areas.count, 3)
+        XCTAssertGreaterThanOrEqual(areas.count, 2)
         for scheme in [ColorScheme.light, .dark] {
             let view = DaySidebar(store: store)
-                .environment(\.stillDropLine, StillDropLine(row: areas[2], edge: .above))
+                .environment(\.stillDropLine, StillDropLine(row: areas[1], edge: .above))
                 .frame(width: DaySidebar.width, height: 760)
             let data = try png(stillImage(view, scheme: scheme, scale: 2))
             let file = folder.appendingPathComponent("sidebar.drag-mac-\(scheme == .dark ? "dark" : "light").png")

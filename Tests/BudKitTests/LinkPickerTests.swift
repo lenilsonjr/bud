@@ -70,15 +70,15 @@ final class LinkPickerPlantTests: XCTestCase {
     }
 
     func testThePlantRowPlantsBesideThePageAndLinksIt() throws {
-        var tree = Tree.seed()
-        let outline = try XCTUnwrap(tree.buds.first { $0.text == "First issue outline" })
-        let newsletter = try XCTUnwrap(tree.buds.first { $0.text == "Launch the newsletter" })
+        var tree = Tree.sidebarSeed()
+        let outline = try XCTUnwrap(tree.buds.first { $0.text == "Launch the newsletter" })
+        let area = try XCTUnwrap(tree.buds.first { $0.text == "Side project" })
         let body = "Use the brief in [[contr"
         let picker = try XCTUnwrap(LinkPicker(typing: body))
         let folder = LinkPicker.folder(beside: outline.id, in: tree, kind: kind(in: tree))
-        XCTAssertEqual(folder, newsletter.id, "beside the page, in its area")
+        XCTAssertEqual(folder, area.id, "beside the page, in its area")
         let planted = tree.add(picker.query, todo: false, under: folder)
-        XCTAssertEqual(tree.parent(of: planted.id), newsletter.id)
+        XCTAssertEqual(tree.parent(of: planted.id), area.id)
         XCTAssertEqual(planted.text, "contr")
         let linked = picker.complete(body, with: LinkPicker.target(for: planted, in: tree))
         XCTAssertEqual(linked, "Use the brief in [[contr]]")
@@ -98,10 +98,10 @@ final class LinkPickerPlantTests: XCTestCase {
 @MainActor
 final class LinkPickerStoreTests: XCTestCase {
     func testThePlantRowsStorePathCreatesTheDocumentInTheOpenFolder() async throws {
-        let tree = Tree.seed()
+        let tree = Tree.sidebarSeed()
         let vault = MemoryVault(tree: tree)
         let store = BudStore(vault: vault, tree: tree, defaults: try freshDefaults())
-        let outline = try XCTUnwrap(store.tree.buds.first { $0.text == "First issue outline" })
+        let outline = try XCTUnwrap(store.tree.buds.first { $0.text == "Launch the newsletter" })
         let picker = try XCTUnwrap(LinkPicker(typing: "Use the brief in [[Contract template"))
         let folder = LinkPicker.folder(beside: outline.id, in: store.tree) { store.pageKind($0) }
         let planted = try XCTUnwrap(store.add(picker.query, todo: false, under: folder))
