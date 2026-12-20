@@ -78,11 +78,12 @@ final class IOSCatalogTests: XCTestCase {
         let room = try orient(.portrait)
         for scheme in [ColorScheme.light, .dark] {
             let suffix = scheme == .dark ? "dark" : "light"
-            for name in ["today", "inbox", "area"] {
+            for name in ["today", "inbox", "area", "sidebar"] {
                 let store = stillStore()
                 store.sidebar = SidebarVisibility(followsWindow: true)
                 store.dayFace = true
-                let area = try Catalog.newsletter(in: store).id
+                try Catalog.sidebarWorld(store)
+                let area = try XCTUnwrap(SidebarItem.areas(in: store.tree).first { $0.name == "Routines" }).id
                 switch name {
                 case "area":
                     store.add("Order the sticker proofs", todo: true, under: area)
@@ -97,7 +98,8 @@ final class IOSCatalogTests: XCTestCase {
                 flags.classic = false
                 let phone = Catalog.Window.phone
                 if Self.fits(phone.size, in: room) {
-                    let view = PhoneDayFace(store: store, atRows: .constant(false))
+                    // The sidebar's picture is the rows, the first screen.
+                    let view = PhoneDayFace(store: store, atRows: .constant(name == "sidebar"))
                         .environmentObject(flags)
                         .environment(\.compact, true)
                         .textRole(.body)
