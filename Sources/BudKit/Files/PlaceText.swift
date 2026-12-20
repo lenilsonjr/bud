@@ -27,9 +27,12 @@ public enum PlaceText {
         PlaceHeadText(title: "Trash", line: count == 0 ? nil : (count == 1 ? "1 bud" : "\(count) buds"))
     }
 
-    public static func archive(count: Int) -> PlaceHeadText {
-        PlaceHeadText(
-            title: "Archive", line: count == 0 ? nil : (count == 1 ? "1 finished chapter" : "\(count) finished chapters"))
+    /// The finished chapters and the archived areas, each counted while there is one.
+    public static func archive(chapters: Int, areas: Int = 0) -> PlaceHeadText {
+        var parts: [String] = []
+        if chapters > 0 { parts.append(chapters == 1 ? "1 finished chapter" : "\(chapters) finished chapters") }
+        if areas > 0 { parts.append(areas == 1 ? "1 area" : "\(areas) areas") }
+        return PlaceHeadText(title: "Archive", line: parts.isEmpty ? nil : parts.joined(separator: " · "))
     }
 
     // MARK: empty states
@@ -37,6 +40,9 @@ public enum PlaceText {
     public static let inboxEmpty = "Nothing in the Inbox."
     public static let trashEmpty = "The Trash is empty."
     public static let archiveEmpty = "No finished chapters yet."
+
+    /// The label over the archived areas, under the finished chapters.
+    public static let archivedAreas = "Areas"
 
     // MARK: the Inbox
 
@@ -66,7 +72,7 @@ public enum PlaceText {
     public static func trashCrumb(_ branch: TrashedBranch, in tree: Tree) -> String? {
         let parent = branch.head.parent
         guard parent != rootID else { return nil }
-        guard parent == inboxID || parent == warehouseID || tree.bud(parent) != nil else { return nil }
+        guard parent == inboxID || parent == warehouseID || parent == archiveID || tree.bud(parent) != nil else { return nil }
         return (tree.breadcrumb(of: parent) + [tree.title(of: parent)]).joined(separator: " › ")
     }
 
@@ -158,6 +164,8 @@ public enum ArchiveMenuItem: Hashable, Sendable {
     case open
     /// Back to the area it came from, named when the tree knows it.
     case reopen(area: String?)
+    /// An archived area back to the top level.
+    case restore
     case copyLink
     /// An item of the bud menu, as every other row carries it.
     case bud(BudMenuItem)
@@ -169,6 +177,9 @@ public enum ArchiveMenuItem: Hashable, Sendable {
 /// another Move to Trash. `budItems` is `BudMenuModel.items` for the chapter; its Open, its
 /// state items and its Trash are this menu's own.
 public enum ArchiveMenuModel {
+    /// An archived area's menu: Open, Restore, Copy link, then after a line Move to Trash.
+    public static let areaItems: [ArchiveMenuItem] = [.open, .restore, .copyLink, .trash]
+
     public static func items(area: String?, budItems: [BudMenuItem] = []) -> [ArchiveMenuItem] {
         let skipped: Set<BudMenuItem> = [.open, .openAsFile, .close, .reopen, .trash]
         return [.open, .reopen(area: area), .copyLink] + budItems.filter { !skipped.contains($0) }.map(ArchiveMenuItem.bud)
@@ -190,6 +201,7 @@ extension ArchiveMenuItem: MenuLabeled {
         case .open: return .open
         case .reopen(let area):
             return MenuLabel(title: area.map { "Reopen in \($0)" } ?? "Reopen", symbol: "arrow.counterclockwise")
+        case .restore: return MenuLabel(title: "Restore", symbol: "arrow.uturn.backward")
         case .copyLink: return MenuLabel(title: "Copy link", symbol: "link")
         case .bud(let item): return item.label
         case .trash: return MenuLabel(title: "Move to Trash", symbol: "trash")
@@ -204,6 +216,7 @@ extension ArchiveMenuItem: MenuLabeled {
         switch self {
         case .open: return .choose
         case .reopen: return .reopenInArea
+        case .restore: return nil
         case .copyLink: return .copyLink
         case .bud(let item): return item == .moveTo ? .moveTo : nil
         case .trash: return .trash

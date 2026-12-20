@@ -22,8 +22,8 @@ public enum BudDropAction: Hashable, Sendable {
     case unschedule
     /// It moves under the place, its branch with it.
     case move(under: UUID)
-    /// It closes, and what is open inside with it, and moves to the top level, so it shows as a
-    /// finished chapter.
+    /// A to-do closes, and what is open inside with it, and moves to the top level, so it shows
+    /// as a finished chapter. An area moves into the Archive place with everything inside it.
     case archive
     case close
     case reopen
@@ -61,6 +61,9 @@ public enum BudDrag {
                   !tree.ancestors(of: place).contains(id) else { return nil }
             return .move(under: place)
         case .archive:
+            // Nothing in the Archive place files again: it is there already.
+            guard !tree.isInArchive(id) else { return nil }
+            if isArea(bud) { return .archive }
             guard bud.isTodo, !(bud.isDone && bud.parent == rootID) else { return nil }
             return .archive
         case .board(let project, let done):

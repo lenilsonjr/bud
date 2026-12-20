@@ -144,7 +144,7 @@ final class BudMenuModelTests: XCTestCase {
     func testAnAreaOnTheSidebar() {
         XCTAssertEqual(
             items(newsletter, kind: .area, at: BudMenuPlace(dayFace: true)),
-            [.open, .rename, .chooseEmoji, .makeTodo, .addInside, .newProject, .moveTo, .tag, .keepAsTemplate, .trash])
+            [.open, .rename, .chooseEmoji, .makeTodo, .addInside, .newProject, .moveTo, .tag, .keepAsTemplate, .archive, .trash])
     }
 
     func testAnArchivedThreadReopensButIsNotArchivedAgain() {

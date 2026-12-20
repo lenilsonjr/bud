@@ -657,10 +657,11 @@ public actor MemoryVault: Vault {
         return id
     }
 
-    /// The parent a path names: nil is Everything; the Inbox, the Warehouse and every bud are themselves.
+    /// The parent a path names: nil is Everything; the Inbox, the Warehouse, the Archive and every
+    /// bud are themselves.
     private func parentID(_ path: String?) throws -> UUID {
         guard let path else { return rootID }
-        guard let id = resolve(path), [rootID, inboxID, warehouseID].contains(id) || tree.bud(id) != nil else {
+        guard let id = resolve(path), placeIDs.contains(id) || tree.bud(id) != nil else {
             throw VaultError.notFound(path)
         }
         return id

@@ -178,7 +178,10 @@ struct AreaPage: View {
             if !crumbs.isEmpty {
                 HStack(spacing: 6) {
                     ForEach(Array(crumbs), id: \.self) { crumb in
-                        Button(store.tree.bud(crumb).map { AreaRow($0).name } ?? "") { store.openAsFile(crumb) }
+                        // An archived area's page leads back to the Archive.
+                        Button(crumb == archiveID ? store.tree.title(of: crumb) : store.tree.bud(crumb).map { AreaRow($0).name } ?? "") {
+                            if crumb == archiveID { store.openArchive() } else { store.openAsFile(crumb) }
+                        }
                             .buttonStyle(.plain)
                             .textRole(.label)
                             .foregroundStyle(Theme.text2)

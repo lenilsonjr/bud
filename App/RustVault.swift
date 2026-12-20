@@ -34,6 +34,7 @@ final class RustVault: BudKit.Vault {
 
     var inboxPath: String { "Inbox" }
     var warehousePath: String { "Warehouse" }
+    var archivePath: String { "Archive" }
 
     /// A bud that is only a folder gets its file on its first edit.
     func pathAfterEdit(_ path: String) -> String { path.hasSuffix(".md") ? path : path + ".md" }
@@ -197,7 +198,9 @@ final class RustVault: BudKit.Vault {
         for record in records where record.place != .trash {
             let inInbox = record.parent == nil ? record.place == .inbox : record.parent == inboxID.uuidString
             let inWarehouse = record.parent == nil ? record.place == .warehouse : record.parent == warehouseID.uuidString
-            let parent = inInbox ? inboxPath : inWarehouse ? warehousePath : record.parent.flatMap { planted[$0] }
+            let inArchive = record.parent == nil ? record.place == .archive : record.parent == archiveID.uuidString
+            let parent = inInbox ? inboxPath : inWarehouse ? warehousePath : inArchive ? archivePath
+                : record.parent.flatMap { planted[$0] }
             do {
                 let path = try core.create(
                     parent: parent, title: record.title, kind: record.kind == .todo ? .todo : .note, source: record.source
