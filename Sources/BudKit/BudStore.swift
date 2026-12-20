@@ -382,7 +382,6 @@ public final class BudStore: ObservableObject {
     @Published public internal(set) var triggers: [Trigger] = [] {
         didSet {
             repeatIndex = RepeatIndex(triggers)
-            projectCache = nil
         }
     }
     /// The rule of every running repeat, read again whenever the triggers change.
@@ -1229,7 +1228,6 @@ public final class BudStore: ObservableObject {
         if railStart == day { railStart = nil }
         dayCache = nil
         railCache = nil
-        projectCache = nil
         pullCache = nil
         refreshLens()
         // A read still on its way for the day before is overtaken, so it reads again.
