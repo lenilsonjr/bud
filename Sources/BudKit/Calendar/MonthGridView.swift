@@ -161,10 +161,17 @@ struct MonthGridView: View {
             if room > 0 {
                 Color.clear.frame(width: 1, height: CGFloat(room) * Self.laneHeight)
             }
-            if form != .lines {
-                narrow(form, row: row, column: column)
-            } else {
+            switch form {
+            case .lines:
                 lines(items: items, events: events, more: more, day: day.date, moving: moving, movingEvent: movingEvent, landing: landing, eventLanding: eventLanding, size: size)
+            case .dots(let count):
+                dots(count, row: row, column: column)
+            case .count(let count):
+                Text("\(count)")
+                    .textRole(.caption)
+                    .foregroundStyle(Theme.text3)
+                    .padding(.horizontal, 2)
+                    .accessibilityLabel("\(count) items")
             }
             Spacer(minLength: 0)
         }
@@ -221,31 +228,20 @@ struct MonthGridView: View {
         }
     }
 
-    /// A narrow cell's buds and events: a dot each in its thread's or calendar's colour, the
-    /// ones the lanes have no room for in the quiet tone, or their count.
-    @ViewBuilder private func narrow(_ form: MonthCellForm, row: Int, column: Int) -> some View {
-        switch form {
-        case .lines:
-            EmptyView()
-        case .dots(let count):
-            let tones = dotTones(row: row, column: column)
-            HStack(spacing: 3) {
-                ForEach(0..<count, id: \.self) { index in
-                    Circle()
-                        .fill(index < tones.count ? tones[index] : Theme.text3)
-                        .frame(width: 6, height: 6)
-                }
+    /// A narrow cell's buds and events, one to three: a dot each in its thread's or calendar's
+    /// colour, the ones the lanes have no room for in the quiet tone.
+    private func dots(_ count: Int, row: Int, column: Int) -> some View {
+        let tones = dotTones(row: row, column: column)
+        return HStack(spacing: 3) {
+            ForEach(0..<count, id: \.self) { index in
+                Circle()
+                    .fill(index < tones.count ? tones[index] : Theme.text3)
+                    .frame(width: 6, height: 6)
             }
-            .padding(.horizontal, 2)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(count == 1 ? "One item" : "\(count) items")
-        case .count(let count):
-            Text("\(count)")
-                .textRole(.caption)
-                .foregroundStyle(Theme.text3)
-                .padding(.horizontal, 2)
-                .accessibilityLabel("\(count) items")
         }
+        .padding(.horizontal, 2)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(count == 1 ? "One item" : "\(count) items")
     }
 
     /// The colours of a cell's dots: its events', then its buds'.
