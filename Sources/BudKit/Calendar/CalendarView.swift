@@ -144,13 +144,13 @@ struct CalendarView: View {
             }
     }
 
-    /// The phone's first row: the title, smaller and shrinking to fit, the custom range's
+    /// The phone's first row: the title, smaller, the day's written short, and shrinking to fit, the custom range's
     /// length beside it, then the arrows, Today and New to-do at the row's end.
     private var compactTitleRow: some View {
         let range = store.calendarState.range
         let controls = CalendarPhone.titleRow(for: range)
         return HStack(spacing: 6) {
-            Text(store.calendarTitle)
+            Text(store.calendarPhoneTitle)
                 .textStyle(TextStyle(typeface: .display, size: 20, weight: 500))
                 .foregroundStyle(Theme.text)
                 .lineLimit(1)
