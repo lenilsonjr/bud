@@ -14,6 +14,8 @@ struct ArchivePage: View {
     var body: some View {
         let threads = store.tree.archived()
         let areas = store.tree.archivedAreas()
+        // One walk for every row's count, as a vault of thousands of buds needs.
+        let inside = store.tree.insideCounts(of: threads.map(\.id) + areas.map(\.id))
         PlacePage(title: "Archive", store: store) {
             PlaceHead(PlaceText.archive(chapters: threads.count, areas: areas.count))
             if threads.isEmpty, areas.isEmpty {
@@ -24,7 +26,7 @@ struct ArchivePage: View {
             if !threads.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(threads) { thread in
-                        row(thread)
+                        row(thread, inside: inside[thread.id] ?? 0)
                     }
                 }
             }
@@ -37,7 +39,7 @@ struct ArchivePage: View {
                         .padding(.top, threads.isEmpty ? 0 : 12)
                         .padding(.bottom, 6)
                     ForEach(areas) { area in
-                        areaRow(area)
+                        areaRow(area, inside: inside[area.id] ?? 0)
                     }
                 }
             }
@@ -46,8 +48,7 @@ struct ArchivePage: View {
 
     /// An archived area: its emoji or the area's glyph, its name, and on the Mac how much is
     /// inside. A tap opens its page, as a folder's.
-    private func areaRow(_ area: Bud) -> some View {
-        let inside = store.tree.descendants(of: area.id).count
+    private func areaRow(_ area: Bud, inside: Int) -> some View {
         let row = AreaRow(area)
         return HStack(alignment: .center, spacing: 12) {
             BudMarkView(mark: BudMark.of(emoji: row.emoji, kind: .area))
@@ -68,8 +69,7 @@ struct ArchivePage: View {
         .contextMenu { ArchivedAreaMenuItems(id: area.id, store: store) }
     }
 
-    private func row(_ thread: Bud) -> some View {
-        let inside = store.tree.descendants(of: thread.id).count
+    private func row(_ thread: Bud, inside: Int) -> some View {
         let lede = store.tree.lede(of: thread.id)
         let facts = PlaceText.archiveFacts(of: thread, in: store.tree, calendar: store.calendar)
         let caption = PlaceText.archiveCaption(area: facts.area, closed: facts.closed, inside: inside, compact: compact)
