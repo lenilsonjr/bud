@@ -137,6 +137,31 @@ public struct CalendarDays: Equatable, Sendable {
         )
     }
 
+    /// `count` days from the one holding `start`, at least one, with nothing placed: the heads
+    /// of a run of days.
+    public static func days(from start: Date, count: Int, now: Date, calendar: Calendar = .current) -> [Day] {
+        let first = calendar.startOfDay(for: start)
+        let today = calendar.startOfDay(for: now)
+        let symbols = calendar.shortWeekdaySymbols
+        return (0..<max(1, count)).map { index in
+            let date = calendar.date(byAdding: .day, value: index, to: first) ?? first
+            return Day(
+                date: date,
+                number: calendar.component(.day, from: date),
+                weekday: symbols[calendar.component(.weekday, from: date) - 1].uppercased(),
+                isToday: date == today,
+                isWeekend: calendar.isDateInWeekend(date)
+            )
+        }
+    }
+
+    /// The seven days of the week holding `date`, from the calendar's first weekday, with nothing
+    /// placed: the phone's week strip, which draws only their heads.
+    public static func weekDays(containing date: Date, now: Date, calendar: Calendar = .current) -> [Day] {
+        let start = calendar.dateInterval(of: .weekOfYear, for: date)?.start ?? calendar.startOfDay(for: date)
+        return days(from: start, count: 7, now: now, calendar: calendar)
+    }
+
     /// `count` days from the one holding `start`, with the entries the state shows placed and
     /// the events beside them, in `hours` or wider to hold them.
     public init(
@@ -148,19 +173,8 @@ public struct CalendarDays: Equatable, Sendable {
         hoursAsked = asked
         let count = max(1, count)
         let first = calendar.startOfDay(for: start)
+        let days = Self.days(from: first, count: count, now: now, calendar: calendar)
         let today = calendar.startOfDay(for: now)
-        let symbols = calendar.shortWeekdaySymbols
-        var days: [Day] = []
-        for index in 0..<count {
-            let date = calendar.date(byAdding: .day, value: index, to: first) ?? first
-            days.append(Day(
-                date: date,
-                number: calendar.component(.day, from: date),
-                weekday: symbols[calendar.component(.weekday, from: date) - 1].uppercased(),
-                isToday: date == today,
-                isWeekend: calendar.isDateInWeekend(date)
-            ))
-        }
         self.days = days
         let last = days[count - 1].date
         func column(of day: Date) -> Int? {
@@ -348,6 +362,11 @@ extension BudStore {
             containing: calendarFocus, now: now, entries: CalendarEntry.all(in: tree, calendar: calendar, repeating: repeatIndex.todos), state: calendarState,
             events: shownCalendarEvents, hours: dayHours, calendar: calendar
         )
+    }
+
+    /// The seven days of the week on show, nothing placed: the phone's strip over the day.
+    public var weekDays: [CalendarDays.Day] {
+        CalendarDays.weekDays(containing: calendarFocus, now: now, calendar: calendar)
     }
 
     /// The week on show with its buds placed.

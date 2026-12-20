@@ -36,20 +36,9 @@ struct WeekView: View {
         HStack(spacing: 0) {
             Color.clear.frame(width: Self.gutter)
             ForEach(plan.days, id: \.date) { day in
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(day.weekday)
-                        .textStyle(TextStyle(typeface: .text, size: 10, weight: 700, tracking: 1.2))
-                        .foregroundStyle(day.isToday ? Theme.leaf : Theme.text3)
-                    Text("\(day.number)")
-                        .textStyle(TextStyle(typeface: .text, size: 14, weight: 600))
-                        .foregroundStyle(day.isToday ? Theme.onLeaf : Theme.text)
-                        .frame(width: 24, height: 24)
-                        .background(day.isToday ? Theme.leaf : .clear, in: Circle())
-                }
-                .padding(.horizontal, 10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel(day.isToday ? "Today, \(day.weekday) \(day.number)" : "\(day.weekday) \(day.number)")
+                DayHead(day: day)
+                    .padding(.horizontal, 10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .frame(height: Self.headHeight)
@@ -132,17 +121,41 @@ struct WeekView: View {
     }
 }
 
-/// The week on a phone: the seven days across the width, as the week's heads draw them, today's
-/// number in the leaf circle and the chosen day's on the leaf's fill; under the strip the chosen
-/// day, its all-day row and its hours, as the day draws them. A tap on a day chooses it.
+/// A day's head over its column: the weekday's letters and the number, today's in the leaf
+/// circle. Chosen, as the phone's strip marks the day under it, the number sits on the leaf's
+/// fill and line.
+struct DayHead: View {
+    let day: CalendarDays.Day
+    var chosen = false
+    var alignment: HorizontalAlignment = .leading
+
+    var body: some View {
+        VStack(alignment: alignment, spacing: 1) {
+            Text(day.weekday)
+                .textStyle(TextStyle(typeface: .text, size: 10, weight: 700, tracking: 1.2))
+                .foregroundStyle(day.isToday ? Theme.leaf : Theme.text3)
+            Text("\(day.number)")
+                .textStyle(TextStyle(typeface: .text, size: 14, weight: 600))
+                .foregroundStyle(day.isToday ? Theme.onLeaf : Theme.text)
+                .frame(width: 24, height: 24)
+                .background(day.isToday ? Theme.leaf : chosen ? Theme.leafFill : .clear, in: Circle())
+                .overlay { if chosen && !day.isToday { Circle().stroke(Theme.leafLine, lineWidth: 1) } }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(day.isToday ? "Today, \(day.weekday) \(day.number)" : "\(day.weekday) \(day.number)")
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+}
+
+/// The week on a phone: the seven days across the width, each with its head as the week draws
+/// it, the chosen one marked; under the strip the chosen day, its all-day row and its hours, as
+/// the day draws them. A tap on a day chooses it.
 struct PhoneWeekView: View {
-    /// The week on show, for its seven days.
-    let week: CalendarDays
+    /// The week's seven days, for their heads; nothing placed.
+    let days: [CalendarDays.Day]
     /// The chosen day with its buds placed.
     let day: CalendarDays
     @ObservedObject var store: BudStore
-
-    static let stripHeight: CGFloat = 56
 
     var body: some View {
         VStack(spacing: 0) {
@@ -153,34 +166,19 @@ struct PhoneWeekView: View {
         .accessibilityIdentifier("calendar-week")
     }
 
-    private var chosen: Date? { day.days.first?.date }
-
     private var strip: some View {
-        HStack(spacing: 0) {
-            ForEach(week.days, id: \.date) { item in
-                let isChosen = item.date == chosen
+        let chosen = day.days.first?.date
+        return HStack(spacing: 0) {
+            ForEach(days, id: \.date) { item in
                 Button { store.chooseCalendarDay(item.date) } label: {
-                    VStack(spacing: 2) {
-                        Text(item.weekday)
-                            .textStyle(TextStyle(typeface: .text, size: 10, weight: 700, tracking: 1.2))
-                            .foregroundStyle(item.isToday ? Theme.leaf : Theme.text3)
-                        Text("\(item.number)")
-                            .textStyle(TextStyle(typeface: .text, size: 14, weight: 600))
-                            .foregroundStyle(item.isToday ? Theme.onLeaf : Theme.text)
-                            .frame(width: 28, height: 28)
-                            .background(item.isToday ? Theme.leaf : isChosen ? Theme.leafFill : .clear, in: Circle())
-                            .overlay { if isChosen && !item.isToday { Circle().stroke(Theme.leafLine, lineWidth: 1) } }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .contentShape(Rectangle())
+                    DayHead(day: item, chosen: item.date == chosen, alignment: .center)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(item.isToday ? "Today, \(item.weekday) \(item.number)" : "\(item.weekday) \(item.number)")
-                .accessibilityAddTraits(isChosen ? .isSelected : [])
             }
         }
-        .frame(height: Self.stripHeight)
+        .frame(height: WeekView.headHeight)
         .overlay(alignment: .bottom) { Theme.line.frame(height: 1) }
     }
 }
