@@ -3615,37 +3615,42 @@ extension BudStore {
     }
 
     /// Archive, from the Archive row or the bud menu: a to-do with open to-dos inside asks first,
-    /// through the Close branch dialog, whether they close with it; any other files at once.
-    /// Returns whether it was filed now.
-    /// An area moves into the Archive place at once, with everything inside it as it is.
+    /// through the Close branch dialog, whether they close with it; anything else, an area
+    /// among them, is archived at once. Only what a drop on the Archive row takes: nothing
+    /// already in the Archive. Returns whether it was archived now.
     @discardableResult
     public func fileInArchive(_ id: UUID) -> Bool {
-        // Only what a drop on the Archive row takes: nothing already in the Archive.
         guard let bud = tree.bud(id), BudDrag.action(for: id, on: .archive, in: tree, today: today, calendar: calendar) == .archive
         else { return false }
-        if BudDrag.isArea(bud) { return archiveArea(id) }
-        if tree.openCount(under: id) > 0 {
+        if !BudDrag.isArea(bud), tree.openCount(under: id) > 0 {
             modal = .archiveBranch(id: id)
             return false
         }
-        archive(id, cascade: false)
-        return true
+        return archive(id, cascade: false)
     }
 
-    /// Files a to-do in the Archive: it closes, and with `cascade` every open to-do under it,
-    /// and moves to the top level, where a closed thread is a finished chapter. Undo reopens
-    /// exactly the ones that closed and puts it back where it was.
-    /// An area moves into the Archive place instead, as `archiveArea` does.
-    public func archive(_ id: UUID, cascade: Bool) {
-        guard let bud = tree.bud(id) else { return }
+    /// Archives a bud, the one place that tells an area from a to-do. An area moves, with
+    /// everything inside it as it is, into the Archive place; once the vault has taken the
+    /// move, the toast "Archived" offers to put it back at the top level where it stood. A
+    /// to-do closes, and with `cascade` every open to-do under it, and moves to the top level,
+    /// where a closed thread is a finished chapter; Undo reopens exactly the ones that closed
+    /// and puts it back where it was. False when nothing moved.
+    @discardableResult
+    public func archive(_ id: UUID, cascade: Bool) -> Bool {
+        guard let bud = tree.bud(id) else { return false }
         if BudDrag.isArea(bud) {
-            archiveArea(id)
-            return
+            let name = AreaRow(bud).name
+            let before = tree.orders(under: rootID)
+            return put(id, under: archiveID) { [self] in
+                toasts.show(Undoable(message: "Archived \(name)") { [weak self] in
+                    Task { @MainActor in self?.unarchive(id, orders: before) }
+                })
+            }
         }
         let from = bud.parent
         let filed = ChapterCloses.Close(closed: today, area: area(of: id))
         // A done bud brought to the top level is filed by the move, with its area.
-        if from != rootID { guard put(id, under: rootID) else { return } }
+        if from != rootID { guard put(id, under: rootID) else { return false } }
         var closed = tree
         let changed = closed.close(id, cascade: cascade)
         // A chapter already in the Archive keeps its close: nothing is written for Undo to take back.
@@ -3655,21 +3660,6 @@ extension BudStore {
                 self?.set(.open, on: changed)
                 if from != rootID { self?.put(id, under: from) }
             }
-        })
-    }
-
-    /// Moves an area, with everything inside it, into the Archive place, through the same move
-    /// as any other, with the toast "Archived" and an Undo that puts it back at the top level
-    /// where it stood. Nothing closes: what is open inside stays open. False for anything that
-    /// is no area.
-    @discardableResult
-    func archiveArea(_ id: UUID) -> Bool {
-        guard let bud = tree.bud(id), BudDrag.isArea(bud) else { return false }
-        let name = AreaRow(bud).name
-        let before = tree.orders(under: rootID)
-        guard put(id, under: archiveID) else { return false }
-        toasts.show(Undoable(message: "Archived \(name)") { [weak self] in
-            Task { @MainActor in self?.unarchive(id, orders: before) }
         })
         return true
     }
@@ -3681,17 +3671,19 @@ extension BudStore {
     }
 
     /// Restore, from the Archive page: an archived area moves back to the top level, with what
-    /// is inside it, with the toast "Restored" and an Undo that archives it again.
+    /// is inside it; once the vault has taken the move, the toast "Restored" offers to archive
+    /// it again.
     public func restoreFromArchive(_ id: UUID) {
         guard let bud = tree.bud(id), bud.parent == archiveID else { return }
         let name = AreaRow(bud).name
-        guard put(id, under: rootID) else { return }
-        toasts.show(Undoable(message: "Restored \(name)") { [weak self] in
-            Task { @MainActor in
-                guard let self, self.tree.bud(id)?.parent == rootID else { return }
-                self.put(id, under: archiveID)
-            }
-        })
+        put(id, under: rootID) { [self] in
+            toasts.show(Undoable(message: "Restored \(name)") { [weak self] in
+                Task { @MainActor in
+                    guard let self, self.tree.bud(id)?.parent == rootID else { return }
+                    self.put(id, under: archiveID)
+                }
+            })
+        }
     }
 }
 
