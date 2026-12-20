@@ -200,10 +200,20 @@ enum Catalog {
             },
             // The Calendar's Day view with the whole day chosen in Settings, opened at the now
             // line's hour.
-            Screen(surface: "calendar", state: "day-whole", shots: Shot.both([.mac])) { store in
+            Screen(surface: "calendar", state: "day-whole", shots: Shot.both([.mac]) + Shot.light([.phone])) { store in
                 store.flags.dayHours = .whole
                 store.surface = .calendar
                 store.calendarState = CalendarState(range: .day)
+            },
+            // The week on a phone: the seven days across the width over the chosen day's hours.
+            Screen(surface: "calendar", state: "week", shots: Shot.light([.phone])) { store in
+                store.surface = .calendar
+                store.calendarState = CalendarState(range: .week)
+            },
+            // The month on a phone: seven narrow columns, each cell's buds as dots or a count.
+            Screen(surface: "calendar", state: "month", shots: Shot.light([.phone])) { store in
+                store.surface = .calendar
+                store.calendarState = CalendarState(range: .month)
             },
             Screen(surface: "modal", state: "capture", shots: Shot.both([.mac]) + Shot.light([.phone])) { store in
                 store.modal = .capture
