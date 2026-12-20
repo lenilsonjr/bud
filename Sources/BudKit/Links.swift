@@ -233,10 +233,12 @@ public struct LinkedLine: Hashable, Sendable, Identifiable {
 }
 
 extension Tree {
-    /// Where a bud lives, as a row under it shows: its folders under Everything, or under the Inbox.
+    /// Where a bud lives, as a row under it shows: its folders under Everything, under the Inbox,
+    /// or under the Archive, as its crumb reads.
     public func trail(of id: UUID) -> [String] {
         let above = breadcrumb(of: id)
-        return ancestors(of: id).contains(inboxID) ? above : ["Everything"] + above
+        let places = ancestors(of: id)
+        return places.contains(inboxID) || places.contains(archiveID) ? above : ["Everything"] + above
     }
 
     /// The bodies that change when bud `id` is renamed to `title`: every link the rename would
