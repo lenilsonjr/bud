@@ -2105,7 +2105,7 @@ public final class BudStore: ObservableObject {
         }) { [self] vault in try await vault.clearOrder(under: parentPath(parent)) }
     }
 
-    /// How a folder sorts what it holds, kept in its own frontmatter, with a toast that offers to
+    /// How a folder sorts what it holds, kept by the vault beside the files, with a toast that offers to
     /// put it back. Leaving Manual takes the level's numbers off, as `sortByName` does, and the
     /// Undo puts them back too. Choosing the sort the folder shows already writes nothing.
     public func setSort(_ folder: UUID, _ sort: FolderSort) {

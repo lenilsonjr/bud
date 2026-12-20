@@ -159,8 +159,8 @@ public struct AreaListing: Hashable, Sendable {
     }
 
     /// Whether a bud is a folder: an area, one made as a folder here, or one the vault says is
-    /// a folder (`Bud.folder`): no file of its own, or a file the app made for it, which keeps
-    /// the folder's mark. A file the person made is a document, whatever it holds, so its text
+    /// a folder (`Bud.folder`): no file of its own, or a file the app made for it, which the
+    /// vault keeps a folder. A file the person made is a document, whatever it holds, so its text
     /// stays editable.
     public static func isFolder(_ bud: Bud, made: Bool) -> Bool {
         bud.parent == rootID || made || bud.folder
