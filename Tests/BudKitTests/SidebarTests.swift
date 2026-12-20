@@ -74,14 +74,14 @@ final class SidebarTests: XCTestCase {
     func testABudOpensInTheAreaItLivesIn() throws {
         let area = try XCTUnwrap(seed.children(of: rootID).first { seed.hasChildren($0.id) })
         let child = try XCTUnwrap(seed.children(of: area.id).first)
-        XCTAssertEqual(SidebarItem.area(containing: area.id, in: seed), area.id)
-        XCTAssertEqual(SidebarItem.area(containing: child.id, in: seed), area.id)
+        XCTAssertEqual(SidebarItem.row(for: area.id, in: seed)?.top.id, area.id)
+        XCTAssertEqual(SidebarItem.row(for: child.id, in: seed)?.top.id, area.id)
         for deep in seed.walk(under: child.id) {
-            XCTAssertEqual(SidebarItem.area(containing: deep.id, in: seed), area.id)
+            XCTAssertEqual(SidebarItem.row(for: deep.id, in: seed)?.top.id, area.id)
         }
-        XCTAssertNil(SidebarItem.area(containing: rootID, in: seed))
-        XCTAssertNil(SidebarItem.area(containing: UUID(), in: seed))
-        if let inboxed = seed.inbox().first { XCTAssertNil(SidebarItem.area(containing: inboxed.id, in: seed)) }
+        XCTAssertNil(SidebarItem.row(for: rootID, in: seed))
+        XCTAssertNil(SidebarItem.row(for: UUID(), in: seed))
+        if let inboxed = seed.inbox().first { XCTAssertNil(SidebarItem.row(for: inboxed.id, in: seed)) }
     }
 }
 
