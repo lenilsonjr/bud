@@ -176,3 +176,62 @@ fn a_move_and_a_sort_choice_write_no_file() {
     assert_eq!(fingerprint(dir.path()), before);
     assert_eq!(times(dir.path()), before_times);
 }
+
+#[test]
+fn a_rename_outside_the_app_keeps_the_arrangement() {
+    let dir = tempfile::tempdir().unwrap();
+    let index = tempfile::tempdir().unwrap();
+    write_vault(dir.path());
+    let mut vault = open(dir.path(), index.path());
+    let level = ["Issues/Third.md", "Issues/First.md"].map(String::from);
+    vault.reorder(&level, Some("Issues.md")).unwrap();
+    vault.set_sort("Issues/Proofs.md", Some("oldest")).unwrap();
+    let before = arrangement(&vault);
+
+    // Another program renames the area with its folder, and a note on its own.
+    let root = dir.path();
+    std::fs::rename(root.join("Issues.md"), root.join("Topics.md")).unwrap();
+    std::fs::rename(root.join("Issues"), root.join("Topics")).unwrap();
+    std::fs::rename(root.join("Readers.md"), root.join("Letters.md")).unwrap();
+    vault.rescan().unwrap();
+
+    let renamed = |path: &str| {
+        path.replacen("Issues", "Topics", 1)
+            .replacen("Readers", "Letters", 1)
+    };
+    let expected: BTreeMap<_, _> = before
+        .into_iter()
+        .map(|(path, arranged)| (renamed(&path), arranged))
+        .collect();
+    assert_eq!(arrangement(&vault), expected);
+    // A sync after it keeps it too.
+    vault.sync().unwrap();
+    assert_eq!(arrangement(&vault), expected);
+}
+
+#[test]
+fn a_folder_whose_file_is_deleted_outside_is_no_folder_for_the_next_note() {
+    let dir = tempfile::tempdir().unwrap();
+    let index = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("Plans")).unwrap();
+    std::fs::write(dir.path().join("Plans/Spring.md"), "Spring\n").unwrap();
+    let mut vault = open(dir.path(), index.path());
+    vault.sync().unwrap();
+    // The app gives the folder a file: it stays a folder.
+    vault.set_emoji("Plans", Some("🌱")).unwrap();
+    assert!(vault.bud("Plans.md").unwrap().unwrap().folder);
+    vault.sync().unwrap();
+
+    // The person deletes that file in another program, then writes a note by that name.
+    std::fs::remove_file(dir.path().join("Plans.md")).unwrap();
+    vault.rescan().unwrap();
+    vault.sync().unwrap();
+    assert!(
+        vault.bud("Plans").unwrap().unwrap().folder,
+        "no file: a folder"
+    );
+    std::fs::write(dir.path().join("Plans.md"), "What the spring holds.\n").unwrap();
+    vault.rescan().unwrap();
+    vault.sync().unwrap();
+    assert!(!vault.bud("Plans.md").unwrap().unwrap().folder);
+}

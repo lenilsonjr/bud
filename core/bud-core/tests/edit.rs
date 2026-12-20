@@ -982,23 +982,42 @@ fn clear_order_takes_the_numbers_off_and_writes_no_file() {
 }
 
 #[test]
-fn a_content_edit_drops_the_old_keys_and_keeps_the_place() {
+fn a_content_edit_leaves_the_old_keys_as_they_are_and_keeps_the_place() {
     let (mut vault, dir, _index) = vault_with(&LEVEL);
     vault
         .set_state("Studio/Paper.md", Some(State::Done))
         .unwrap();
+    // A device that still reads the keys keeps reading them.
     assert_eq!(
         read(dir.path(), "Studio/Paper.md"),
-        "---\n# kept\nsource: phone\nstate: done\n---\nPaper body\n"
+        "---\n# kept\norder: 2\nsource: phone\nstate: done\n---\nPaper body\n"
     );
     vault.set_body("Studio/Ink.md", "Ink, again\n").unwrap();
     assert_eq!(
         read(dir.path(), "Studio/Ink.md"),
-        "---\ntags: [print]\n---\nInk, again\n"
+        "---\ntags: [print]\norder: 1\n---\nInk, again\n"
     );
     assert_eq!(order(&vault, "Studio/Ink.md"), Some(1));
     assert_eq!(order(&vault, "Studio/Paper.md"), Some(2));
+    // Read once: taking the numbers off sticks through the edits and a rescan.
+    vault.clear_order(Some("Studio.md"), None).unwrap();
+    vault
+        .set_body("Studio/Ink.md", "Ink, a third time\n")
+        .unwrap();
+    vault.rescan().unwrap();
+    assert_eq!(order(&vault, "Studio/Ink.md"), None);
     assert_matches_rescan(&mut vault);
+}
+
+#[test]
+fn reorder_skips_a_file_deleted_outside_since_the_last_scan() {
+    let (mut vault, dir, _index) = vault_with(&LEVEL);
+    std::fs::remove_file(dir.path().join("Studio/Glue.md")).unwrap();
+    let paths = ["Studio/Glue.md", "Studio/Paper.md", "Studio/Ink.md"].map(String::from);
+    vault.reorder(&paths, Some("Studio.md")).unwrap();
+    assert_eq!(order(&vault, "Studio/Paper.md"), Some(1));
+    assert_eq!(order(&vault, "Studio/Ink.md"), Some(2));
+    vault.set_sort("Studio/Glue.md", Some("newest")).unwrap();
 }
 
 #[test]

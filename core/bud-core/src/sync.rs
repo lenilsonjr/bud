@@ -664,6 +664,14 @@ impl Tree {
         self.meta(node)?.insert(KIND, FOLDER).map_err(tree_fail)
     }
 
+    /// A document again: the folder mark goes.
+    fn set_document(&self, node: TreeID) -> Result<()> {
+        if !self.is_folder(node) {
+            return Ok(());
+        }
+        self.meta(node)?.delete(KIND).map_err(tree_fail)
+    }
+
     fn sort(&self, node: TreeID) -> Option<String> {
         text_of(self.meta(node).ok()?.get(SORT)).and_then(|s| frontmatter::sort(&s))
     }
@@ -760,6 +768,39 @@ impl Tree {
         Ok(())
     }
 
+    /// The arrangement of the buds of `levels`, by bud identity, as [`Tree::arrangement`] has it.
+    fn arrangement_in(&self, levels: &HashSet<Level>) -> HashMap<String, Arranged> {
+        let mut found: HashMap<String, Arranged> = HashMap::new();
+        for level in levels {
+            let parent = match level {
+                Level::Under(parent) => TreeParentId::Node(*parent),
+                _ => TreeParentId::Root,
+            };
+            let mut number = 0;
+            for node in self.tree.children(parent).unwrap_or_default() {
+                if self.level(node) != Some(*level) {
+                    continue;
+                }
+                let placed = self.placed(node) && !self.own_trashed(node);
+                if placed {
+                    number += 1;
+                }
+                let Some(id) = text_of(self.meta(node).ok().and_then(|m| m.get("bud"))) else {
+                    continue;
+                };
+                found.insert(
+                    id,
+                    Arranged {
+                        order: placed.then_some(number),
+                        sort: self.sort(node),
+                        folder: self.is_folder(node),
+                    },
+                );
+            }
+        }
+        found
+    }
+
     /// The arrangement of every bud the tree holds, by bud identity: its number among the
     /// placed siblings of its level, from 1, its sort and whether it is kept as a folder.
     fn arrangement(&self) -> HashMap<String, Arranged> {
@@ -817,6 +858,43 @@ struct Arranged {
     order: Option<i64>,
     sort: Option<String>,
     folder: bool,
+}
+
+/// Which rows follow a change of the tree document.
+enum Rows {
+    All,
+    /// The rows of the buds of these levels.
+    Levels(HashSet<Level>),
+}
+
+/// The rows a sync lets follow: every one for a sync that looks at every bud.
+fn rows_for(changed: Option<&HashSet<String>>, touched: HashSet<Level>) -> Rows {
+    match changed {
+        None => Rows::All,
+        Some(_) => Rows::Levels(touched),
+    }
+}
+
+/// A row's path, its bud's identity and the arrangement it holds.
+type Held = (
+    String,
+    Option<String>,
+    Option<i64>,
+    Option<String>,
+    Option<bool>,
+);
+
+fn read_held(r: &rusqlite::Row<'_>) -> rusqlite::Result<Held> {
+    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+}
+
+/// The tree document as [`Vault::nodes_for`] left it, with the operations it held before, the
+/// levels it touched and the node of each path asked for.
+struct Nodes {
+    tree: Tree,
+    before: usize,
+    touched: HashSet<Level>,
+    found: HashMap<String, TreeID>,
 }
 
 /// The indexes of one longest rising run through `values`, not necessarily adjacent.
@@ -893,7 +971,12 @@ impl Vault {
         };
         let wanted = |path: &str| changed.as_ref().is_none_or(|set| set.contains(path));
         let mut report = SyncReport::default();
+        // A bud renamed or moved outside the app keeps its document before the paths it left
+        // are taken for gone.
+        self.follow_renames()?;
         let tree = self.load_tree()?;
+        let before = tree.doc.len_ops();
+        let mut touched: HashSet<Level> = HashSet::new();
         self.forget_gone(&tree, &mut report)?;
         let read_bud = |r: &rusqlite::Row<'_>| {
             let place: String = r.get(1)?;
@@ -978,12 +1061,20 @@ impl Vault {
                     "UPDATE docs SET path = ?1 WHERE path = ?2",
                     params![folder, path],
                 )?;
+                // A folder again: the mark the app set when it made the file goes with the file,
+                // so a note the person writes there later is a document.
+                let node = self
+                    .doc_id(folder)?
+                    .and_then(|id| tree.nodes().get(&id).copied());
+                if let Some(node) = node {
+                    tree.set_document(node)?;
+                    touched.extend(tree.level(node));
+                }
                 followed.push(path.clone());
             }
         }
         stale.retain(|path| !followed.contains(path));
         let nodes = tree.nodes();
-        let before = tree.doc.len_ops();
         for path in stale.iter().filter(|p| !live.contains(p.as_str())) {
             let conn = lock(&self.conn);
             let id: Option<String> = conn
@@ -995,6 +1086,7 @@ impl Vault {
             // A child goes with its parent: its node is already deleted when its turn comes.
             if let Some(node) = id.and_then(|id| nodes.get(&id)) {
                 if !tree.tree.is_node_deleted(node).unwrap_or(true) {
+                    touched.extend(tree.level(*node));
                     tree.tree.delete(*node).map_err(tree_fail)?;
                 }
             }
@@ -1004,7 +1096,7 @@ impl Vault {
         tree.doc.commit();
         let mut ops = tree.doc.len_ops() - before;
         if ops > 0 {
-            self.store_tree(&tree.doc)?;
+            self.store_tree(&tree.doc, rows_for(changed.as_ref(), touched))?;
         }
         for (path, place) in &buds {
             // A folder the trash only holds for the sake of a bud inside it is not a bud.
@@ -1020,13 +1112,13 @@ impl Vault {
             .retain(|path, _| !wanted(path) || live.contains(path.as_str()));
         let mut tree = self.load_tree()?;
         let before = tree.doc.len_ops();
-        self.observe_tree(&mut tree, changed.as_ref())?;
+        let touched = self.observe_tree(&mut tree, changed.as_ref())?;
         tree.doc.commit();
         let observed = tree.doc.len_ops() - before;
         ops += observed;
         report.ops += ops;
         if observed > 0 {
-            self.store_tree(&tree.doc)?;
+            self.store_tree(&tree.doc, rows_for(changed.as_ref(), touched))?;
         }
         self.synced = Some(self.settle(rev)?);
         Ok(report)
@@ -1390,7 +1482,8 @@ impl Vault {
         tree.doc
             .import(bytes)
             .map_err(|err| Error::Invalid(format!("tree document: {err}")))?;
-        self.store_tree(&tree.doc)?;
+        // What a peer changed is not known level by level: every row follows.
+        self.store_tree(&tree.doc, Rows::All)?;
         let mut report = SyncReport {
             ops: tree.doc.len_ops() - before,
             ..Default::default()
@@ -1556,10 +1649,14 @@ impl Vault {
         }))
     }
 
-    /// Keep the tree document, and let the rows follow the arrangement it holds.
-    fn store_tree(&self, doc: &LoroDoc) -> Result<()> {
+    /// Keep the tree document, and let the rows of `rows` follow the arrangement it holds.
+    fn store_tree(&self, doc: &LoroDoc, rows: Rows) -> Result<()> {
         self.save_tree(doc)?;
-        self.write_arrangement(&Tree::new(doc.clone()).arrangement())
+        let tree = Tree::new(doc.clone());
+        match rows {
+            Rows::All => self.write_all(&tree.arrangement()),
+            Rows::Levels(levels) => self.write_levels(&tree.arrangement_in(&levels)),
+        }
     }
 
     /// Keep the tree document only: for a change beside the buds.
@@ -1575,31 +1672,69 @@ impl Vault {
 
     /// Let every row take the arrangement the tree document holds for its bud.
     pub(crate) fn refresh_arrangement(&self) -> Result<()> {
-        self.write_arrangement(&self.load_tree()?.arrangement())
+        self.write_all(&self.load_tree()?.arrangement())
     }
 
-    /// Write `found` into the rows, by bud identity; a row whose bud the tree does not hold has
+    /// Let the rows of `paths`, and of the levels they stand in, take the arrangement the tree
+    /// document holds: rows a scan just made.
+    pub(crate) fn refresh_paths(&self, paths: &[String]) -> Result<()> {
+        if paths.is_empty() {
+            return Ok(());
+        }
+        let keys: Vec<&str> = paths.iter().map(String::as_str).collect();
+        let ids: Vec<String> = query_in(
+            &lock(&self.conn),
+            "SELECT id FROM docs WHERE path IN",
+            &keys,
+            |r| r.get(0),
+        )?;
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let tree = self.load_tree()?;
+        let nodes = tree.nodes();
+        let levels: HashSet<Level> = ids
+            .iter()
+            .filter_map(|id| nodes.get(id))
+            .filter_map(|node| tree.level(*node))
+            .collect();
+        self.write_levels(&tree.arrangement_in(&levels))
+    }
+
+    /// Write `found` into every row, by bud identity; a row whose bud the tree does not hold has
     /// none. Only the rows that change are written, so the change log names only them.
-    fn write_arrangement(&self, found: &HashMap<String, Arranged>) -> Result<()> {
-        type Held = (
-            String,
-            Option<String>,
-            Option<i64>,
-            Option<String>,
-            Option<bool>,
-        );
-        let mut conn = lock(&self.conn);
+    fn write_all(&self, found: &HashMap<String, Arranged>) -> Result<()> {
         let rows: Vec<Held> = {
+            let conn = lock(&self.conn);
             let mut stmt = conn.prepare(
                 "SELECT buds.path, docs.id, buds.sort_order, buds.sort, buds.folder
                  FROM buds LEFT JOIN docs ON docs.path = buds.path",
             )?;
-            let found = stmt.query_map([], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
-            })?;
+            let found = stmt.query_map([], read_held)?;
             found.collect::<std::result::Result<_, _>>()?
         };
+        self.write_rows(rows, found)
+    }
+
+    /// Write `found` into the rows of the buds it names alone: the levels a change touched.
+    fn write_levels(&self, found: &HashMap<String, Arranged>) -> Result<()> {
+        if found.is_empty() {
+            return Ok(());
+        }
+        let ids: Vec<&str> = found.keys().map(String::as_str).collect();
+        let rows: Vec<Held> = query_in(
+            &lock(&self.conn),
+            "SELECT buds.path, docs.id, buds.sort_order, buds.sort, buds.folder
+             FROM docs JOIN buds ON buds.path = docs.path WHERE docs.id IN",
+            &ids,
+            read_held,
+        )?;
+        self.write_rows(rows, found)
+    }
+
+    fn write_rows(&self, rows: Vec<Held>, found: &HashMap<String, Arranged>) -> Result<()> {
         let none = Arranged::default();
+        let mut conn = lock(&self.conn);
         let tx = conn.transaction()?;
         for (path, id, order, sort, folder) in rows {
             let wanted = id.and_then(|id| found.get(&id)).unwrap_or(&none);
@@ -1621,8 +1756,10 @@ impl Vault {
 
     /// The tree document with a node for each bud of `paths` and for each bud above them, each
     /// where the folder has it now, and the node of each of `paths`. A bud with no document yet
-    /// gets one first, made from its file; nothing is written to the vault.
-    fn nodes_for(&mut self, paths: &[String]) -> Result<(Tree, HashMap<String, TreeID>)> {
+    /// gets one first, made from its file; nothing is written to the vault. A path whose bud or
+    /// file is gone, deleted outside the app since the last scan, gets no node and is skipped.
+    fn nodes_for(&mut self, paths: &[String]) -> Result<Nodes> {
+        self.follow_renames()?;
         let mut wanted: Vec<String> = Vec::new();
         let mut seen: HashSet<String> = HashSet::new();
         for path in paths {
@@ -1642,13 +1779,20 @@ impl Vault {
         }
         wanted.sort_by(|a, b| by_depth(a, b));
         for path in &wanted {
-            if self.doc_id(path)?.is_none() {
-                self.sync_path(path)?;
+            if self.doc_id(path)?.is_some() {
+                continue;
+            }
+            match self.sync_path(path) {
+                Err(Error::Io(err)) if err.kind() == std::io::ErrorKind::NotFound => continue,
+                done => {
+                    done?;
+                }
             }
         }
         let mut tree = self.load_tree()?;
+        let before = tree.doc.len_ops();
         let changed: HashSet<String> = wanted.into_iter().collect();
-        self.observe_tree(&mut tree, Some(&changed))?;
+        let touched = self.observe_tree(&mut tree, Some(&changed))?;
         let nodes = tree.nodes();
         let mut found = HashMap::new();
         for path in paths {
@@ -1656,30 +1800,195 @@ impl Vault {
                 found.insert(path.clone(), node);
             }
         }
-        Ok((tree, found))
+        Ok(Nodes {
+            tree,
+            before,
+            touched,
+            found,
+        })
     }
 
-    /// Keep the tree document when `tree` holds operations since `before`.
-    fn keep_tree(&self, tree: &Tree, before: usize) -> Result<()> {
+    /// Keep the tree document when it holds operations since `nodes` was made, and let the rows
+    /// of the levels of `nodes`, and of the ones it touched, follow.
+    fn keep_tree(&self, nodes: Nodes) -> Result<()> {
+        let Nodes {
+            tree,
+            before,
+            mut touched,
+            found,
+        } = nodes;
+        tree.doc.commit();
+        if tree.doc.len_ops() == before {
+            return Ok(());
+        }
+        touched.extend(found.values().filter_map(|node| tree.level(*node)));
+        self.store_tree(&tree.doc, Rows::Levels(touched))
+    }
+
+    /// The bud at `path` is a folder again, its file gone: the mark the app set when it made the
+    /// file goes with it, so a note written there later is a document.
+    fn forget_folder_mark(&self, path: &str) -> Result<()> {
+        let Some(id) = self.doc_id(path)? else {
+            return Ok(());
+        };
+        let tree = self.load_tree()?;
+        let Some(node) = tree.nodes().get(&id).copied() else {
+            return Ok(());
+        };
+        let before = tree.doc.len_ops();
+        tree.set_document(node)?;
+        self.keep_tree(Nodes {
+            touched: tree.level(node).into_iter().collect(),
+            tree,
+            before,
+            found: HashMap::new(),
+        })
+    }
+
+    /// Follow the buds renamed or moved outside the app, as another program does it: a path
+    /// gone with a document, and a path come without one whose file holds the very text the
+    /// document last knew, are one bud, and the document moves to the new path, so its identity,
+    /// its node in the tree and its arrangement stay. A folder renamed with its file takes every
+    /// document below it along. Reads only the files whose body the index already finds the same.
+    pub(crate) fn follow_renames(&mut self) -> Result<()> {
+        let gone: Vec<(String, String)> = {
+            let conn = lock(&self.conn);
+            let mut stmt = conn.prepare(
+                "SELECT path, known_text FROM docs
+                 WHERE NOT EXISTS (SELECT 1 FROM buds WHERE buds.path = docs.path)
+                 ORDER BY length(path), path",
+            )?;
+            let found = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            found.collect::<std::result::Result<_, _>>()?
+        };
+        if gone.is_empty() {
+            return Ok(());
+        }
+        let fresh = |conn: &Connection, path: &str| -> Result<bool> {
+            Ok(conn.query_row(
+                "SELECT EXISTS (SELECT 1 FROM buds WHERE path = ?1)
+                    AND NOT EXISTS (SELECT 1 FROM docs WHERE path = ?1)",
+                params![path],
+                |r| r.get(0),
+            )?)
+        };
+        let mut moved: HashMap<String, String> = HashMap::new();
+        let mut taken: HashSet<String> = HashSet::new();
+        // A file by its text: only a match no other file shares.
+        for (old, known) in &gone {
+            if !old.ends_with(".md") || known.trim().is_empty() {
+                continue;
+            }
+            let body = frontmatter::split(known).1;
+            let candidates: Vec<String> = {
+                let conn = lock(&self.conn);
+                let mut stmt = conn.prepare(
+                    "SELECT path FROM buds WHERE body = ?1 AND substr(path, -3) = '.md'
+                       AND NOT EXISTS (SELECT 1 FROM docs WHERE docs.path = buds.path)",
+                )?;
+                let found = stmt.query_map(params![body], |r| r.get(0))?;
+                found.collect::<std::result::Result<_, _>>()?
+            };
+            let same: Vec<String> = candidates
+                .into_iter()
+                .filter(|path| {
+                    std::fs::read_to_string(self.root.join(path)).is_ok_and(|t| t == *known)
+                })
+                .collect();
+            if let [new] = same.as_slice() {
+                if taken.insert(new.clone()) {
+                    moved.insert(old.clone(), new.clone());
+                }
+            }
+        }
+        // A folder follows its file, or a child that kept its name: what was below it goes with
+        // it, until nothing more follows.
+        loop {
+            let mut dirs: Vec<(String, String)> = Vec::new();
+            for (old, new) in &moved {
+                let (old_dir, new_dir) = (
+                    old.strip_suffix(".md").unwrap_or(old),
+                    new.strip_suffix(".md").unwrap_or(new),
+                );
+                dirs.push((old_dir.to_string(), new_dir.to_string()));
+                let (old_up, old_name) = old_dir.rsplit_once('/').unwrap_or(("", old_dir));
+                let (new_up, new_name) = new_dir.rsplit_once('/').unwrap_or(("", new_dir));
+                if old_name == new_name && old_up != new_up && !old_up.is_empty() {
+                    dirs.push((old_up.to_string(), new_up.to_string()));
+                }
+            }
+            // The deepest folder first: it says the most.
+            dirs.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then_with(|| a.cmp(b)));
+            let mut more = false;
+            for (old, _) in &gone {
+                if moved.contains_key(old) {
+                    continue;
+                }
+                let target = dirs.iter().find_map(|(from, to)| {
+                    if old == from {
+                        Some(to.clone())
+                    } else {
+                        old.strip_prefix(&format!("{from}/"))
+                            .map(|rest| format!("{to}/{rest}"))
+                    }
+                });
+                let Some(new) = target else { continue };
+                if !taken.contains(&new) && fresh(&lock(&self.conn), &new)? {
+                    taken.insert(new.clone());
+                    moved.insert(old.clone(), new);
+                    more = true;
+                }
+            }
+            if !more {
+                break;
+            }
+        }
+        if moved.is_empty() {
+            return Ok(());
+        }
+        {
+            let mut conn = lock(&self.conn);
+            let tx = conn.transaction()?;
+            for (old, new) in &moved {
+                tx.execute(
+                    "UPDATE docs SET path = ?1 WHERE path = ?2",
+                    params![new, old],
+                )?;
+            }
+            tx.commit()?;
+        }
+        // The nodes take their new names and parents, and the new rows their arrangement.
+        let mut tree = self.load_tree()?;
+        let before = tree.doc.len_ops();
+        let changed: HashSet<String> = moved.into_values().collect();
+        let mut touched = self.observe_tree(&mut tree, Some(&changed))?;
+        let nodes = tree.nodes();
+        for path in &changed {
+            if let Some(node) = self.doc_id(path)?.and_then(|id| nodes.get(&id).copied()) {
+                touched.extend(tree.level(node));
+            }
+        }
         tree.doc.commit();
         if tree.doc.len_ops() != before {
-            self.store_tree(&tree.doc)?;
+            self.save_tree(&tree.doc)?;
         }
-        Ok(())
+        self.write_levels(&tree.arrangement_in(&touched))
     }
 
     /// Put the buds of `paths`, siblings in one level, first in that level in that sequence and
     /// numbered: an operation on the tree document, and no file is written.
     pub(crate) fn place_in_order(&mut self, paths: &[String]) -> Result<()> {
-        let (tree, nodes) = self.nodes_for(paths)?;
-        let before = tree.doc.len_ops();
-        let placed: Vec<TreeID> = paths.iter().filter_map(|p| nodes.get(p).copied()).collect();
-        tree.put_first(&placed)?;
+        let nodes = self.nodes_for(paths)?;
+        let placed: Vec<TreeID> = paths
+            .iter()
+            .filter_map(|p| nodes.found.get(p).copied())
+            .collect();
+        nodes.tree.put_first(&placed)?;
         for node in &placed {
-            tree.set_placed(*node, true)?;
-            tree.set_arranged(*node)?;
+            nodes.tree.set_placed(*node, true)?;
+            nodes.tree.set_arranged(*node)?;
         }
-        self.keep_tree(&tree, before)
+        self.keep_tree(nodes)
     }
 
     /// Take the numbers off the buds of `paths`, so they sort by name. A bud the tree holds no
@@ -1687,39 +1996,45 @@ impl Vault {
     pub(crate) fn unplace(&mut self, paths: &[String]) -> Result<()> {
         let tree = self.load_tree()?;
         let before = tree.doc.len_ops();
-        let nodes = tree.nodes();
+        let all = tree.nodes();
+        let mut found = HashMap::new();
         for path in paths {
-            let Some(node) = self.doc_id(path)?.and_then(|id| nodes.get(&id).copied()) else {
+            let Some(node) = self.doc_id(path)?.and_then(|id| all.get(&id).copied()) else {
                 continue;
             };
             if tree.placed(node) {
                 tree.set_placed(node, false)?;
                 tree.set_arranged(node)?;
+                found.insert(path.clone(), node);
             }
         }
-        self.keep_tree(&tree, before)
+        self.keep_tree(Nodes {
+            tree,
+            before,
+            touched: HashSet::new(),
+            found,
+        })
     }
 
     /// Keep how the folder at `path` sorts what it holds; none removes it.
     pub(crate) fn sort_folder(&mut self, path: &str, sort: Option<&str>) -> Result<()> {
-        let (tree, nodes) = self.nodes_for(&[path.to_string()])?;
-        let before = tree.doc.len_ops();
-        if let Some(node) = nodes.get(path) {
-            tree.set_sort(*node, sort)?;
-            tree.set_arranged(*node)?;
+        let nodes = self.nodes_for(&[path.to_string()])?;
+        if let Some(node) = nodes.found.get(path) {
+            nodes.tree.set_sort(*node, sort)?;
+            nodes.tree.set_arranged(*node)?;
         }
-        self.keep_tree(&tree, before)
+        self.keep_tree(nodes)
     }
 
-    /// Keep the bud at `path` a folder though it has a file: a folder that just got its file.
+    /// Keep the bud at `path` a folder though it has a file: the app is making the file of a bud
+    /// that is only a folder.
     pub(crate) fn keep_folder(&mut self, path: &str) -> Result<()> {
-        let (tree, nodes) = self.nodes_for(&[path.to_string()])?;
-        let before = tree.doc.len_ops();
-        if let Some(node) = nodes.get(path) {
-            tree.set_folder(*node)?;
-            tree.set_arranged(*node)?;
+        let nodes = self.nodes_for(&[path.to_string()])?;
+        if let Some(node) = nodes.found.get(path) {
+            nodes.tree.set_folder(*node)?;
+            nodes.tree.set_arranged(*node)?;
         }
-        self.keep_tree(&tree, before)
+        self.keep_tree(nodes)
     }
 
     /// Read the arrangement keys an earlier build wrote into files into the tree document, once
@@ -1743,8 +2058,12 @@ impl Vault {
             return Ok(false);
         }
         let paths: Vec<String> = rows.iter().map(|row| row.0.clone()).collect();
-        let (tree, nodes) = self.nodes_for(&paths)?;
-        let before = tree.doc.len_ops();
+        let Nodes {
+            tree,
+            before,
+            found: nodes,
+            ..
+        } = self.nodes_for(&paths)?;
         let mut numbered: HashMap<Level, Vec<(i64, String, TreeID)>> = HashMap::new();
         for (path, order, sort, folder) in rows {
             let Some(node) = nodes.get(&path).copied() else {
@@ -1787,7 +2106,7 @@ impl Vault {
         tree.doc.commit();
         let changed = tree.doc.len_ops() != before;
         if changed {
-            self.store_tree(&tree.doc)?;
+            self.store_tree(&tree.doc, Rows::All)?;
         }
         let mut conn = lock(&self.conn);
         let tx = conn.transaction()?;
@@ -1888,6 +2207,7 @@ impl Vault {
                 "UPDATE docs SET path = ?1, known_text = '' WHERE path = ?2",
                 params![folder, path],
             )?;
+            self.forget_folder_mark(&folder)?;
             self.rescan()?;
             report.written = 1;
             return Ok(report);
@@ -1934,7 +2254,13 @@ impl Vault {
 
     /// Record in the tree what the folder has: new buds, renames, moves, trashing. With
     /// `changed`, only those paths are looked at, and any document the tree has no node for.
-    fn observe_tree(&self, tree: &mut Tree, changed: Option<&HashSet<String>>) -> Result<()> {
+    /// Returns the levels whose numbering or rows the change may have moved.
+    fn observe_tree(
+        &self,
+        tree: &mut Tree,
+        changed: Option<&HashSet<String>>,
+    ) -> Result<HashSet<Level>> {
+        let mut touched: HashSet<Level> = HashSet::new();
         struct Seen {
             id: String,
             path: String,
@@ -2024,6 +2350,7 @@ impl Vault {
                 nodes.insert(id.clone(), node);
                 continue;
             };
+            touched.extend(tree.level(node));
             if trashed {
                 // A bud under a trashed bud went with it; only the one that was trashed is marked.
                 if !tree.trashed(node) {
@@ -2043,8 +2370,9 @@ impl Vault {
             if tree.parent(node) != parent {
                 tree.set_parent(node, parent)?;
             }
+            touched.extend(tree.level(node));
         }
-        Ok(())
+        Ok(touched)
     }
 
     /// Make the folder follow the tree: parents first, so a bud's place is settled before its

@@ -384,12 +384,16 @@ impl Vault {
         let mut report = ScanReport::default();
         let tx = conn.transaction()?;
         let mut seen = std::collections::HashSet::with_capacity(found.buds.len());
+        let mut added: Vec<String> = Vec::new();
         for item in &found.buds {
             seen.insert(item.path.clone());
             match known.get(&item.path) {
                 Some((mtime, parent)) if *mtime == item.mtime && *parent == item.parent => continue,
                 Some(_) => report.updated += 1,
-                None => report.added += 1,
+                None => {
+                    report.added += 1;
+                    added.push(item.path.clone());
+                }
             }
             index_found(&tx, item)?;
         }
@@ -408,9 +412,14 @@ impl Vault {
         // The rows take their arrangement from the tree document: all of them after open, and
         // the new ones on every scan. A file with the arrangement keys an earlier build wrote
         // has them read into the tree document once.
+        self.follow_renames()?;
         let arranged = self.migrate_arrangement()?;
-        if !arranged && (!self.arranged || report.added > 0) {
-            self.refresh_arrangement()?;
+        if !arranged {
+            if !self.arranged {
+                self.refresh_arrangement()?;
+            } else {
+                self.refresh_paths(&added)?;
+            }
         }
         self.arranged = true;
         Ok(report)
@@ -468,16 +477,16 @@ impl Vault {
         let bud = self
             .bud(path)?
             .ok_or_else(|| Error::NoSuchBud(path.to_string()))?;
-        let mtime = self.put_file(path, written)?;
-        {
-            let mut conn = lock(&self.conn);
-            let tx = conn.transaction()?;
-            index_written(&tx, &bud, written, props, mtime)?;
-            tx.commit()?;
-        }
+        // The tree document keeps the bud a folder before the file is made, so a failure here
+        // leaves the bud as it was, and the mark never misses a file the app made.
         if !path.ends_with(".md") {
-            self.keep_folder(&format!("{path}.md"))?;
+            self.keep_folder(path)?;
         }
+        let mtime = self.put_file(path, written)?;
+        let mut conn = lock(&self.conn);
+        let tx = conn.transaction()?;
+        index_written(&tx, &bud, written, props, mtime)?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -608,7 +617,7 @@ pub(crate) fn index_written(
         path.to_string()
     };
     let (yaml, body) = frontmatter::split(written);
-    let read = yaml.map(frontmatter::parse).unwrap_or_default();
+    let (read, old) = yaml.map(frontmatter::read).unwrap_or_default();
     let props = props.unwrap_or(&read);
     let row = Placement {
         path: &file_path,
@@ -617,19 +626,13 @@ pub(crate) fn index_written(
         place: bud.place,
         mtime,
     };
-    // The folder's arrangement stays with it at its file.
-    let arranged: Option<(Option<i64>, Option<String>, Option<bool>)> = if is_folder {
-        conn.query_row(
-            "SELECT sort_order, sort, folder FROM buds WHERE path = ?1",
-            params![path],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-        )
-        .optional()?
-    } else {
-        None
-    };
     if is_folder {
-        conn.execute("DELETE FROM buds WHERE path = ?1", params![path])?;
+        // One move of the row: it keeps its rowid, which the search index, the links and the
+        // tags follow, and its arrangement.
+        conn.execute(
+            "UPDATE buds SET path = ?1 WHERE path = ?2",
+            params![file_path, path],
+        )?;
         conn.execute(
             "UPDATE buds SET parent = ?1 WHERE parent = ?2",
             params![file_path, path],
@@ -641,14 +644,7 @@ pub(crate) fn index_written(
             params![file_path, path],
         )?;
     }
-    insert_row(conn, &row, props, yaml, body)?;
-    if let Some((order, sort, folder)) = arranged {
-        conn.execute(
-            "UPDATE buds SET sort_order = ?1, sort = ?2, folder = ?3 WHERE path = ?4",
-            params![order, sort, folder, file_path],
-        )?;
-    }
-    Ok(())
+    insert_row(conn, &row, props, &old, yaml, body)
 }
 
 /// Read the file behind `item` (a folder has none) and write its row.
@@ -659,7 +655,7 @@ pub(crate) fn index_found(conn: &Connection, item: &scan::Found) -> Result<()> {
         std::fs::read_to_string(&item.absolute)?
     };
     let (yaml, body) = frontmatter::split(&text);
-    let props = yaml.map(frontmatter::parse).unwrap_or_default();
+    let (props, old) = yaml.map(frontmatter::read).unwrap_or_default();
     let row = Placement {
         path: &item.path,
         parent: item.parent.as_deref(),
@@ -667,7 +663,7 @@ pub(crate) fn index_found(conn: &Connection, item: &scan::Found) -> Result<()> {
         place: item.place,
         mtime: item.mtime,
     };
-    insert_row(conn, &row, &props, yaml, body)
+    insert_row(conn, &row, &props, &old, yaml, body)
 }
 
 /// The parts of a row that come from the folder rather than from the file's frontmatter.
@@ -679,10 +675,13 @@ struct Placement<'a> {
     mtime: i64,
 }
 
+/// `old` is the arrangement keys an earlier build wrote into the file, kept until the migration
+/// reads them once.
 fn insert_row(
     conn: &Connection,
     row: &Placement<'_>,
     props: &Properties,
+    old: &frontmatter::Arrangement,
     yaml: Option<&str>,
     body: &str,
 ) -> Result<()> {
@@ -691,7 +690,7 @@ fn insert_row(
     } else {
         Kind::Note
     };
-    let old = yaml.map(frontmatter::arrangement).unwrap_or_default();
+
     // An upsert and not a replace: the row keeps its rowid, which the search index follows, and
     // its arrangement, which comes from the tree document.
     conn.execute(

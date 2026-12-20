@@ -195,7 +195,14 @@ fn ensure_folders(root: &Path, conn: &Connection, dir: &str) -> Result<()> {
             place: scan::place_of(Path::new(&acc)),
             mtime: mtime_of(&root.join(&acc)),
         };
-        insert_row(conn, &row, &Properties::default(), None, "")?;
+        insert_row(
+            conn,
+            &row,
+            &Properties::default(),
+            &Default::default(),
+            None,
+            "",
+        )?;
     }
     Ok(())
 }
@@ -267,13 +274,13 @@ impl Vault {
         let mut conn = lock(&self.conn);
         let tx = conn.transaction()?;
         ensure_folders(&self.root, &tx, &dir)?;
-        insert_row(&tx, &row, &props, None, "")?;
+        insert_row(&tx, &row, &props, &Default::default(), None, "")?;
         tx.commit()?;
         Ok(path)
     }
 
-    /// Replace the body of a bud and keep its frontmatter byte for byte, less the arrangement
-    /// keys an earlier build wrote. A bud that is only a folder gets its file first.
+    /// Replace the body of a bud and keep its frontmatter byte for byte. A bud that is only a
+    /// folder gets its file first.
     pub fn set_body(&mut self, path: &str, text: &str) -> Result<()> {
         self.bud(path)?
             .ok_or_else(|| Error::NoSuchBud(path.to_string()))?;
@@ -285,20 +292,14 @@ impl Vault {
         let absolute = self.root.join(&path);
         let old = std::fs::read_to_string(&absolute)?;
         let (yaml, body) = frontmatter::split(&old);
-        let mut head = old[..old.len() - body.len()].to_string();
-        if let Some(yaml) = yaml.filter(|y| frontmatter::arrangement(y) != Default::default()) {
-            head = frontmatter::write(&head, &frontmatter::parse(yaml));
-        }
+        let head = &old[..old.len() - body.len()];
         write_atomic(&absolute, &format!("{head}{text}"))?;
-        let yaml = frontmatter::split(&head).0;
         let mtime = mtime_of(&absolute);
         lock(&self.written).insert(path.clone(), mtime);
         let mut conn = lock(&self.conn);
         let tx = conn.transaction()?;
         tx.execute(
-            "UPDATE buds SET body = ?1, mtime = ?2,
-                file_order = NULL, file_sort = NULL, file_folder = NULL
-             WHERE path = ?3",
+            "UPDATE buds SET body = ?1, mtime = ?2 WHERE path = ?3",
             params![text, mtime, path],
         )?;
         links::relink(&tx, &path, text)?;
