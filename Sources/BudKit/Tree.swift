@@ -779,6 +779,25 @@ public struct Tree: Codable, Equatable, Sendable {
         }
     }
 
+    /// How many buds are inside each of `ids`, at any depth, read over one child index: what a
+    /// page of many rows counts at once.
+    public func insideCounts(of ids: [UUID]) -> [UUID: Int] {
+        let index = childIndex()
+        var counts: [UUID: Int] = [:]
+        for id in ids {
+            var count = 0
+            var stack = (index[id] ?? []).map(\.id)
+            var seen: Set<UUID> = [id]
+            while let next = stack.popLast() {
+                guard seen.insert(next).inserted else { continue }
+                count += 1
+                stack.append(contentsOf: (index[next] ?? []).map(\.id))
+            }
+            counts[id] = count
+        }
+        return counts
+    }
+
     /// Whether a bud sits in the Archive place, an archived area or anything inside one.
     public func isInArchive(_ id: UUID) -> Bool {
         ancestors(of: id).contains(archiveID)

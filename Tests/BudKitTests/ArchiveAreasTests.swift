@@ -122,6 +122,42 @@ final class ArchiveAreasTests: XCTestCase {
         XCTAssertEqual(tree.records().filter { $0.place == .archive }.count, 3)
     }
 
+    func testATrailUnderTheArchiveStartsAtTheArchiveAsItsCrumbDoes() throws {
+        var tree = Tree.seed(now: Tree.stillNow)
+        let routines = try named("Routines", in: tree)
+        let walk = try named("A walk before the first meeting", in: tree)
+        XCTAssertEqual(tree.trail(of: walk.id), ["Everything", "Routines", "Health reset"])
+        tree.move(routines.id, under: archiveID)
+        XCTAssertEqual(tree.trail(of: walk.id), ["Archive", "Routines", "Health reset"])
+        XCTAssertEqual(tree.trail(of: routines.id), ["Archive"])
+    }
+
+    func testALinkedToDoInAnArchivedAreaIsNoPartOfALiveProject() throws {
+        var tree = Tree.seed(now: Tree.stillNow)
+        let issue = tree.add("Spring issue", todo: true, under: rootID)
+        let layout = tree.add("Lay out the pages", todo: true, under: issue.id)
+        let sale = tree.add("Spring plant sale", todo: false, under: rootID)
+        tree.add("Price the seedlings", todo: true, under: sale.id)
+        tree.setBody(issue.id, "- [[Price the seedlings]]")
+        var line = try XCTUnwrap(tree.projects(on: Tree.stillNow, calendar: calendar).first { $0.project.id == issue.id })
+        XCTAssertEqual(line.total, 2, "Linked while its area is live")
+        tree.move(sale.id, under: archiveID)
+        line = try XCTUnwrap(tree.projects(on: Tree.stillNow, calendar: calendar).first { $0.project.id == issue.id })
+        XCTAssertEqual(line.total, 1, "Put away with its area")
+        XCTAssertEqual(line.next?.id, layout.id)
+    }
+
+    func testTheInsideCountsReadEveryRowOverOneIndex() throws {
+        var tree = Tree.seed(now: Tree.stillNow)
+        let routines = try named("Routines", in: tree)
+        let side = try named("Side project", in: tree)
+        tree.move(routines.id, under: archiveID)
+        let counts = tree.insideCounts(of: [routines.id, side.id, archiveID])
+        XCTAssertEqual(counts[routines.id], tree.descendants(of: routines.id).count)
+        XCTAssertEqual(counts[side.id], tree.descendants(of: side.id).count)
+        XCTAssertEqual(counts[archiveID], tree.descendants(of: archiveID).count)
+    }
+
     // MARK: the page's words
 
     func testTheArchiveHeadCountsChaptersAndAreasTogether() {
@@ -168,8 +204,8 @@ final class ArchiveStoreVaultTests: XCTestCase {
         XCTAssertTrue(store.fileInArchive(routines.id), "No dialog: nothing closes")
         XCTAssertNil(store.modal)
         XCTAssertEqual(store.tree.bud(routines.id)?.parent, archiveID)
-        XCTAssertEqual(store.toasts.current?.action.message, "Archived Routines")
         await store.settle()
+        XCTAssertEqual(store.toasts.current?.action.message, "Archived Routines", "Once the vault has taken it")
         XCTAssertEqual(store.tree.bud(routines.id)?.parent, archiveID)
         XCTAssertEqual(Set(store.tree.descendants(of: routines.id)), inside, "Everything inside goes with it")
         XCTAssertEqual(store.tree.openCount(under: routines.id), open, "Nothing closes")
@@ -194,8 +230,8 @@ final class ArchiveStoreVaultTests: XCTestCase {
         await store.settle()
         XCTAssertEqual(store.tree.bud(side.id)?.parent, archiveID)
         store.restoreFromArchive(side.id)
-        XCTAssertEqual(store.toasts.current?.action.message, "Restored Side project")
         await store.settle()
+        XCTAssertEqual(store.toasts.current?.action.message, "Restored Side project")
         XCTAssertEqual(store.tree.bud(side.id)?.parent, rootID)
         XCTAssertTrue(store.areas.contains { $0.id == side.id })
         let record = try await vault.snapshot().first { $0.path == side.id.uuidString }
@@ -205,6 +241,19 @@ final class ArchiveStoreVaultTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(100))
         await store.settle()
         XCTAssertEqual(store.tree.bud(side.id)?.parent, archiveID, "Undo archives it again")
+    }
+
+    /// A move the vault refuses, as a name the Archive folder holds already: the area comes back
+    /// at the top level, the refusal is the one toast, and no Undo for a move that never was.
+    func testAnArchiveTheVaultRefusesOffersNoUndo() async throws {
+        let (store, vault) = await laidOut()
+        let routines = try area("Routines", in: store)
+        await vault.refuseNextMove(.refused("A file with that name is already in the Archive."))
+        XCTAssertTrue(store.fileInArchive(routines.id))
+        await store.settle()
+        XCTAssertEqual(store.tree.bud(routines.id)?.parent, rootID, "The reload puts it back")
+        XCTAssertEqual(store.toasts.current?.action.message.hasPrefix("Couldn't move Routines"), true)
+        XCTAssertNil(store.toasts.current?.action.undo, "No Undo for a move that never was")
     }
 
     func testAnAreaInsideTheArchiveIsNoAreaAndOpensWithNoRowLit() async throws {
