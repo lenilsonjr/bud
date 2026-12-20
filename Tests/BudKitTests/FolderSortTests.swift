@@ -207,7 +207,7 @@ final class FolderSortTests: XCTestCase {
         let record = try await vault.bud(area.id.uuidString)
         XCTAssertEqual(record?.sort, "newest")
         let text = try await vault.text(area.id.uuidString)
-        XCTAssertTrue(text.contains("sort: newest"))
+        XCTAssertFalse(text.contains("sort:"), "the sort is kept beside the files, not in them")
         let again = MemoryVault(contentsOf: file)
         let reloaded = try await again.snapshot()
         let tree = Tree(records: reloaded)
@@ -222,8 +222,8 @@ final class FolderSortTests: XCTestCase {
         XCTAssertNil(cleared?.sort)
     }
 
-    /// A folder that got a file for its sort or its number stays a folder: the vault says so by
-    /// the mark the file carries. A document with sub-notes stays a document.
+    /// A folder that got a file stays a folder: the vault says so, from what it keeps beside the
+    /// files. A document with sub-notes stays a document.
     func testTheVaultsMarkMakesAFolderAndNothingElseDoes() {
         let area = Bud(text: "📮 Newsletter")
         let marked = Bud(text: "Issues", parent: area.id, order: 2, folder: true)

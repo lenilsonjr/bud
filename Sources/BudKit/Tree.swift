@@ -20,10 +20,10 @@ public struct Bud: Identifiable, Codable, Hashable, Sendable {
     public var text: String
     public var state: BudState?
     public var parent: UUID
-    /// Where it stands among its siblings: its frontmatter `order`. Numbered buds come first, in
-    /// their numbers, and the rest by name; nil for a bud in a level sorted by name.
+    /// Where it stands among its siblings, as the vault keeps it beside the files. Numbered buds
+    /// come first, in their numbers, and the rest by name; nil for a bud in a level sorted by name.
     public var order: Double?
-    /// How a folder sorts what it holds: its frontmatter `sort`. Nil for one that never chose,
+    /// How a folder sorts what it holds, as the vault keeps it. Nil for one that never chose,
     /// which `FolderSort.of` reads from its children's numbers.
     public var sort: FolderSort?
     /// Whether the vault says it is a folder: `BudRecord.folder`.

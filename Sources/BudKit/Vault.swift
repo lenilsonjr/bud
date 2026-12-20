@@ -42,14 +42,14 @@ public struct BudRecord: Codable, Hashable, Sendable {
     public var closed: Date?
     /// The path of the area it left for the Archive: its frontmatter `closed-from`.
     public var closedFrom: String?
-    /// Where it stands among its siblings: its frontmatter `order`. Nil sorts it by name after
-    /// the numbered ones.
+    /// Where it stands among its siblings, numbered from 1 per level. Nil sorts it by name after
+    /// the numbered ones. Kept in the vault's tree document, never in the file.
     public var order: Int?
-    /// How a folder sorts what it holds: its frontmatter `sort`, `name`, `newest`, `oldest` or
-    /// `manual`. Nil when it never chose.
+    /// How a folder sorts what it holds: `name`, `newest`, `oldest` or `manual`. Nil when it
+    /// never chose. Kept in the vault's tree document, never in the file.
     public var sort: String?
-    /// A folder: no file of its own, or a file the app made for it, which carries
-    /// `folder: true`. Never a file the person made.
+    /// A folder: no file of its own, or a file the app made for it, which the vault's tree
+    /// document keeps a folder. Never a file the person made.
     public var folder: Bool
 
     public init(
@@ -289,14 +289,14 @@ public protocol Vault: Sendable {
     /// Returns the new path.
     func move(_ path: String, to parent: String?) async throws -> String
     /// Puts a parent's children in the order of `paths`, numbering them from 1; nil is the top
-    /// level. A vault on disk writes `order` only to the files whose number changes. A path that
-    /// is gone, or not a child of the parent, is skipped.
+    /// level. A vault on disk keeps the order in its tree document and writes no file. A path
+    /// that is gone, or not a child of the parent, is skipped.
     func reorder(_ paths: [String], under parent: String?) async throws
     /// Takes the numbers off a parent's children, so they sort by name: every child, or only the
     /// ones `paths` names. Nil is the top level.
     func clearOrder(under parent: String?, only paths: [String]?) async throws
     /// How a folder sorts what it holds: `name`, `newest`, `oldest` or `manual`; nil removes the
-    /// key. Any other word is refused. A bud that is only a folder gets its file first.
+    /// choice. Any other word is refused. Kept beside the files: none is written.
     func setSort(_ path: String, _ sort: String?) async throws
     /// Returns the path in the Trash.
     @discardableResult

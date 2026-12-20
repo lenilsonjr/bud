@@ -251,7 +251,6 @@ public actor MemoryVault: Vault {
         if let length = bud.length { keys.append("length: \(length)") }
         if let closed = bud.closed { keys.append("closed: \(DayText.fileDate(closed))") }
         if let area = bud.closedFrom { keys.append("closed-from: \(area.uuidString)") }
-        if let sort = bud.sort { keys.append("sort: \(sort.rawValue)") }
         if !bud.tags.isEmpty { keys.append("tags: [\(bud.tags.joined(separator: ", "))]") }
         return (keys.isEmpty ? "" : "---\n" + keys.joined(separator: "\n") + "\n---\n") + bud.body
     }
