@@ -1953,5 +1953,59 @@ final class StoreVaultTests: XCTestCase {
         store.trash(area.id)
         XCTAssertEqual(store.opened, .today)
     }
+
+    func testTrashingAnInboxToDoFromItsPageGoesBackToTheInboxNotEverything() async throws {
+        let (store, _) = await loaded()
+        store.dayFace = true
+        let todo = try XCTUnwrap(store.capture("Ask the printer about paper stock", todo: true))
+        store.show(.inbox)
+        store.openAsFile(todo.id)
+        store.trash(todo.id)
+        await store.settle()
+        XCTAssertEqual(store.opened, .inbox)
+        XCTAssertNil(store.page)
+    }
+
+    func testAnInboxToDoRemovedBySyncWhileItsPageShowsGoesBackToTheInbox() async throws {
+        let (store, vault) = await loaded()
+        store.dayFace = true
+        let todo = try XCTUnwrap(store.capture("Ask the printer about paper stock", todo: true))
+        await store.settle()
+        store.show(.inbox)
+        store.openAsFile(todo.id)
+        await vault.externalChange { $0.remove(todo.id) }
+        await store.reload()
+        XCTAssertEqual(store.opened, .inbox)
+        XCTAssertEqual(store.center, rootID)
+    }
+
+    func testAPageOpenedFromNoRowGoesToTodayWhenItsBudGoes() async throws {
+        let (store, _) = await loaded()
+        store.dayFace = true
+        let area = try named("Launch the newsletter", in: store)
+        let template = try XCTUnwrap(store.add("Weekly review", todo: false, under: area.id))
+        XCTAssertTrue(store.keepAsTemplate(template.id))
+        await store.settle()
+        store.openWarehouse()
+        store.openAsFile(template.id)
+        XCTAssertNil(store.backRow)
+        store.trash(template.id)
+        await store.settle()
+        XCTAssertEqual(store.opened, .today)
+    }
+
+    func testBackFromAPageOpenedInAnAreaThatGoesIsToday() async throws {
+        let (store, _) = await loaded()
+        store.dayFace = true
+        let todo = try XCTUnwrap(store.capture("Ask the printer about paper stock", todo: true))
+        let area = try XCTUnwrap(store.add("Spring fair", todo: false, under: rootID))
+        store.show(.area(area.id))
+        store.openAsFile(todo.id)
+        XCTAssertEqual(store.backRow, .area(area.id))
+        store.trash(area.id)
+        await store.settle()
+        XCTAssertNil(store.opened)
+        XCTAssertEqual(store.backRow, .today)
+    }
 }
 #endif

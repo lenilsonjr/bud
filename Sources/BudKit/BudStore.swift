@@ -758,7 +758,7 @@ public final class BudStore: ObservableObject {
         guard built.changed else { return }
         handedLinks = built.links
         tree = built.tree
-        if center != rootID, tree.bud(center) == nil { center = rootID }
+        dropGoneCenter()
         relayout()
         relight()
         keepOpenedRow()
@@ -2231,26 +2231,47 @@ public final class BudStore: ObservableObject {
     /// Back returns to the row it was opened from.
     public func openAsFile(_ id: UUID) {
         let from = opened ?? backRow
+        let held = dayFace && SidebarItem.area(containing: id, in: tree) != nil
+        let moves = center != id
         navigations += 1
         remember(id)
+        // Cleared first, so the center's move leaves it; a bud in an area lights its row then.
+        if dayFace, !held { opened = nil }
         center = id
         clearPages()
         surface = .files
         guard dayFace else { return }
         // The same bud again moves no center, so the sidebar is told here as well.
-        follow(id, asPage: true)
-        rowBeforePage = opened == nil ? from.map { ($0, id) } : nil
+        if held, !moves { follow(id) }
+        rowBeforePage = held ? nil : from.map { ($0, id) }
     }
 
     /// The row open before a page with no row opened from it, and that page.
     private var rowBeforePage: (row: SidebarItem, page: UUID)?
 
     /// The row Back returns to from the page with no row shown now: the one it was opened from,
-    /// while that page is still the one shown. Nil for any other page.
+    /// while that page is still the one shown, or Today for an area gone since. Nil for any
+    /// other page.
     public var backRow: SidebarItem? {
-        guard let rowBeforePage, opened == nil, center == rowBeforePage.page, lens == nil, place == nil,
-              savedLens == nil, savedView == nil else { return nil }
-        return rowBeforePage.row
+        guard let rowBeforePage, opened == nil, page == rowBeforePage.page else { return nil }
+        return stillShown(rowBeforePage.row)
+    }
+
+    /// The row, or Today for an area no longer on the sidebar.
+    private func stillShown(_ row: SidebarItem) -> SidebarItem {
+        guard case .area(let id) = row else { return row }
+        return SidebarItem.areas(in: tree).contains { $0.id == id } ? row : .today
+    }
+
+    /// Moves the center off a bud that is gone, to the root. A page with no row on the sidebar
+    /// that showed it gives its place to the row it was opened from, or Today, not Everything.
+    private func dropGoneCenter() {
+        guard center != rootID, tree.bud(center) == nil else { return }
+        let wasPage = dayFace && opened == nil && surface == .files && lens == nil && place == nil
+            && savedLens == nil && savedView == nil
+        let row = rowBeforePage.flatMap { $0.page == center ? stillShown($0.row) : nil }
+        center = rootID
+        if wasPage { show(row ?? .today) }
     }
 
     /// The lens, the saved lens and the place Files shows over the center's page.
@@ -2346,15 +2367,12 @@ public final class BudStore: ObservableObject {
     }
 
     /// Lights the row a bud lives under on the sidebar: its area, or the Archive for a closed
-    /// one. A bud with no area opened as a page, `asPage`, shows with no row; one the center
-    /// merely moved to (the root, a removed area) falls back to Today unless a page with no row
-    /// or the calendar is open.
-    private func follow(_ id: UUID, asPage: Bool = false) {
+    /// one. A bud with no area (the root, a removed area) falls back to Today unless a page with
+    /// no row is open.
+    private func follow(_ id: UUID) {
         if let area = SidebarItem.area(containing: id, in: tree) {
             opened = tree.bud(area)?.isDone == true ? .archive : .area(area)
             surface = .files
-        } else if asPage {
-            opened = nil
         } else if opened != nil, opened != .calendar {
             opened = .today
         }
@@ -2724,7 +2742,7 @@ public final class BudStore: ObservableObject {
     private func commit(_ change: (inout Tree) -> Void) {
         generation += 1
         change(&tree)
-        if center != rootID, tree.bud(center) == nil { center = rootID }
+        dropGoneCenter()
         relayout()
         relight()
     }

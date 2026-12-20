@@ -45,22 +45,28 @@ struct DayFace: View {
     /// The page the open row shows, or the project over it; the iPhone pushes it from the rows.
     @ViewBuilder var page: some View {
         if let id = store.project, store.tree.bud(id) != nil {
-            // A project opened from a list, over the row it was opened from, or its document
-            // while it is edited.
-            if store.editingProject {
-                DocumentView(id: id, store: store)
-                    .id(id)
-            } else {
-                ProjectPage(id: id, store: store)
-                    .id(id)
-            }
+            Self.projectPage(id, store: store)
         } else {
-            rowPage
+            Self.rowPage(for: store.opened, page: store.page, store: store)
         }
     }
 
-    @ViewBuilder private var rowPage: some View {
-        switch store.opened {
+    /// A project opened from a list, over the row it was opened from, or its document while it
+    /// is edited.
+    @ViewBuilder static func projectPage(_ id: UUID, store: BudStore) -> some View {
+        if store.editingProject {
+            DocumentView(id: id, store: store)
+                .id(id)
+        } else {
+            ProjectPage(id: id, store: store)
+                .id(id)
+        }
+    }
+
+    /// The page the row `item` shows, `page` the bud open under it: nil for a page with no row.
+    /// The Mac draws the open row's; the iPhone each row it pushed, on top or under a push.
+    @ViewBuilder static func rowPage(for item: SidebarItem?, page: UUID?, store: BudStore) -> some View {
+        switch item {
         case nil:
             // A page with no row: the Inbox, the Trash, the Warehouse, a lens or Everything.
             FilesPage(store: store)
@@ -72,10 +78,10 @@ struct DayFace: View {
             CalendarView(store: store)
         case .projects:
             ProjectsPage(store: store)
-        case .area(let area):
+        case .area:
             // The center's page: the area or a folder inside it lists what it holds; a document
             // or a project inside it is its page.
-            if let id = store.page {
+            if let id = page {
                 switch store.pageKind(id) {
                 case .area, .folder:
                     AreaPage(id: id, store: store)
@@ -89,7 +95,7 @@ struct DayFace: View {
             }
         case .archive:
             // The Archive, or a closed thread opened from it, under the same row.
-            if let id = store.page {
+            if let id = page {
                 DocumentView(id: id, store: store)
                     .id(id)
             } else {
