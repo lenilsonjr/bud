@@ -10,6 +10,14 @@ public let inboxID = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
 /// The Library's Warehouse: templates, each a bud with what is inside it, copied into a place
 /// when stamped.
 public let warehouseID = UUID(uuidString: "00000000-0000-0000-0000-000000000002")!
+/// The Archive place: the vault's `Archive` folder at the root, where an archived area waits
+/// with everything inside it until it is restored. Not a bud and not under the root, so the
+/// sidebar, the lenses and the tree never see what is in it. Finished chapters are not here:
+/// they stay at the top level.
+public let archiveID = UUID(uuidString: "00000000-0000-0000-0000-000000000003")!
+
+/// The places that hang from nothing: Everything and the folders beside it.
+public let placeIDs: Set<UUID> = [rootID, inboxID, warehouseID, archiveID]
 
 public enum BudState: String, Codable, Sendable {
     case open, done
@@ -243,7 +251,7 @@ public struct Tree: Codable, Equatable, Sendable {
 
     /// nil for the root; the root for first-layer buds.
     public func parent(of id: UUID) -> UUID? {
-        id == rootID || id == inboxID || id == warehouseID ? nil : (bud(id)?.parent ?? rootID)
+        placeIDs.contains(id) ? nil : (bud(id)?.parent ?? rootID)
     }
 
     /// Nearest first, root last.
@@ -263,6 +271,7 @@ public struct Tree: Codable, Equatable, Sendable {
         if id == rootID { return "Everything" }
         if id == inboxID { return "Inbox" }
         if id == warehouseID { return "Warehouse" }
+        if id == archiveID { return "Archive" }
         return bud(id)?.text ?? ""
     }
 
@@ -608,7 +617,7 @@ public struct Tree: Codable, Equatable, Sendable {
     @discardableResult
     public mutating func move(_ id: UUID, under parent: UUID) -> Bool {
         guard let i = position(of: id) else { return false }
-        guard parent == rootID || parent == inboxID || parent == warehouseID || bud(parent) != nil else { return false }
+        guard placeIDs.contains(parent) || bud(parent) != nil else { return false }
         guard parent != id, !descendants(of: id).contains(parent) else { return false }
         let next = nextOrder(under: parent)
         buds[i].parent = parent
@@ -730,7 +739,7 @@ public struct Tree: Codable, Equatable, Sendable {
         trashed.removeAll { ids.contains($0.id) }
         var next = nextOrder(under: rootID)
         for var bud in branch where !present.contains(bud.id) {
-            let parentKnown = [rootID, inboxID, warehouseID].contains(bud.parent) || ids.contains(bud.parent) || present.contains(bud.parent)
+            let parentKnown = placeIDs.contains(bud.parent) || ids.contains(bud.parent) || present.contains(bud.parent)
             if !parentKnown {
                 bud.parent = rootID
                 bud.order = next
@@ -758,6 +767,21 @@ public struct Tree: Codable, Equatable, Sendable {
     /// Finished chapters: the threads under Everything that are closed, in their order.
     public func archived() -> [Bud] {
         children(of: rootID).filter(\.isDone)
+    }
+
+    /// The archived areas: what the Archive place holds at its top, each with what is inside
+    /// it, in name order.
+    public func archivedAreas() -> [Bud] {
+        children(of: archiveID).sorted { a, b in
+            let (x, y) = (AreaRow(a).name, AreaRow(b).name)
+            let order = x.localizedCaseInsensitiveCompare(y)
+            return order == .orderedSame ? a.id.uuidString < b.id.uuidString : order == .orderedAscending
+        }
+    }
+
+    /// Whether a bud sits in the Archive place, an archived area or anything inside one.
+    public func isInArchive(_ id: UUID) -> Bool {
+        ancestors(of: id).contains(archiveID)
     }
 
     /// The area a finished chapter left for the Archive, while it is still an area: open at the

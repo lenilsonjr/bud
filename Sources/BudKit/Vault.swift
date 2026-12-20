@@ -237,6 +237,8 @@ public protocol Vault: Sendable {
     var inboxPath: String { get }
     /// Where templates are kept: the parent path of a bud at the top of the Warehouse.
     var warehousePath: String { get }
+    /// Where archived areas are kept: the parent path of a bud at the top of the Archive.
+    var archivePath: String { get }
     /// The path a bud has after its body or a property is written: a vault on disk gives a bud
     /// that is only a folder a file of its own then.
     func pathAfterEdit(_ path: String) -> String
@@ -410,6 +412,7 @@ extension Vault {
     public func ordered(_ records: [BudRecord]) async throws -> [BudRecord] { BudRecord.diskOrder(records) }
     public var inboxPath: String { inboxID.uuidString }
     public var warehousePath: String { warehouseID.uuidString }
+    public var archivePath: String { archiveID.uuidString }
     public func pathAfterEdit(_ path: String) -> String { path }
     public func picture(of path: String) async throws -> Data? { nil }
     public func listing(_ folder: String?) async throws -> ListingRecord { ListingRecord() }

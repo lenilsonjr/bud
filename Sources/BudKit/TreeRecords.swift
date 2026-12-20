@@ -60,14 +60,15 @@ extension BudRecord {
 extension Tree {
     public func path(of id: UUID) -> String { id.uuidString }
 
-    /// Where a bud lives. A bud in the Trash is `.trash`; one under a closed thread is `.archive`.
+    /// Where a bud lives. A bud in the Trash is `.trash`; one in the Archive place, an archived
+    /// area or what is inside one, is `.archive`. A finished chapter stands at the top level of
+    /// Everything, as the vault keeps it.
     public func place(of id: UUID) -> BudPlace {
         if trashed.contains(where: { branch in branch.buds.contains { $0.id == id } }) { return .trash }
         let chain = [id] + ancestors(of: id)
         if chain.contains(inboxID) { return .inbox }
         if chain.contains(warehouseID) { return .warehouse }
-        let top = chain.last { $0 != rootID }
-        if let top, bud(top)?.isDone == true { return .archive }
+        if chain.contains(archiveID) { return .archive }
         return .everything
     }
 
@@ -91,9 +92,9 @@ extension Tree {
     }
 
     /// Every bud as a record: Everything's tree in reading order, then the Inbox, the Warehouse,
-    /// then the Trash.
+    /// the Archive, then the Trash.
     public func records() -> [BudRecord] {
-        let live = (walk(under: rootID) + walk(under: inboxID) + walk(under: warehouseID)).map { record(of: $0, place: place(of: $0.id)) }
+        let live = (walk(under: rootID) + walk(under: inboxID) + walk(under: warehouseID) + walk(under: archiveID)).map { record(of: $0, place: place(of: $0.id)) }
         let gone = trashed.flatMap { branch in branch.buds.map { record(of: $0, place: .trash) } }
         return live + gone
     }
@@ -108,6 +109,7 @@ extension Tree {
         switch place {
         case .inbox: return inboxID
         case .warehouse: return warehouseID
+        case .archive: return archiveID
         default: return rootID
         }
     }

@@ -15,7 +15,7 @@ final class PlacePageTests: XCTestCase {
         XCTAssertEqual(trash.title, "Trash")
         XCTAssertEqual(trash.line, "4 buds")
 
-        let archive = PlaceText.archive(count: 6)
+        let archive = PlaceText.archive(chapters: 6)
         XCTAssertEqual(archive.eyebrow, "PLACE")
         XCTAssertEqual(archive.title, "Archive")
         XCTAssertEqual(archive.line, "6 finished chapters")
@@ -23,11 +23,11 @@ final class PlacePageTests: XCTestCase {
 
     func testOneIsSingularAndAnEmptyPlaceHasNoCountButOneShortSentence() {
         XCTAssertEqual(PlaceText.inbox(count: 1).line, "1 capture")
-        XCTAssertEqual(PlaceText.archive(count: 1).line, "1 finished chapter")
+        XCTAssertEqual(PlaceText.archive(chapters: 1).line, "1 finished chapter")
         XCTAssertEqual(PlaceText.trash(count: 1).line, "1 bud")
         XCTAssertNil(PlaceText.inbox(count: 0).line)
         XCTAssertNil(PlaceText.trash(count: 0).line)
-        XCTAssertNil(PlaceText.archive(count: 0).line)
+        XCTAssertNil(PlaceText.archive(chapters: 0).line)
         XCTAssertEqual(PlaceText.inboxEmpty, "Nothing in the Inbox.")
         XCTAssertEqual(PlaceText.trashEmpty, "The Trash is empty.")
         XCTAssertEqual(PlaceText.archiveEmpty, "No finished chapters yet.")
