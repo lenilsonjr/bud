@@ -338,7 +338,7 @@ private struct AreaSidebarRow: View {
     @State private var targeted = false
 
     var body: some View {
-        let selected = store.opened == .area(area.id)
+        let selected = store.litRow == .area(area.id)
         Button { store.show(.area(area.id)) } label: {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 10) {

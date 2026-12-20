@@ -50,16 +50,6 @@ public enum SidebarItem: Hashable, Sendable {
         tree.children(of: rootID).filter { isArea($0, in: tree, folders: folders) }.map(AreaRow.init)
     }
 
-    /// The projects in no area, right under the root, in the root level's order.
-    public static func looseProjects(in tree: Tree) -> [AreaRow] {
-        projects(of: rootID, in: tree)
-    }
-
-    /// The open projects right under `parent`, an area or the root, in its level's order.
-    public static func projects(of parent: UUID, in tree: Tree) -> [AreaRow] {
-        tree.children(of: parent).filter { !$0.isDone && isProject($0, in: tree) }.map(AreaRow.init)
-    }
-
     /// Whether `bud` is an area: right under the root, open, no to-do, and a folder the vault
     /// says is one, one made as a folder here (`folders`), or one holding something. The one
     /// rule the sidebar, `PageKind`, `AreaListing.isFolder`, the lens groups and the area picker
@@ -105,19 +95,6 @@ public enum SidebarItem: Hashable, Sendable {
         if !top.isDone, isProject(top) { return (.project(top.id), top) }
         return (nil, top)
     }
-
-    /// The bud right under the root a bud lives under: itself when it sits there, else the
-    /// ancestor that does. Nil for the root, and for a bud in the Inbox or the Warehouse.
-    public static func area(containing id: UUID, in tree: Tree) -> UUID? {
-        let parents = Dictionary(tree.buds.map { ($0.id, $0.parent) }, uniquingKeysWith: { first, _ in first })
-        var cursor = id
-        var seen: Set<UUID> = []
-        while let parent = parents[cursor], seen.insert(cursor).inserted {
-            if parent == rootID { return cursor }
-            cursor = parent
-        }
-        return nil
-    }
 }
 
 /// The sidebar's rows read once: the loose projects, and each area with its open projects, in
@@ -143,11 +120,6 @@ public struct SidebarSections: Sendable {
     public func projects(under parent: UUID) -> [UUID] {
         if parent == rootID { return loose.map(\.id) }
         return areas.first { $0.area.id == parent }?.projects.map(\.id) ?? []
-    }
-
-    /// The area a shown project sits under; nil for a loose one or one not shown.
-    public func area(of project: UUID) -> UUID? {
-        areas.first { $0.projects.contains { $0.id == project } }?.area.id
     }
 }
 

@@ -1156,7 +1156,8 @@ final class SnapshotTests: XCTestCase {
         store.setEmoji(routines, "🌱")
         store.setEmoji(newsletter.id, "🚀")
         XCTAssertEqual(SidebarItem.areas(in: store.tree).first { $0.id == routines }?.emoji, "🌱")
-        XCTAssertEqual(SidebarItem.projects(of: newsletter.parent, in: store.tree).first?.emoji, "🚀")
+        XCTAssertEqual(store.sidebarSections.projects(under: newsletter.parent), [newsletter.id])
+        XCTAssertEqual(AreaRow(try XCTUnwrap(store.tree.bud(newsletter.id))).emoji, "🚀")
         store.dayFace = true
         for (name, item) in [("today", SidebarItem.today), ("area", .area(routines)), ("project", .project(newsletter.id))] {
             store.show(item)

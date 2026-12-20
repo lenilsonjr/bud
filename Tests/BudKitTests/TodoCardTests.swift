@@ -121,7 +121,8 @@ final class TodoCardTests: XCTestCase {
         let row = TodoRowParts(bud, in: lookup, mixesAreas: false, now: now, calendar: utc)
         let parts = TodoCardPart.parts(for: bud, row: row, now: now, calendar: utc)
         XCTAssertEqual(parts.map(\.kind), [.when, .deadline, .tags, .area, .link, .repeats])
-        XCTAssertEqual(parts.map(\.value), ["Today, 14:00, 1h", "Sat 5 Dec", nil, "Friday focus", "example.org", nil])
+        XCTAssertEqual(parts.map(\.value), ["Today, 14:00, 1h", "Sat 5 Dec", nil, nil, "example.org", nil],
+                       "A to-do at the top is a loose project, in no area")
         let bareRow = TodoRowParts(review, in: lookup, mixesAreas: false, now: now, calendar: utc)
         XCTAssertEqual(TodoCardPart.parts(for: review, row: bareRow, now: now, calendar: utc).map(\.value), [nil, nil, nil, "Q4 roadmap", nil, nil])
     }

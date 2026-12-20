@@ -65,10 +65,18 @@ final class NewTodoSheetTests: XCTestCase {
     }
 
     func testTheCountSaysHowManyAndInHowManyAreas() {
-        let tree = world()
+        var tree = world()
         let lookup = TodoLookup(tree)
-        XCTAssertEqual(TodoSearch.countLine(TodoSearch("#launch").results(in: tree), in: lookup), "3 open, in 2 areas")
-        XCTAssertEqual(TodoSearch.countLine(TodoSearch("review").results(in: tree), in: lookup), "1 open, in 1 area")
+        // At the top every project is a loose one, in no area.
+        XCTAssertEqual(TodoSearch.countLine(TodoSearch("#launch").results(in: tree), in: lookup), "3 open")
+        XCTAssertEqual(TodoSearch.countLine(TodoSearch("review").results(in: tree), in: lookup), "1 open")
+        func id(_ title: String) -> UUID { tree.walk(under: rootID).first { $0.text == title }!.id }
+        let routines = id("Routines"), side = id("Side project")
+        tree.move(id("Launch the newsletter"), under: side)
+        tree.move(id("Q4 roadmap"), under: routines)
+        let laid = TodoLookup(tree)
+        XCTAssertEqual(TodoSearch.countLine(TodoSearch("#launch").results(in: tree), in: laid), "3 open, in 2 areas")
+        XCTAssertEqual(TodoSearch.countLine(TodoSearch("review").results(in: tree), in: laid), "1 open, in 1 area")
         XCTAssertEqual(TodoSearch.countLine([], in: lookup), "0 open")
     }
 

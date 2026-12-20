@@ -175,7 +175,7 @@ final class SearchCache {
 
     @MainActor func found(_ query: String, in store: BudStore) -> Found {
         if let last, let key, key.query == query, key.generation == store.treeGeneration { return last }
-        let lookup = TodoLookup(store.tree)
+        let lookup = TodoLookup(store.tree, folders: store.madeFolders)
         let results = TodoSearch(query).results(in: store.tree)
         let found = Found(results: results, lookup: lookup, count: TodoSearch.countLine(results, in: lookup))
         (key, last) = ((query, store.treeGeneration), found)

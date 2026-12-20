@@ -11,10 +11,13 @@ public struct TodoLookup {
     private let parents: [UUID: UUID]
     /// What a link's path is read against beyond the titles.
     let places: VaultPlaces
+    /// The folders made where the vault keeps none, as `SidebarItem.isArea` takes them.
+    let folders: Set<UUID>
 
-    public init(_ tree: Tree, places: VaultPlaces = VaultPlaces()) {
+    public init(_ tree: Tree, places: VaultPlaces = VaultPlaces(), folders: Set<UUID> = []) {
         self.tree = tree
         self.places = places
+        self.folders = folders
         index = tree.titles
         parents = Dictionary(tree.buds.map { ($0.id, $0.parent) }, uniquingKeysWith: { first, _ in first })
     }
@@ -27,13 +30,17 @@ public struct TodoLookup {
 
     public func vaultLink(of id: UUID) -> TodoVaultLink? { tree.vaultLink(of: id, index: index, places: places) }
 
-    /// The area `id` lives in, as `SidebarItem.area(containing:in:)` finds it, from the parents
-    /// read once.
+    /// The area `id` lives in, from the parents read once: the bud right under the root it
+    /// lives under, when that is an area as the sidebar tells one. Nil for one in a loose
+    /// project or a loose note, and in the Inbox or the Warehouse.
     public func area(of id: UUID) -> AreaRow? {
         var cursor = id
         var seen: Set<UUID> = []
         while let parent = parents[cursor], seen.insert(cursor).inserted {
-            if parent == rootID { return tree.bud(cursor).map(AreaRow.init) }
+            if parent == rootID {
+                guard let top = tree.bud(cursor), SidebarItem.isArea(top, in: tree, folders: folders) else { return nil }
+                return AreaRow(top)
+            }
             cursor = parent
         }
         return nil

@@ -31,7 +31,7 @@ struct ProjectPage: View {
     @State private var naming = false
 
     var body: some View {
-        let lookup = TodoLookup(store.tree)
+        let lookup = TodoLookup(store.tree, folders: store.madeFolders)
         if let parts = ProjectPageParts(id, in: lookup, now: store.now, calendar: store.calendar) {
             MaybeScroll {
                 VStack(alignment: .leading, spacing: 0) {

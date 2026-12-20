@@ -277,7 +277,7 @@ private struct ViewGroups: View {
     /// ↑ or ↓ past a group's first or last line: the ring goes on through every group's lines,
     /// held at the first and the last.
     private func stepOut(_ offset: Int) -> Bool {
-        let lookup = TodoLookup(store.tree, places: store.vaultPlaces)
+        let lookup = TodoLookup(store.tree, places: store.vaultPlaces, folders: store.madeFolders)
         let order = groups.flatMap { TodoLine.lines($0.todos, in: lookup, unfolded: focus.unfolded, open: focus.open).map(\.id) }
         focus.step(offset, through: order)
         return true

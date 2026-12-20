@@ -42,6 +42,7 @@ public final class BudStore: ObservableObject {
             }
             linkedCache = [:]
             projectKnown = [:]
+            keepMadeProjects()
             if let project, tree.bud(project) == nil { self.project = nil }
             dropGoneFacets()
             calendarState.keep(threads: Set(tree.children(of: rootID).map(\.id) + [inboxID]))
@@ -344,6 +345,7 @@ public final class BudStore: ObservableObject {
         didSet { if foldedAreas != oldValue { defaults.set(foldedAreas.map(\.uuidString).sorted(), forKey: Self.foldedAreasKey) } }
     }
     static let foldedAreasKey = "sidebarFoldedAreas"
+    static let madeProjectsKey = "sidebarMadeProjects"
     /// Whether the day page shows Pull from beside its list. Kept on this device only.
     @Published public var pullFromShown = false {
         didSet { if pullFromShown != oldValue { defaults.set(pullFromShown, forKey: Self.pullFromShownKey) } }
@@ -652,6 +654,7 @@ public final class BudStore: ObservableObject {
         self.pullFromShown = defaults.bool(forKey: Self.pullFromShownKey)
         self.railOpen = defaults.bool(forKey: Self.railOpenKey)
         self.foldedAreas = Set((defaults.stringArray(forKey: Self.foldedAreasKey) ?? []).compactMap(UUID.init))
+        self.madeProjects = Set((defaults.stringArray(forKey: Self.madeProjectsKey) ?? []).compactMap(UUID.init))
         self.calendarState = CalendarState.load(from: defaults)
         let tree = Self.normalized(tree)
         self.tree = tree
@@ -2397,10 +2400,19 @@ public final class BudStore: ObservableObject {
         project = nil
     }
 
-    /// The row above a project's own row: its area's, or Today for a loose project.
+    /// The row above a project's own row: its area's, or Today for a loose project. An area
+    /// that is no row any more gives way to the first area.
     private func rowAbove(_ project: UUID) -> SidebarItem {
-        guard let area = tree.bud(project)?.parent, area != rootID else { return .today }
-        return .area(area)
+        guard let parent = tree.bud(project)?.parent, parent != rootID else { return .today }
+        if let area = tree.bud(parent), SidebarItem.isArea(area, in: tree, folders: madeFolders) { return .area(parent) }
+        return areas.first.map { .area($0.id) } ?? .today
+    }
+
+    /// The row lit on the sidebar: the one open, or the area of an open project its fold hides,
+    /// so the light and ⌥↑ and ⌥↓ stay on a row the sidebar draws.
+    public var litRow: SidebarItem? {
+        if case .project(let id)? = opened, let area = tree.bud(id)?.parent, foldedAreas.contains(area) { return .area(area) }
+        return opened
     }
 
     /// Shows the open project's document in its page's place, to edit its title and note.
@@ -2430,7 +2442,11 @@ public final class BudStore: ObservableObject {
     /// Whether `id` is a row of the sidebar, an area or a project, which a drag only reorders or
     /// moves into an area: it never files into the Inbox nor plans onto Today.
     public func isSidebarRow(_ id: UUID) -> Bool {
-        sidebarSections.items().contains { $0 == .area(id) || $0 == .project(id) }
+        guard let bud = tree.bud(id) else { return false }
+        if SidebarItem.isArea(bud, in: tree, folders: madeFolders) { return true }
+        guard !bud.isDone, isProject(id) else { return false }
+        if bud.parent == rootID { return true }
+        return tree.bud(bud.parent).map { SidebarItem.isArea($0, in: tree, folders: madeFolders) } ?? false
     }
 
     /// Lights the row a bud lives under on the sidebar, `sidebarRow(of:)`. A bud with no row
@@ -2625,9 +2641,25 @@ public final class BudStore: ObservableObject {
     /// Buds made as folders here, so a vault with no folder still lists them as folders.
     @Published public private(set) var madeFolders: Set<UUID> = []
 
-    /// To-dos made as projects here, which the sidebar shows before they hold a to-do.
+    /// To-dos made as projects here, which the sidebar shows before they hold a to-do. Kept on
+    /// this device until each holds one, so an empty new project keeps its row after a relaunch.
     @Published public private(set) var madeProjects: Set<UUID> = [] {
-        didSet { projectKnown = [:] }
+        didSet {
+            projectKnown = [:]
+            if madeProjects != oldValue { defaults.set(madeProjects.map(\.uuidString).sorted(), forKey: Self.madeProjectsKey) }
+        }
+    }
+
+    /// Lets go of a made project once it holds a to-do, or is no to-do any more: the tree tells
+    /// it is a project from then on. One the tree does not hold yet stays, since a launch reads
+    /// the vault after the settings.
+    private func keepMadeProjects() {
+        guard !madeProjects.isEmpty else { return }
+        let kept = madeProjects.filter { id in
+            guard let bud = tree.bud(id) else { return true }
+            return bud.isTodo && tree.todosInside(id).isEmpty
+        }
+        if kept != madeProjects { madeProjects = kept }
     }
 
     /// Counts each file renamed, moved or trashed from a listing, and each Undo of one, so an
@@ -2815,7 +2847,7 @@ public final class BudStore: ObservableObject {
     /// Opens the sidebar row `by` steps from the open one, as ⌥↓ and ⌥↑ do.
     @discardableResult
     public func stepSidebar(by offset: Int) -> Bool {
-        guard let row = DayKeys.step(opened, by: offset, in: sidebarItems) else { return false }
+        guard let row = DayKeys.step(litRow, by: offset, in: sidebarItems) else { return false }
         show(row)
         return true
     }

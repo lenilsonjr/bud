@@ -605,7 +605,7 @@ struct TodoList: View {
     /// The lines a list of `ids` draws, folded and opened as `focus` has them, with the lookup
     /// they were read through: the list itself and ⌘N on its page read them the one way.
     static func lines(_ ids: [UUID], store: BudStore, focus: TodoFocus) -> (TodoLookup, [TodoLine]) {
-        let lookup = TodoLookup(store.tree, places: store.vaultPlaces)
+        let lookup = TodoLookup(store.tree, places: store.vaultPlaces, folders: store.madeFolders)
         return (lookup, TodoLine.lines(ids, in: lookup, unfolded: focus.unfolded, open: focus.open))
     }
 
