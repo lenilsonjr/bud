@@ -35,9 +35,6 @@ fn properties(bud: &Bud) -> Properties {
         length: bud.length,
         closed: bud.closed.clone(),
         closed_from: bud.closed_from.clone(),
-        order: bud.order,
-        sort: bud.sort.clone(),
-        folder: bud.folder && bud.path.ends_with(".md"),
     }
 }
 
@@ -275,8 +272,8 @@ impl Vault {
         Ok(path)
     }
 
-    /// Replace the body of a bud and keep its frontmatter byte for byte. A bud that is only a
-    /// folder gets its file first.
+    /// Replace the body of a bud and keep its frontmatter byte for byte, less the arrangement
+    /// keys an earlier build wrote. A bud that is only a folder gets its file first.
     pub fn set_body(&mut self, path: &str, text: &str) -> Result<()> {
         self.bud(path)?
             .ok_or_else(|| Error::NoSuchBud(path.to_string()))?;
@@ -288,14 +285,20 @@ impl Vault {
         let absolute = self.root.join(&path);
         let old = std::fs::read_to_string(&absolute)?;
         let (yaml, body) = frontmatter::split(&old);
-        let head = &old[..old.len() - body.len()];
+        let mut head = old[..old.len() - body.len()].to_string();
+        if let Some(yaml) = yaml.filter(|y| frontmatter::arrangement(y) != Default::default()) {
+            head = frontmatter::write(&head, &frontmatter::parse(yaml));
+        }
         write_atomic(&absolute, &format!("{head}{text}"))?;
+        let yaml = frontmatter::split(&head).0;
         let mtime = mtime_of(&absolute);
         lock(&self.written).insert(path.clone(), mtime);
         let mut conn = lock(&self.conn);
         let tx = conn.transaction()?;
         tx.execute(
-            "UPDATE buds SET body = ?1, mtime = ?2 WHERE path = ?3",
+            "UPDATE buds SET body = ?1, mtime = ?2,
+                file_order = NULL, file_sort = NULL, file_folder = NULL
+             WHERE path = ?3",
             params![text, mtime, path],
         )?;
         links::relink(&tx, &path, text)?;
@@ -564,12 +567,15 @@ impl Vault {
         self.set_properties(path, &props)
     }
 
-    /// Set `sort` on a folder: how it sorts what it holds, one of [`frontmatter::SORTS`]; none
-    /// removes it. Any other value is refused. A bud that is only a folder gets its file first.
+    /// Keep how a folder sorts what it holds, one of [`frontmatter::SORTS`]; none removes it.
+    /// Any other value is refused. Kept in the tree document: no file is written.
     pub fn set_sort(&mut self, path: &str, sort: Option<&str>) -> Result<()> {
-        let mut props = self.properties_of(path)?;
-        props.sort = sort.map(str::to_string);
-        self.set_properties(path, &props)
+        if let Some(sort) = sort.filter(|s| !frontmatter::SORTS.contains(s)) {
+            return Err(Error::Invalid(format!("not a sort: {sort}")));
+        }
+        self.bud(path)?
+            .ok_or_else(|| Error::NoSuchBud(path.to_string()))?;
+        self.sort_folder(path, sort)
     }
 
     fn properties_of(&self, path: &str) -> Result<Properties> {
@@ -579,17 +585,14 @@ impl Vault {
         Ok(properties(&bud))
     }
 
-    /// Put the children of `under` in the order of `paths`: each gets `order: 1..n` in that
-    /// sequence, and only the files whose number changes are written, each with only its
-    /// `order` line changed: what else the file says stays as it is on disk. `under` is a bud's
-    /// path, `Inbox`, `Archive`, `Warehouse`, or none for the top of Everything, whose finished
-    /// chapters stand among the areas. A path that is gone, or not a child of `under`, is
-    /// skipped; a child left out keeps what it has. A bud that is only a folder gets its file
-    /// beside the folder, frontmatter only.
+    /// Put the children of `under` in the order of `paths`, numbered 1..n in that sequence,
+    /// before the rest of the level. `under` is a bud's path, `Inbox`, `Archive`, `Warehouse`, or
+    /// none for the top of Everything, whose finished chapters stand among the areas. A path that
+    /// is gone, or not a child of `under`, is skipped; a child left out keeps its place after
+    /// them. Kept in the tree document: no file is written.
     pub fn reorder(&mut self, paths: &[String], under: Option<&str>) -> Result<()> {
         let mut seen = HashSet::new();
-        let mut changes = Vec::new();
-        let mut number = 0;
+        let mut placed = Vec::new();
         for path in paths {
             let Some(bud) = self.bud(path)? else {
                 continue;
@@ -597,23 +600,24 @@ impl Vault {
             if !is_child(&bud, under) || !seen.insert(path.as_str()) {
                 continue;
             }
-            number += 1;
-            changes.push((bud, Some(number)));
+            placed.push(path.clone());
         }
-        self.write_orders(changes)
+        if placed.is_empty() {
+            return Ok(());
+        }
+        self.place_in_order(&placed)
     }
 
-    /// Take `order` off the children of `under` (as in [`Vault::reorder`]), so they sort by name
-    /// again: every child, or only the ones `only` names. Only the files that have it are
-    /// written.
+    /// Take the numbers off the children of `under` (as in [`Vault::reorder`]), so they sort by
+    /// name again: every child, or only the ones `only` names. No file is written.
     pub fn clear_order(&mut self, under: Option<&str>, only: Option<&[String]>) -> Result<()> {
-        let changes = self
+        let paths: Vec<String> = self
             .children_of(under)?
             .into_iter()
             .filter(|bud| only.is_none_or(|paths| paths.contains(&bud.path)))
-            .map(|bud| (bud, None))
+            .map(|bud| bud.path)
             .collect();
-        self.write_orders(changes)
+        self.unplace(&paths)
     }
 
     /// The children of `under`, as [`Vault::reorder`] reads it.
@@ -629,58 +633,6 @@ impl Vault {
             Some("Warehouse") => self.roots(Place::Warehouse)?,
             Some(path) => self.children(path)?,
         })
-    }
-
-    /// Set `order` on each bud's file as its own frontmatter reads it, so an edit made on disk
-    /// since the last scan is kept, then let their rows follow in one transaction. A file whose
-    /// number is already the one wanted is not written. When a file cannot be read or written,
-    /// the ones written before it still get their rows and the error is returned.
-    fn write_orders(&mut self, changes: Vec<(Bud, Option<i64>)>) -> Result<()> {
-        let mut written = Vec::with_capacity(changes.len());
-        let mut failed = None;
-        for (bud, order) in changes {
-            let text = if bud.path.ends_with(".md") {
-                match std::fs::read_to_string(self.root.join(&bud.path)) {
-                    Ok(text) => text,
-                    Err(err) => {
-                        failed = Some(err.into());
-                        break;
-                    }
-                }
-            } else {
-                String::new()
-            };
-            let mut props = frontmatter::split(&text)
-                .0
-                .map(frontmatter::parse)
-                .unwrap_or_default();
-            if props.order == order {
-                continue;
-            }
-            props.order = order;
-            // A folder's file made here carries the folder's mark.
-            props.folder |= !bud.path.ends_with(".md");
-            let text = frontmatter::write(&text, &props);
-            match self.put_file(&bud.path, &text) {
-                Ok(mtime) => written.push((bud, text, props, mtime)),
-                Err(err) => {
-                    failed = Some(err);
-                    break;
-                }
-            }
-        }
-        if !written.is_empty() {
-            let mut conn = lock(&self.conn);
-            let tx = conn.transaction()?;
-            for (bud, text, props, mtime) in &written {
-                crate::index_written(&tx, bud, text, Some(props), *mtime)?;
-            }
-            tx.commit()?;
-        }
-        match failed {
-            Some(err) => Err(err),
-            None => Ok(()),
-        }
     }
 
     /// The bud planted from a source item, by its `from:` key (`mail:M1234`), if there is one

@@ -32,15 +32,46 @@ pub struct Properties {
     /// The path of the area a finished chapter left when it was closed into the Archive, as in
     /// `Home.md`. None when it was an area of its own or came from no area.
     pub closed_from: Option<String>,
-    /// Where the bud stands among its siblings, as in `3`: numbered buds come first, in their
-    /// numbers, and the rest by name. A value that is not a whole number reads as none.
+}
+
+/// The arrangement keys an earlier build wrote into files: a bud's place among its siblings
+/// (`order: 3`), a folder's sort (`sort: newest`) and the mark of a folder's own file
+/// (`folder: true`). Arrangement now lives in the tree document; these are read once, by the
+/// migration, and dropped from a file the next time it is written.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Arrangement {
+    /// A whole number; a value that is not one reads as none.
     pub order: Option<i64>,
-    /// How a folder sorts what it holds: `name`, `newest`, `oldest` or `manual`. Any other value
-    /// reads as none, and a folder without one sorts by its numbers when it has any.
+    /// One of [`SORTS`]; any other value reads as none.
     pub sort: Option<String>,
-    /// Whether the file is a folder's own, made by the app for a bud that was only a folder to
-    /// hold its properties: `folder: true`. A file the person made never carries it.
     pub folder: bool,
+}
+
+/// The arrangement keys of a file, so a person's own `order:`, `sort:` or `folder:` with a value
+/// they do not read is not one.
+const ARRANGEMENT_KEYS: [&str; 3] = ["order", "sort", "folder"];
+
+/// Read the arrangement keys an earlier build wrote out of a YAML block.
+pub fn arrangement(yaml: &str) -> Arrangement {
+    let Ok(value) = serde_yaml::from_str::<serde_yaml::Value>(yaml) else {
+        return Arrangement::default();
+    };
+    let Some(map) = value.as_mapping() else {
+        return Arrangement::default();
+    };
+    let text = |key: &str| -> Option<String> {
+        match map.get(key)? {
+            serde_yaml::Value::String(s) => Some(s.clone()),
+            serde_yaml::Value::Number(n) => Some(n.to_string()),
+            _ => None,
+        }
+    };
+    Arrangement {
+        order: text("order").and_then(|n| order(&n)),
+        sort: text("sort").and_then(|s| sort(&s)),
+        folder: matches!(map.get("folder"), Some(serde_yaml::Value::Bool(true)))
+            || matches!(map.get("folder"), Some(serde_yaml::Value::String(s)) if s == "true"),
+    }
 }
 
 /// Split a file into its frontmatter YAML (without the `---` fences) and its body.
@@ -101,10 +132,6 @@ pub fn parse(yaml: &str) -> Properties {
         length: text("length").and_then(|n| length(&n)),
         closed: text("closed"),
         closed_from: text("closed-from"),
-        order: text("order").and_then(|n| order(&n)),
-        sort: text("sort").and_then(|s| sort(&s)),
-        folder: matches!(map.get("folder"), Some(serde_yaml::Value::Bool(true)))
-            || matches!(map.get("folder"), Some(serde_yaml::Value::String(s)) if s == "true"),
     }
 }
 
@@ -133,18 +160,28 @@ pub(crate) fn sort(text: &str) -> Option<String> {
     SORTS.contains(&text).then(|| text.to_string())
 }
 
-/// Whether a key and its lines are one [`Properties`] carries. `emoji`, `length`, `order` and
-/// `sort` count only
-/// with a value they read: a file that holds another keeps it as an unknown key, so it travels
-/// and comes back as written instead of being lost.
+/// Whether a key and its lines are one [`Properties`] carries, or an arrangement key an earlier
+/// build wrote. `emoji`, `length` and the arrangement keys count only with a value they read: a
+/// file that holds another keeps it as an unknown key, so it travels and comes back as written
+/// instead of being lost.
 pub(crate) fn is_known(key: &str, chunk: &str) -> bool {
     match key {
         "emoji" => parse(chunk).emoji.is_some(),
         "length" => parse(chunk).length.is_some(),
-        "order" => parse(chunk).order.is_some(),
-        "sort" => parse(chunk).sort.is_some(),
-        "folder" => parse(chunk).folder,
+        _ if ARRANGEMENT_KEYS.contains(&key) => is_arrangement(key, chunk),
         _ => KEYS.contains(&key),
+    }
+}
+
+/// Whether a key and its lines are an arrangement key an earlier build wrote, with a value that
+/// reads.
+fn is_arrangement(key: &str, chunk: &str) -> bool {
+    let found = arrangement(chunk);
+    match key {
+        "order" => found.order.is_some(),
+        "sort" => found.sort.is_some(),
+        "folder" => found.folder,
+        _ => false,
     }
 }
 
@@ -253,7 +290,7 @@ pub fn write_layout(text: &str, layout: &Layout) -> String {
 }
 
 /// The keys this module writes, in the order new ones are appended.
-const KEYS: [&str; 15] = [
+const KEYS: [&str; 12] = [
     "state",
     "when",
     "due",
@@ -266,13 +303,10 @@ const KEYS: [&str; 15] = [
     "length",
     "closed",
     "closed-from",
-    "order",
-    "sort",
-    "folder",
 ];
 
 /// The text of each key as it is written; none means the key is absent.
-fn wanted(props: &Properties) -> [Option<String>; 15] {
+fn wanted(props: &Properties) -> [Option<String>; 12] {
     [
         props.state.map(|s| s.as_str().to_string()),
         props.when.as_deref().map(scalar),
@@ -286,9 +320,6 @@ fn wanted(props: &Properties) -> [Option<String>; 15] {
         props.length.map(|n| n.to_string()),
         props.closed.as_deref().map(scalar),
         props.closed_from.as_deref().map(scalar),
-        props.order.map(|n| n.to_string()),
-        props.sort.clone(),
-        props.folder.then(|| "true".to_string()),
     ]
 }
 
@@ -347,7 +378,8 @@ fn line_ending(line: &str) -> &'static str {
     }
 }
 
-/// Return `text` with the known keys set to `props`. Only those keys change.
+/// Return `text` with the known keys set to `props`. Only those keys change, and the arrangement
+/// keys an earlier build wrote go.
 ///
 /// An existing key line is replaced in place, a missing key is appended at the end of the block,
 /// and a key that is none is removed. A file with no block gets one only when something is set.
@@ -396,29 +428,44 @@ fn unchanged(key: usize, chunk: &str, current: &Properties) -> bool {
         8 => existing.emoji == current.emoji,
         9 => existing.length == current.length,
         10 => existing.closed == current.closed,
-        11 => existing.closed_from == current.closed_from,
-        12 => existing.order == current.order,
-        13 => existing.sort == current.sort,
-        _ => existing.folder == current.folder,
+        _ => existing.closed_from == current.closed_from,
     }
 }
 
 fn edit_block(
     yaml: &str,
     current: &Properties,
-    wanted: &[Option<String>; 15],
+    wanted: &[Option<String>; 12],
     eol: &str,
 ) -> String {
     let mut out = String::with_capacity(yaml.len() + 64);
     let mut seen = [false; KEYS.len()];
     let mut lines = yaml.split_inclusive('\n').peekable();
+    let starts = |line: &str, key: &str| {
+        line.strip_prefix(key)
+            .is_some_and(|rest| rest.starts_with(':'))
+    };
     while let Some(line) = lines.next() {
-        let hit = KEYS.iter().position(|key| {
-            line.strip_prefix(key)
-                .is_some_and(|rest| rest.starts_with(':'))
-        });
+        let hit = KEYS.iter().position(|key| starts(line, key));
         let Some(i) = hit else {
-            out.push_str(line);
+            match ARRANGEMENT_KEYS.iter().find(|key| starts(line, key)) {
+                Some(key) => {
+                    let mut chunk = line.to_string();
+                    while let Some(next) = lines.peek() {
+                        if next.starts_with([' ', '\t']) && !next.trim().is_empty() {
+                            chunk.push_str(next);
+                            lines.next();
+                        } else {
+                            break;
+                        }
+                    }
+                    // An arrangement key an earlier build wrote goes; a person's own stays.
+                    if !is_arrangement(key, &chunk) {
+                        out.push_str(&chunk);
+                    }
+                }
+                None => out.push_str(line),
+            }
             continue;
         };
         // Indented lines under a key belong to its value.
@@ -474,9 +521,6 @@ mod tests {
             length: None,
             closed: None,
             closed_from: None,
-            order: None,
-            sort: None,
-            folder: false,
         }
     }
 
@@ -660,9 +704,6 @@ mod tests {
                 length: None,
                 closed: None,
                 closed_from: None,
-                order: None,
-                sort: None,
-                folder: false,
             }
         );
     }
@@ -823,101 +864,71 @@ mod tests {
     }
 
     #[test]
-    fn an_order_is_written_last_and_read_back() {
-        let props = Properties {
-            state: Some(State::Open),
-            closed_from: Some("Home.md".into()),
-            order: Some(3),
-            ..Default::default()
-        };
-        let out = write("Body\n", &props);
+    fn the_arrangement_keys_an_earlier_build_wrote_are_read() {
+        let found = arrangement("order: \"2\" # second\nsort: newest\nfolder: true\n");
         assert_eq!(
-            out,
-            "---\nstate: open\nclosed-from: Home.md\norder: 3\n---\nBody\n"
+            found,
+            Arrangement {
+                order: Some(2),
+                sort: Some("newest".into()),
+                folder: true,
+            }
         );
-        assert_eq!(parse(split(&out).0.unwrap()), props);
-        assert_eq!(write(&out, &props), out, "a second write changes nothing");
-    }
-
-    #[test]
-    fn an_order_untouched_keeps_its_own_text() {
-        let text = "---\ntags: [a]\norder: \"2\" # second\nstate: open\n---\nB\n";
-        let mut props = parse(split(text).0.unwrap());
-        assert_eq!(props.order, Some(2));
-        assert_eq!(write(text, &props), text);
-        props.state = Some(State::Done);
-        assert_eq!(
-            write(text, &props),
-            "---\ntags: [a]\norder: \"2\" # second\nstate: done\n---\nB\n"
-        );
-        props.order = None;
-        assert_eq!(write(text, &props), "---\ntags: [a]\nstate: done\n---\nB\n");
-    }
-
-    #[test]
-    fn an_order_that_is_not_a_whole_number_stays_an_unknown_key() {
-        assert_eq!(parse("order: first\n").order, None);
-        assert_eq!(parse("order: 1.5\n").order, None);
-        assert_eq!(parse("order: -2\n").order, Some(-2));
-        let text = "---\norder: first\n---\nB\n";
-        let found = layout(split(text).0.unwrap());
-        assert_eq!(
-            found.extras,
-            [("order".to_string(), "order: first\n".to_string())]
-        );
-        assert_eq!(write(text, &Properties::default()), text);
-    }
-
-    #[test]
-    fn a_sort_is_written_after_the_order_and_read_back() {
-        let props = Properties {
-            order: Some(2),
-            sort: Some("newest".into()),
-            ..Default::default()
-        };
-        let out = write("Body\n", &props);
-        assert_eq!(out, "---\norder: 2\nsort: newest\n---\nBody\n");
-        assert_eq!(parse(split(&out).0.unwrap()), props);
-        assert_eq!(write(&out, &props), out, "a second write changes nothing");
-        let cleared = Properties {
-            order: Some(2),
-            ..Default::default()
-        };
-        assert_eq!(write(&out, &cleared), "---\norder: 2\n---\nBody\n");
-    }
-
-    #[test]
-    fn a_sort_that_is_not_one_of_the_four_stays_an_unknown_key() {
+        assert_eq!(arrangement("order: -2\n").order, Some(-2));
+        assert_eq!(arrangement("state: open\n"), Arrangement::default());
+        for other in [
+            "order: first\n",
+            "order: 1.5\n",
+            "sort: size\n",
+            "sort: Name\n",
+        ] {
+            assert_eq!(arrangement(other), Arrangement::default(), "{other}");
+        }
+        assert!(!arrangement("folder: Projects\n").folder);
         for known in SORTS {
             assert_eq!(
-                parse(&format!("sort: {known}\n")).sort.as_deref(),
+                arrangement(&format!("sort: {known}\n")).sort.as_deref(),
                 Some(known)
             );
         }
-        assert_eq!(parse("sort: size\n").sort, None);
-        assert_eq!(parse("sort: Name\n").sort, None);
-        let text = "---\nsort: size\n---\nB\n";
-        let found = layout(split(text).0.unwrap());
-        assert_eq!(
-            found.extras,
-            [("sort".to_string(), "sort: size\n".to_string())]
-        );
-        assert_eq!(write(text, &Properties::default()), text);
     }
 
     #[test]
-    fn the_folder_mark_is_true_or_an_unknown_key() {
-        let props = Properties {
-            folder: true,
-            ..Default::default()
-        };
-        let out = write("", &props);
-        assert_eq!(out, "---\nfolder: true\n---\n");
-        assert!(parse(split(&out).0.unwrap()).folder);
-        // A person's own `folder:` with another value is theirs, kept as written.
-        let text = "---\nfolder: Projects\n---\nB\n";
-        assert!(!parse(split(text).0.unwrap()).folder);
+    fn a_write_drops_the_arrangement_keys_and_keeps_the_rest() {
+        let text = "---\ntags: [a]\norder: \"2\" # second\nstate: open\nsort: newest\nfolder: true\n---\nB\n";
+        let mut props = parse(split(text).0.unwrap());
+        assert_eq!(write(text, &props), "---\ntags: [a]\nstate: open\n---\nB\n");
+        props.state = Some(State::Done);
+        assert_eq!(write(text, &props), "---\ntags: [a]\nstate: done\n---\nB\n");
+        // Nothing new is ever written for them.
+        assert_eq!(write("Body\n", &Properties::default()), "Body\n");
+    }
+
+    #[test]
+    fn a_persons_own_order_sort_or_folder_stays_as_written() {
+        let text = "---\norder: first\nsort: size\nfolder: Projects\n---\nB\n";
         assert_eq!(write(text, &Properties::default()), text);
+        let found = layout(split(text).0.unwrap());
+        assert_eq!(
+            found.extras,
+            [
+                ("order".to_string(), "order: first\n".to_string()),
+                ("sort".to_string(), "sort: size\n".to_string()),
+                ("folder".to_string(), "folder: Projects\n".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_arrangement_keys_are_not_unknown_keys() {
+        let text = "---\ntags: [a]\norder: 3\nsort: manual\nfolder: true\n---\nB\n";
+        let found = layout(split(text).0.unwrap());
+        assert_eq!(
+            found.extras,
+            [("tags".to_string(), "tags: [a]\n".to_string())]
+        );
+        // A layout written over a file leaves them where they are: only a write drops them.
+        assert_eq!(write_layout(text, &found), text);
     }
 
     #[test]

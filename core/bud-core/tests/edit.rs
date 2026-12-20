@@ -216,10 +216,9 @@ fn set_body_on_a_file_without_frontmatter_and_on_a_folder_bud() {
     vault.set_body("Plain.md", "new").unwrap();
     assert_eq!(read(dir.path(), "Plain.md"), "new");
     vault.set_body("Thread", "Thread notes\n").unwrap();
-    assert_eq!(
-        read(dir.path(), "Thread.md"),
-        "---\nfolder: true\n---\nThread notes\n"
-    );
+    // The file holds the content alone; the bud stays a folder in the tree document.
+    assert_eq!(read(dir.path(), "Thread.md"), "Thread notes\n");
+    assert!(vault.bud("Thread.md").unwrap().unwrap().folder);
     assert_eq!(vault.children("Thread.md").unwrap().len(), 1);
     assert!(matches!(
         vault.set_body("Nope.md", "x").unwrap_err(),
@@ -852,56 +851,70 @@ const LEVEL: [(&str, &str); 5] = [
     ("Studio/Glue.md", "Glue body\n"),
 ];
 
+/// Every file of the vault with its text and modification time.
+fn files(root: &Path) -> std::collections::BTreeMap<String, (String, std::time::SystemTime)> {
+    fn visit(
+        root: &Path,
+        dir: &Path,
+        out: &mut std::collections::BTreeMap<String, (String, std::time::SystemTime)>,
+    ) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let entry = entry.unwrap();
+            if entry.file_type().unwrap().is_dir() {
+                visit(root, &entry.path(), out);
+            } else {
+                let path = entry.path();
+                let rel = path
+                    .strip_prefix(root)
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned();
+                let time = entry.metadata().unwrap().modified().unwrap();
+                out.insert(rel, (std::fs::read_to_string(&path).unwrap(), time));
+            }
+        }
+    }
+    let mut out = std::collections::BTreeMap::new();
+    visit(root, root, &mut out);
+    out
+}
+
+fn order(vault: &Vault, path: &str) -> Option<i64> {
+    vault.bud(path).unwrap().unwrap().order
+}
+
 #[test]
-fn reorder_numbers_the_level_and_writes_only_the_files_whose_number_changes() {
+fn reorder_numbers_the_level_and_writes_no_file() {
     let (mut vault, dir, _index) = vault_with(&LEVEL);
-    let ink = read(dir.path(), "Studio/Ink.md");
-    let paper = read(dir.path(), "Studio/Paper.md");
-    let ink_time = std::fs::metadata(dir.path().join("Studio/Ink.md"))
-        .unwrap()
-        .modified()
-        .unwrap();
+    // The numbers an earlier build wrote were read on open.
+    assert_eq!(order(&vault, "Studio/Ink.md"), Some(1));
+    assert_eq!(order(&vault, "Studio/Paper.md"), Some(2));
+    assert_eq!(order(&vault, "Studio/Glue.md"), None);
+    let before = files(dir.path());
     let paths = ["Studio/Ink.md", "Studio/Paper.md", "Studio/Glue.md"].map(String::from);
     vault.reorder(&paths, Some("Studio.md")).unwrap();
-    // Ink and Paper already had 1 and 2: byte for byte the same, not even rewritten.
-    assert_eq!(read(dir.path(), "Studio/Ink.md"), ink);
-    assert_eq!(read(dir.path(), "Studio/Paper.md"), paper);
-    assert_eq!(
-        std::fs::metadata(dir.path().join("Studio/Ink.md"))
-            .unwrap()
-            .modified()
-            .unwrap(),
-        ink_time
-    );
-    assert_eq!(
-        read(dir.path(), "Studio/Glue.md"),
-        "---\norder: 3\n---\nGlue body\n"
-    );
-    let order = |vault: &Vault, path: &str| vault.bud(path).unwrap().unwrap().order;
     assert_eq!(order(&vault, "Studio/Glue.md"), Some(3));
 
-    // Swapping the first two rewrites those two alone, and keeps their other lines.
+    // A move earlier: the first two swap.
     let swapped = ["Studio/Paper.md", "Studio/Ink.md", "Studio/Glue.md"].map(String::from);
-    let glue = read(dir.path(), "Studio/Glue.md");
     vault.reorder(&swapped, Some("Studio.md")).unwrap();
-    assert_eq!(
-        read(dir.path(), "Studio/Ink.md"),
-        "---\ntags: [print]\norder: 2\n---\nInk body\n"
-    );
-    assert_eq!(
-        read(dir.path(), "Studio/Paper.md"),
-        "---\n# kept\norder: 1\nsource: phone\n---\nPaper body\n"
-    );
-    assert_eq!(read(dir.path(), "Studio/Glue.md"), glue);
     assert_eq!(order(&vault, "Studio/Paper.md"), Some(1));
     assert_eq!(order(&vault, "Studio/Ink.md"), Some(2));
-    assert_eq!(read(dir.path(), "Studio.md"), LEVEL[0].1);
+    assert_eq!(order(&vault, "Studio/Glue.md"), Some(3));
+    // A drag: the last to the front.
+    let dragged = ["Studio/Glue.md", "Studio/Paper.md", "Studio/Ink.md"].map(String::from);
+    vault.reorder(&dragged, Some("Studio.md")).unwrap();
+    assert_eq!(order(&vault, "Studio/Glue.md"), Some(1));
+    assert_eq!(order(&vault, "Studio/Paper.md"), Some(2));
+    assert_eq!(order(&vault, "Studio/Ink.md"), Some(3));
+    assert_eq!(files(dir.path()), before);
     assert_matches_rescan(&mut vault);
 }
 
 #[test]
 fn reorder_skips_a_path_that_is_gone_or_not_a_child() {
     let (mut vault, dir, _index) = vault_with(&LEVEL);
+    let before = files(dir.path());
     let paths = [
         "Studio/Gone.md",
         "Studio/Bindery/Thread.md",
@@ -911,169 +924,152 @@ fn reorder_skips_a_path_that_is_gone_or_not_a_child() {
     ]
     .map(String::from);
     vault.reorder(&paths, Some("Studio.md")).unwrap();
-    assert_eq!(
-        read(dir.path(), "Studio/Glue.md"),
-        "---\norder: 1\n---\nGlue body\n"
-    );
-    assert_eq!(
-        read(dir.path(), "Studio/Bindery/Thread.md"),
-        "Thread body\n"
-    );
-    assert_eq!(read(dir.path(), "Studio.md"), LEVEL[0].1);
+    // Named first; the ones left out keep their places after it.
+    assert_eq!(order(&vault, "Studio/Glue.md"), Some(1));
+    assert_eq!(order(&vault, "Studio/Ink.md"), Some(2));
+    assert_eq!(order(&vault, "Studio/Paper.md"), Some(3));
+    assert_eq!(order(&vault, "Studio/Bindery/Thread.md"), None);
+    assert_eq!(order(&vault, "Studio.md"), None);
+    assert_eq!(files(dir.path()), before);
     assert_matches_rescan(&mut vault);
 }
 
 #[test]
-fn reorder_gives_a_folder_without_a_file_one_beside_it() {
+fn reorder_numbers_a_folder_without_a_file_and_makes_none() {
     let (mut vault, dir, _index) = vault_with(&LEVEL);
-    assert!(vault.bud("Studio/Bindery").unwrap().is_some());
+    let before = files(dir.path());
     let paths = ["Studio/Bindery", "Studio/Ink.md"].map(String::from);
     vault.reorder(&paths, Some("Studio.md")).unwrap();
-    assert_eq!(
-        read(dir.path(), "Studio/Bindery.md"),
-        "---\norder: 1\nfolder: true\n---\n"
-    );
-    assert!(vault.bud("Studio/Bindery").unwrap().is_none());
-    let bindery = vault.bud("Studio/Bindery.md").unwrap().unwrap();
+    assert!(!dir.path().join("Studio/Bindery.md").exists());
+    let bindery = vault.bud("Studio/Bindery").unwrap().unwrap();
     assert_eq!(bindery.order, Some(1));
-    assert_eq!(
-        vault
-            .bud("Studio/Bindery/Thread.md")
-            .unwrap()
-            .unwrap()
-            .parent
-            .as_deref(),
-        Some("Studio/Bindery.md")
-    );
-    assert_eq!(
-        read(dir.path(), "Studio/Ink.md"),
-        "---\ntags: [print]\norder: 2\n---\nInk body\n"
-    );
+    assert!(bindery.folder);
+    assert_eq!(order(&vault, "Studio/Ink.md"), Some(2));
+    assert_eq!(order(&vault, "Studio/Paper.md"), Some(3));
+    assert_eq!(files(dir.path()), before);
     assert_matches_rescan(&mut vault);
 }
 
 #[test]
 fn reorder_at_the_top_numbers_the_areas() {
     let (mut vault, dir, _index) = vault_with(&TREE);
+    let before = files(dir.path());
     let paths = ["Other.md", "Launch.md"].map(String::from);
     vault.reorder(&paths, None).unwrap();
-    assert_eq!(
-        read(dir.path(), "Other.md"),
-        "---\norder: 1\n---\nOther body\n"
-    );
-    assert_eq!(
-        read(dir.path(), "Launch.md"),
-        "---\nstate: open\norder: 2\n---\nTop\n"
-    );
+    assert_eq!(order(&vault, "Other.md"), Some(1));
+    assert_eq!(order(&vault, "Launch.md"), Some(2));
     // A child is not an area: naming it at the top does nothing.
     let inner = ["Launch/Name.md".to_string()];
     vault.reorder(&inner, None).unwrap();
-    assert_eq!(read(dir.path(), "Launch/Name.md"), "Name body\n");
+    assert_eq!(order(&vault, "Launch/Name.md"), None);
+    assert_eq!(order(&vault, "Other.md"), Some(1));
+    assert_eq!(files(dir.path()), before);
     assert_matches_rescan(&mut vault);
 }
 
 #[test]
-fn clear_order_takes_the_numbers_off_and_leaves_the_rest() {
+fn clear_order_takes_the_numbers_off_and_writes_no_file() {
     let (mut vault, dir, _index) = vault_with(&LEVEL);
-    let glue = read(dir.path(), "Studio/Glue.md");
+    let before = files(dir.path());
     vault.clear_order(Some("Studio.md"), None).unwrap();
-    assert_eq!(
-        read(dir.path(), "Studio/Ink.md"),
-        "---\ntags: [print]\n---\nInk body\n"
-    );
-    assert_eq!(
-        read(dir.path(), "Studio/Paper.md"),
-        "---\n# kept\nsource: phone\n---\nPaper body\n"
-    );
-    assert_eq!(read(dir.path(), "Studio/Glue.md"), glue);
-    assert!(!dir.path().join("Studio/Bindery.md").exists());
     for bud in vault.children("Studio.md").unwrap() {
         assert_eq!(bud.order, None, "{}", bud.path);
     }
+    // The numbers an earlier build wrote stay in the files, stale, and are not read again.
+    assert_eq!(files(dir.path()), before);
     assert_matches_rescan(&mut vault);
+    assert_eq!(order(&vault, "Studio/Ink.md"), None);
 }
 
 #[test]
-fn reorder_keeps_an_edit_made_on_disk_since_the_last_scan() {
+fn a_content_edit_drops_the_old_keys_and_keeps_the_place() {
     let (mut vault, dir, _index) = vault_with(&LEVEL);
-    // Closed in another editor; the index has not read it yet.
-    std::fs::write(
-        dir.path().join("Studio/Glue.md"),
-        "---\nstate: done\n---\nGlue body, edited\n",
-    )
-    .unwrap();
-    let paths = ["Studio/Glue.md", "Studio/Ink.md"].map(String::from);
-    vault.reorder(&paths, Some("Studio.md")).unwrap();
+    vault
+        .set_state("Studio/Paper.md", Some(State::Done))
+        .unwrap();
     assert_eq!(
-        read(dir.path(), "Studio/Glue.md"),
-        "---\nstate: done\norder: 1\n---\nGlue body, edited\n"
+        read(dir.path(), "Studio/Paper.md"),
+        "---\n# kept\nsource: phone\nstate: done\n---\nPaper body\n"
     );
-    let glue = vault.bud("Studio/Glue.md").unwrap().unwrap();
-    assert!(
-        glue.is_done(),
-        "the row follows the file, not the other way"
+    vault.set_body("Studio/Ink.md", "Ink, again\n").unwrap();
+    assert_eq!(
+        read(dir.path(), "Studio/Ink.md"),
+        "---\ntags: [print]\n---\nInk, again\n"
     );
+    assert_eq!(order(&vault, "Studio/Ink.md"), Some(1));
+    assert_eq!(order(&vault, "Studio/Paper.md"), Some(2));
     assert_matches_rescan(&mut vault);
 }
 
 #[test]
 fn clear_order_can_take_the_number_off_some_children_only() {
     let (mut vault, dir, _index) = vault_with(&LEVEL);
-    let paper = read(dir.path(), "Studio/Paper.md");
+    let before = files(dir.path());
     let only = ["Studio/Ink.md".to_string()];
     vault.clear_order(Some("Studio.md"), Some(&only)).unwrap();
-    assert_eq!(
-        read(dir.path(), "Studio/Ink.md"),
-        "---\ntags: [print]\n---\nInk body\n"
-    );
-    assert_eq!(read(dir.path(), "Studio/Paper.md"), paper);
+    assert_eq!(order(&vault, "Studio/Ink.md"), None);
+    assert_eq!(order(&vault, "Studio/Paper.md"), Some(1));
+    assert_eq!(files(dir.path()), before);
     assert_matches_rescan(&mut vault);
 }
 
 #[test]
-fn set_sort_keeps_how_a_folder_sorts_and_refuses_another_word() {
+fn set_sort_keeps_how_a_folder_sorts_writes_no_file_and_refuses_another_word() {
     let (mut vault, dir, _index) = vault_with(&LEVEL);
+    let before = files(dir.path());
     vault.set_sort("Studio.md", Some("newest")).unwrap();
-    assert!(read(dir.path(), "Studio.md").contains("sort: newest\n"));
     assert_eq!(
         vault.bud("Studio.md").unwrap().unwrap().sort.as_deref(),
         Some("newest")
     );
     assert!(vault.set_sort("Studio.md", Some("size")).is_err());
-    assert_eq!(read(dir.path(), "Studio.md").matches("sort:").count(), 1);
-    // A folder with no file of its own gets one beside it, as a number gives it.
-    vault.set_sort("Studio/Bindery", Some("manual")).unwrap();
     assert_eq!(
-        read(dir.path(), "Studio/Bindery.md"),
-        "---\nsort: manual\nfolder: true\n---\n"
+        vault.bud("Studio.md").unwrap().unwrap().sort.as_deref(),
+        Some("newest")
+    );
+    // A folder with no file of its own keeps its sort without one.
+    vault.set_sort("Studio/Bindery", Some("manual")).unwrap();
+    assert!(!dir.path().join("Studio/Bindery.md").exists());
+    assert_eq!(
+        vault
+            .bud("Studio/Bindery")
+            .unwrap()
+            .unwrap()
+            .sort
+            .as_deref(),
+        Some("manual")
     );
     vault.set_sort("Studio.md", None).unwrap();
-    assert!(!read(dir.path(), "Studio.md").contains("sort:"));
     assert_eq!(vault.bud("Studio.md").unwrap().unwrap().sort, None);
+    assert_eq!(files(dir.path()), before);
     assert_matches_rescan(&mut vault);
 }
 
 #[test]
-fn a_file_made_for_a_folder_carries_the_mark_and_a_persons_file_never_does() {
+fn a_file_made_for_a_folder_keeps_it_a_folder_and_a_persons_file_is_not_one() {
     let (mut vault, dir, _index) = vault_with(&LEVEL);
     assert!(
         vault.bud("Studio/Bindery").unwrap().unwrap().folder,
         "no file of its own"
     );
     assert!(!vault.bud("Studio/Ink.md").unwrap().unwrap().folder);
+    vault.set_sort("Studio/Bindery", Some("oldest")).unwrap();
+    vault
+        .reorder(&["Studio/Bindery".to_string()], Some("Studio.md"))
+        .unwrap();
     vault
         .set_state("Studio/Bindery", Some(State::Open))
         .unwrap();
     assert_eq!(
         read(dir.path(), "Studio/Bindery.md"),
-        "---\nstate: open\nfolder: true\n---\n"
+        "---\nstate: open\n---\n"
     );
-    assert!(vault.bud("Studio/Bindery.md").unwrap().unwrap().folder);
-    // Later edits keep the mark; a file the person wrote never gains it.
-    vault.set_sort("Studio/Bindery.md", Some("name")).unwrap();
-    assert!(read(dir.path(), "Studio/Bindery.md").contains("folder: true\n"));
+    let bindery = vault.bud("Studio/Bindery.md").unwrap().unwrap();
+    assert!(bindery.folder);
+    // Its arrangement went with it to its file.
+    assert_eq!(bindery.order, Some(1));
+    assert_eq!(bindery.sort.as_deref(), Some("oldest"));
     vault.set_sort("Studio.md", Some("name")).unwrap();
-    assert!(!read(dir.path(), "Studio.md").contains("folder:"));
     assert!(!vault.bud("Studio.md").unwrap().unwrap().folder);
     assert_matches_rescan(&mut vault);
 }

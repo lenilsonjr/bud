@@ -4,7 +4,8 @@
 //! A bud's document has a text `body` and a map `props` of the frontmatter keys. A second document
 //! holds the tree of buds, one node per bud keyed by the bud's identity: a rename sets the node's
 //! name, a move re-parents the node, trashing sets a flag. Two replicas that move the same bud
-//! converge on one parent.
+//! converge on one parent. The tree also holds the arrangement, which no file carries: the order
+//! of siblings as the tree's own child order, a folder's kind and its sort.
 //!
 //! The table `docs` maps a path to the identity of its document and keeps the document bytes and
 //! the last full file text the document knew. A file that differs from that text was edited by
@@ -29,7 +30,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
-const KEYS: [&str; 15] = [
+const KEYS: [&str; 12] = [
     "state",
     "when",
     "due",
@@ -42,9 +43,6 @@ const KEYS: [&str; 15] = [
     "length",
     "closed",
     "closed-from",
-    "order",
-    "sort",
-    "folder",
 ];
 
 /// A middle part longer than this (in characters, both sides multiplied) is replaced in one
@@ -231,7 +229,7 @@ fn flag_of(value: Option<ValueOrContainer>) -> bool {
 }
 
 /// The text of each key as the document keeps it; none means the key is absent.
-fn wanted(props: &Properties) -> [Option<String>; 15] {
+fn wanted(props: &Properties) -> [Option<String>; 12] {
     [
         props.state.map(|s| s.as_str().to_string()),
         props.when.clone(),
@@ -245,9 +243,6 @@ fn wanted(props: &Properties) -> [Option<String>; 15] {
         props.length.map(|n| n.to_string()),
         props.closed.clone(),
         props.closed_from.clone(),
-        props.order.map(|n| n.to_string()),
-        props.sort.clone(),
-        props.folder.then(|| "true".to_string()),
     ]
 }
 
@@ -266,9 +261,6 @@ fn props_of(map: &LoroMap) -> Properties {
         length: get("length").and_then(|n| frontmatter::length(&n)),
         closed: get("closed"),
         closed_from: get("closed-from"),
-        order: get("order").and_then(|n| frontmatter::order(&n)),
-        sort: get("sort").and_then(|s| frontmatter::sort(&s)),
-        folder: get("folder").as_deref() == Some("true"),
     }
 }
 
@@ -313,31 +305,11 @@ fn read_doc(doc: &LoroDoc) -> (Properties, frontmatter::Layout) {
             props.closed_from = props.closed_from.or(read.closed_from);
         }
     }
-    // A replica made before siblings kept their order keeps it among the unknown keys; one that
-    // reads as a number moves over here, so a file writes it once.
-    if let Some(i) = layout.extras.iter().position(|(k, _)| k == "order") {
-        if props.order.is_some() {
-            layout.extras.remove(i);
-        } else if frontmatter::is_known("order", &layout.extras[i].1) {
-            props.order = frontmatter::parse(&layout.extras.remove(i).1).order;
-        }
-    }
-    // The same for a folder's sort and its mark, from a replica made before folders kept them.
-    if let Some(i) = layout.extras.iter().position(|(k, _)| k == "sort") {
-        if props.sort.is_some() {
-            layout.extras.remove(i);
-        } else if frontmatter::is_known("sort", &layout.extras[i].1) {
-            props.sort = frontmatter::parse(&layout.extras.remove(i).1).sort;
-        }
-    }
-    if let Some(i) = layout.extras.iter().position(|(k, _)| k == "folder") {
-        if props.folder {
-            layout.extras.remove(i);
-        } else if frontmatter::is_known("folder", &layout.extras[i].1) {
-            props.folder = true;
-            layout.extras.remove(i);
-        }
-    }
+    // A replica made before siblings kept their order may hold the arrangement keys among the
+    // unknown keys: the arrangement lives in the tree document, so a file never gets them back.
+    layout.extras.retain(|(key, text)| {
+        !matches!(key.as_str(), "order" | "sort" | "folder") || !frontmatter::is_known(key, text)
+    });
     (props, layout)
 }
 
@@ -651,6 +623,224 @@ impl Tree {
         let parent = parent.map_or(TreeParentId::Root, TreeParentId::Node);
         self.tree.mov(node, parent).map_err(tree_fail)
     }
+
+    // The arrangement (the arrangement record): a node's place among its siblings is the tree's
+    // own child order; `placed` says the person put it there, so it is numbered, while a node
+    // without it sorts by name after the numbered. `kind` is `folder` for a bud kept as a folder
+    // though it has a file; `sort` is how a folder sorts what it holds. `arranged` says the
+    // node's arrangement is held here, so the keys an earlier build wrote into its file are
+    // never read again.
+
+    fn placed(&self, node: TreeID) -> bool {
+        self.meta(node)
+            .map(|meta| flag_of(meta.get(PLACED)))
+            .unwrap_or(false)
+    }
+
+    fn set_placed(&self, node: TreeID, placed: bool) -> Result<()> {
+        if self.placed(node) == placed {
+            return Ok(());
+        }
+        let meta = self.meta(node)?;
+        if placed {
+            meta.insert(PLACED, true).map_err(tree_fail)
+        } else {
+            meta.delete(PLACED).map_err(tree_fail)
+        }
+    }
+
+    fn is_folder(&self, node: TreeID) -> bool {
+        self.meta(node)
+            .ok()
+            .and_then(|meta| text_of(meta.get(KIND)))
+            .as_deref()
+            == Some(FOLDER)
+    }
+
+    fn set_folder(&self, node: TreeID) -> Result<()> {
+        if self.is_folder(node) {
+            return Ok(());
+        }
+        self.meta(node)?.insert(KIND, FOLDER).map_err(tree_fail)
+    }
+
+    fn sort(&self, node: TreeID) -> Option<String> {
+        text_of(self.meta(node).ok()?.get(SORT)).and_then(|s| frontmatter::sort(&s))
+    }
+
+    fn set_sort(&self, node: TreeID, sort: Option<&str>) -> Result<()> {
+        let meta = self.meta(node)?;
+        if text_of(meta.get(SORT)).as_deref() == sort {
+            return Ok(());
+        }
+        match sort {
+            Some(sort) => meta.insert(SORT, sort),
+            None => meta.delete(SORT),
+        }
+        .map_err(tree_fail)
+    }
+
+    fn arranged(&self, node: TreeID) -> bool {
+        self.meta(node)
+            .map(|meta| flag_of(meta.get(ARRANGED)))
+            .unwrap_or(false)
+    }
+
+    fn set_arranged(&self, node: TreeID) -> Result<()> {
+        if self.arranged(node) {
+            return Ok(());
+        }
+        self.meta(node)?.insert(ARRANGED, true).map_err(tree_fail)
+    }
+
+    /// The level a node is numbered in: its parent, and at the top its place, the finished
+    /// chapters of the Archive counting with the areas. None for the journal and the trash.
+    fn level(&self, node: TreeID) -> Option<Level> {
+        match self.tree.parent(node)? {
+            TreeParentId::Node(parent) => Some(Level::Under(parent)),
+            TreeParentId::Root => match self.place(node).unwrap_or(Place::Everything) {
+                Place::Everything | Place::Archive => Some(Level::Top),
+                Place::Inbox => Some(Level::Inbox),
+                Place::Warehouse => Some(Level::Warehouse),
+                Place::Trash | Place::Journal => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// The live siblings of `node`'s level in their order, `node` among them.
+    fn level_of(&self, node: TreeID) -> Vec<TreeID> {
+        let Some(level) = self.level(node) else {
+            return Vec::new();
+        };
+        let parent = match level {
+            Level::Under(parent) => TreeParentId::Node(parent),
+            _ => TreeParentId::Root,
+        };
+        self.tree
+            .children(parent)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|n| self.level(*n) == Some(level))
+            .collect()
+    }
+
+    /// Put `nodes`, siblings under one parent, first among that parent's children, in their
+    /// sequence. Only the nodes out of place move, so two replicas that each move one bud make
+    /// one move each.
+    fn put_first(&self, nodes: &[TreeID]) -> Result<()> {
+        let Some(first) = nodes.first() else {
+            return Ok(());
+        };
+        let Some(parent) = self.tree.parent(*first) else {
+            return Ok(());
+        };
+        let current = self.tree.children(parent).unwrap_or_default();
+        let at: HashMap<TreeID, usize> = current.iter().enumerate().map(|(i, n)| (*n, i)).collect();
+        let named: HashSet<TreeID> = nodes.iter().copied().collect();
+        let mut wanted: Vec<TreeID> = nodes
+            .iter()
+            .copied()
+            .filter(|n| at.contains_key(n))
+            .collect();
+        wanted.extend(current.iter().copied().filter(|n| !named.contains(n)));
+        let stay = longest_rising(&wanted.iter().map(|n| at[n]).collect::<Vec<_>>());
+        for (k, node) in wanted.iter().enumerate() {
+            if stay.contains(&k) {
+                continue;
+            }
+            if k == 0 {
+                self.tree.mov_to(*node, parent, 0).map_err(tree_fail)?;
+            } else {
+                self.tree
+                    .mov_after(*node, wanted[k - 1])
+                    .map_err(tree_fail)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The arrangement of every bud the tree holds, by bud identity: its number among the
+    /// placed siblings of its level, from 1, its sort and whether it is kept as a folder.
+    fn arrangement(&self) -> HashMap<String, Arranged> {
+        let mut levels: HashMap<Level, Vec<(usize, TreeID)>> = HashMap::new();
+        for found in self.tree.get_nodes(false) {
+            if !self.placed(found.id) || self.own_trashed(found.id) {
+                continue;
+            }
+            if let Some(level) = self.level(found.id) {
+                levels
+                    .entry(level)
+                    .or_default()
+                    .push((found.index, found.id));
+            }
+        }
+        let mut numbers: HashMap<TreeID, i64> = HashMap::new();
+        for (_, mut siblings) in levels {
+            siblings.sort();
+            for (n, (_, node)) in siblings.into_iter().enumerate() {
+                numbers.insert(node, i64::try_from(n + 1).unwrap_or(i64::MAX));
+            }
+        }
+        self.nodes()
+            .into_iter()
+            .map(|(id, node)| {
+                let arranged = Arranged {
+                    order: numbers.get(&node).copied(),
+                    sort: self.sort(node),
+                    folder: self.is_folder(node),
+                };
+                (id, arranged)
+            })
+            .collect()
+    }
+}
+
+const PLACED: &str = "placed";
+const KIND: &str = "kind";
+const FOLDER: &str = "folder";
+const SORT: &str = "sort";
+const ARRANGED: &str = "arranged";
+
+/// A level of siblings that are numbered together.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Level {
+    Under(TreeID),
+    Top,
+    Inbox,
+    Warehouse,
+}
+
+/// A bud's arrangement as the index row holds it.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+struct Arranged {
+    order: Option<i64>,
+    sort: Option<String>,
+    folder: bool,
+}
+
+/// The indexes of one longest rising run through `values`, not necessarily adjacent.
+fn longest_rising(values: &[usize]) -> HashSet<usize> {
+    // Patience sorting: the index ending the best run of each length, and each one's
+    // predecessor.
+    let mut ends: Vec<usize> = Vec::new();
+    let mut before: Vec<Option<usize>> = vec![None; values.len()];
+    for (i, value) in values.iter().enumerate() {
+        let at = ends.partition_point(|&e| values[e] < *value);
+        before[i] = at.checked_sub(1).map(|j| ends[j]);
+        if at == ends.len() {
+            ends.push(i);
+        } else {
+            ends[at] = i;
+        }
+    }
+    let mut run = HashSet::new();
+    let mut at = ends.last().copied();
+    while let Some(i) = at {
+        run.insert(i);
+        at = before[i];
+    }
+    run
 }
 
 fn place_root(place: Place) -> Option<&'static str> {
@@ -703,7 +893,7 @@ impl Vault {
         };
         let wanted = |path: &str| changed.as_ref().is_none_or(|set| set.contains(path));
         let mut report = SyncReport::default();
-        let mut tree = self.load_tree()?;
+        let tree = self.load_tree()?;
         self.forget_gone(&tree, &mut report)?;
         let read_bud = |r: &rusqlite::Row<'_>| {
             let place: String = r.get(1)?;
@@ -809,6 +999,13 @@ impl Vault {
                 }
             }
         }
+        // The tree is kept before the buds are looked at: a folder that gets its file there
+        // marks its node in the tree document itself.
+        tree.doc.commit();
+        let mut ops = tree.doc.len_ops() - before;
+        if ops > 0 {
+            self.store_tree(&tree.doc)?;
+        }
         for (path, place) in &buds {
             // A folder the trash only holds for the sake of a bud inside it is not a bud.
             if *place == Place::Trash && !path.ends_with(".md") {
@@ -821,11 +1018,14 @@ impl Vault {
         // A file this sync found gone is not looked at again.
         self.racy
             .retain(|path, _| !wanted(path) || live.contains(path.as_str()));
+        let mut tree = self.load_tree()?;
+        let before = tree.doc.len_ops();
         self.observe_tree(&mut tree, changed.as_ref())?;
         tree.doc.commit();
-        let ops = tree.doc.len_ops() - before;
+        let observed = tree.doc.len_ops() - before;
+        ops += observed;
         report.ops += ops;
-        if ops > 0 {
+        if observed > 0 {
             self.store_tree(&tree.doc)?;
         }
         self.synced = Some(self.settle(rev)?);
@@ -1085,8 +1285,13 @@ impl Vault {
         let tree = self.load_tree()?;
         let nodes = tree.nodes();
         fresh.sort_by_key(|u| nodes.get(&u.id).map_or(usize::MAX, |n| tree.depth(*n)));
+        let made = !fresh.is_empty();
         for update in fresh {
             report.add(self.materialize(&tree, &update.id, &update.bytes)?);
+        }
+        // The buds made here take the arrangement the tree holds for them.
+        if made {
+            self.refresh_arrangement()?;
         }
         Ok(report)
     }
@@ -1338,7 +1543,7 @@ impl Vault {
             None => map.delete(key).map_err(tree_fail)?,
         }
         tree.doc.commit();
-        self.store_tree(&tree.doc)
+        self.save_tree(&tree.doc)
     }
 
     fn load_tree(&self) -> Result<Tree> {
@@ -1351,7 +1556,14 @@ impl Vault {
         }))
     }
 
+    /// Keep the tree document, and let the rows follow the arrangement it holds.
     fn store_tree(&self, doc: &LoroDoc) -> Result<()> {
+        self.save_tree(doc)?;
+        self.write_arrangement(&Tree::new(doc.clone()).arrangement())
+    }
+
+    /// Keep the tree document only: for a change beside the buds.
+    fn save_tree(&self, doc: &LoroDoc) -> Result<()> {
         let bytes = snapshot(doc)?;
         lock(&self.conn).execute(
             "INSERT INTO tree_doc (id, bytes) VALUES (1, ?1)
@@ -1359,6 +1571,235 @@ impl Vault {
             params![bytes],
         )?;
         Ok(())
+    }
+
+    /// Let every row take the arrangement the tree document holds for its bud.
+    pub(crate) fn refresh_arrangement(&self) -> Result<()> {
+        self.write_arrangement(&self.load_tree()?.arrangement())
+    }
+
+    /// Write `found` into the rows, by bud identity; a row whose bud the tree does not hold has
+    /// none. Only the rows that change are written, so the change log names only them.
+    fn write_arrangement(&self, found: &HashMap<String, Arranged>) -> Result<()> {
+        type Held = (
+            String,
+            Option<String>,
+            Option<i64>,
+            Option<String>,
+            Option<bool>,
+        );
+        let mut conn = lock(&self.conn);
+        let rows: Vec<Held> = {
+            let mut stmt = conn.prepare(
+                "SELECT buds.path, docs.id, buds.sort_order, buds.sort, buds.folder
+                 FROM buds LEFT JOIN docs ON docs.path = buds.path",
+            )?;
+            let found = stmt.query_map([], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            })?;
+            found.collect::<std::result::Result<_, _>>()?
+        };
+        let none = Arranged::default();
+        let tx = conn.transaction()?;
+        for (path, id, order, sort, folder) in rows {
+            let wanted = id.and_then(|id| found.get(&id)).unwrap_or(&none);
+            let held = Arranged {
+                order,
+                sort,
+                folder: folder.unwrap_or(false),
+            };
+            if held != *wanted {
+                tx.execute(
+                    "UPDATE buds SET sort_order = ?1, sort = ?2, folder = ?3 WHERE path = ?4",
+                    params![wanted.order, wanted.sort, wanted.folder, path],
+                )?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The tree document with a node for each bud of `paths` and for each bud above them, each
+    /// where the folder has it now, and the node of each of `paths`. A bud with no document yet
+    /// gets one first, made from its file; nothing is written to the vault.
+    fn nodes_for(&mut self, paths: &[String]) -> Result<(Tree, HashMap<String, TreeID>)> {
+        let mut wanted: Vec<String> = Vec::new();
+        let mut seen: HashSet<String> = HashSet::new();
+        for path in paths {
+            let mut at = Some(path.clone());
+            while let Some(path) = at.take() {
+                if !seen.insert(path.clone()) {
+                    break;
+                }
+                let Some(bud) = self.bud(&path)? else { break };
+                // A folder the trash only holds for the sake of a bud inside it is not a bud.
+                if bud.place == Place::Trash && !path.ends_with(".md") {
+                    break;
+                }
+                at = bud.parent.clone();
+                wanted.push(path);
+            }
+        }
+        wanted.sort_by(|a, b| by_depth(a, b));
+        for path in &wanted {
+            if self.doc_id(path)?.is_none() {
+                self.sync_path(path)?;
+            }
+        }
+        let mut tree = self.load_tree()?;
+        let changed: HashSet<String> = wanted.into_iter().collect();
+        self.observe_tree(&mut tree, Some(&changed))?;
+        let nodes = tree.nodes();
+        let mut found = HashMap::new();
+        for path in paths {
+            if let Some(node) = self.doc_id(path)?.and_then(|id| nodes.get(&id).copied()) {
+                found.insert(path.clone(), node);
+            }
+        }
+        Ok((tree, found))
+    }
+
+    /// Keep the tree document when `tree` holds operations since `before`.
+    fn keep_tree(&self, tree: &Tree, before: usize) -> Result<()> {
+        tree.doc.commit();
+        if tree.doc.len_ops() != before {
+            self.store_tree(&tree.doc)?;
+        }
+        Ok(())
+    }
+
+    /// Put the buds of `paths`, siblings in one level, first in that level in that sequence and
+    /// numbered: an operation on the tree document, and no file is written.
+    pub(crate) fn place_in_order(&mut self, paths: &[String]) -> Result<()> {
+        let (tree, nodes) = self.nodes_for(paths)?;
+        let before = tree.doc.len_ops();
+        let placed: Vec<TreeID> = paths.iter().filter_map(|p| nodes.get(p).copied()).collect();
+        tree.put_first(&placed)?;
+        for node in &placed {
+            tree.set_placed(*node, true)?;
+            tree.set_arranged(*node)?;
+        }
+        self.keep_tree(&tree, before)
+    }
+
+    /// Take the numbers off the buds of `paths`, so they sort by name. A bud the tree holds no
+    /// node for has none to take.
+    pub(crate) fn unplace(&mut self, paths: &[String]) -> Result<()> {
+        let tree = self.load_tree()?;
+        let before = tree.doc.len_ops();
+        let nodes = tree.nodes();
+        for path in paths {
+            let Some(node) = self.doc_id(path)?.and_then(|id| nodes.get(&id).copied()) else {
+                continue;
+            };
+            if tree.placed(node) {
+                tree.set_placed(node, false)?;
+                tree.set_arranged(node)?;
+            }
+        }
+        self.keep_tree(&tree, before)
+    }
+
+    /// Keep how the folder at `path` sorts what it holds; none removes it.
+    pub(crate) fn sort_folder(&mut self, path: &str, sort: Option<&str>) -> Result<()> {
+        let (tree, nodes) = self.nodes_for(&[path.to_string()])?;
+        let before = tree.doc.len_ops();
+        if let Some(node) = nodes.get(path) {
+            tree.set_sort(*node, sort)?;
+            tree.set_arranged(*node)?;
+        }
+        self.keep_tree(&tree, before)
+    }
+
+    /// Keep the bud at `path` a folder though it has a file: a folder that just got its file.
+    pub(crate) fn keep_folder(&mut self, path: &str) -> Result<()> {
+        let (tree, nodes) = self.nodes_for(&[path.to_string()])?;
+        let before = tree.doc.len_ops();
+        if let Some(node) = nodes.get(path) {
+            tree.set_folder(*node)?;
+            tree.set_arranged(*node)?;
+        }
+        self.keep_tree(&tree, before)
+    }
+
+    /// Read the arrangement keys an earlier build wrote into files into the tree document, once
+    /// per bud: a bud whose node holds its arrangement already keeps it, and its file's keys are
+    /// stale. The numbered buds of a level come after the ones placed already, in their numbers.
+    /// No file is touched. Returns whether the tree document changed.
+    pub(crate) fn migrate_arrangement(&mut self) -> Result<bool> {
+        type Old = (String, Option<i64>, Option<String>, Option<bool>);
+        let rows: Vec<Old> = {
+            let conn = lock(&self.conn);
+            let mut stmt = conn.prepare(
+                "SELECT path, file_order, file_sort, file_folder FROM buds
+                 WHERE (file_order IS NOT NULL OR file_sort IS NOT NULL OR file_folder)
+                   AND place != 'journal'
+                 ORDER BY length(path), path",
+            )?;
+            let found = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+            found.collect::<std::result::Result<_, _>>()?
+        };
+        if rows.is_empty() {
+            return Ok(false);
+        }
+        let paths: Vec<String> = rows.iter().map(|row| row.0.clone()).collect();
+        let (tree, nodes) = self.nodes_for(&paths)?;
+        let before = tree.doc.len_ops();
+        let mut numbered: HashMap<Level, Vec<(i64, String, TreeID)>> = HashMap::new();
+        for (path, order, sort, folder) in rows {
+            let Some(node) = nodes.get(&path).copied() else {
+                continue;
+            };
+            if tree.arranged(node) {
+                continue;
+            }
+            if folder == Some(true) {
+                tree.set_folder(node)?;
+            }
+            if let Some(sort) = sort.as_deref().and_then(frontmatter::sort) {
+                tree.set_sort(node, Some(&sort))?;
+            }
+            if let (Some(order), Some(level)) = (order, tree.level(node)) {
+                let name = tree.name(node).unwrap_or_default().to_lowercase();
+                numbered.entry(level).or_default().push((order, name, node));
+            }
+            tree.set_arranged(node)?;
+        }
+        let mut levels: Vec<Vec<(i64, String, TreeID)>> = numbered.into_values().collect();
+        // Every device that migrates the same files makes the same moves.
+        levels.sort();
+        for mut fresh in levels {
+            fresh.sort();
+            let Some((_, _, first)) = fresh.first() else {
+                continue;
+            };
+            let mut sequence: Vec<TreeID> = tree
+                .level_of(*first)
+                .into_iter()
+                .filter(|n| tree.placed(*n) && !fresh.iter().any(|(_, _, f)| f == n))
+                .collect();
+            sequence.extend(fresh.iter().map(|(_, _, node)| *node));
+            tree.put_first(&sequence)?;
+            for (_, _, node) in &fresh {
+                tree.set_placed(*node, true)?;
+            }
+        }
+        tree.doc.commit();
+        let changed = tree.doc.len_ops() != before;
+        if changed {
+            self.store_tree(&tree.doc)?;
+        }
+        let mut conn = lock(&self.conn);
+        let tx = conn.transaction()?;
+        for path in &paths {
+            tx.execute(
+                "UPDATE buds SET file_order = NULL, file_sort = NULL, file_folder = NULL
+                 WHERE path = ?1",
+                params![path],
+            )?;
+        }
+        tx.commit()?;
+        Ok(changed)
     }
 
     /// Whether `path` is a folder's file holding nothing, with no document of the folder's own.

@@ -62,7 +62,7 @@ pub use tags::{TagCount, TagEdit, TagOrigin};
 pub use watch::{VaultListener, Watch};
 
 const SCHEMA: &str = include_str!("schema.sql");
-const SCHEMA_VERSION: i64 = 14;
+const SCHEMA_VERSION: i64 = 15;
 /// How many entries of the change log are kept: the newest. A revision older than what is left
 /// gets no answer from [`Vault::changes_since`], and its caller reads everything again.
 const CHANGES_KEPT: i64 = 10_000;
@@ -209,12 +209,14 @@ pub struct Bud {
     pub closed: Option<String>,
     /// `closed-from:`: the path of the area it left for the Archive.
     pub closed_from: Option<String>,
-    /// `order:`: where it stands among its siblings; none sorts it by name after the numbered.
+    /// Where it stands among its siblings, numbered from 1 per level; none sorts it by name
+    /// after the numbered. Kept in the tree document, never in the file.
     pub order: Option<i64>,
-    /// `sort:`: how a folder sorts what it holds, `name`, `newest`, `oldest` or `manual`.
+    /// How a folder sorts what it holds, `name`, `newest`, `oldest` or `manual`. Kept in the
+    /// tree document, never in the file.
     pub sort: Option<String>,
-    /// A folder: a bud with no file of its own, or one whose file carries `folder: true`, the
-    /// mark the app writes into a file it made for a folder.
+    /// A folder: a bud with no file of its own, or one the tree document keeps as a folder, as
+    /// it does for a file the app made for a folder.
     pub folder: bool,
     pub body: String,
     pub mtime: i64,
@@ -264,6 +266,8 @@ pub struct Vault {
     racy: HashMap<String, std::time::SystemTime>,
     /// Whether every document stored before versions were kept has had its version filled.
     heads_filled: std::sync::atomic::AtomicBool,
+    /// Whether the rows have taken their arrangement from the tree document since open.
+    arranged: bool,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -323,6 +327,7 @@ impl Vault {
             synced: None,
             racy: HashMap::new(),
             heads_filled: std::sync::atomic::AtomicBool::new(false),
+            arranged: false,
         })
     }
 
@@ -399,6 +404,15 @@ impl Vault {
         report.updated += pictures.updated.len();
         report.removed += pictures.removed.len();
         tx.commit()?;
+        drop(conn);
+        // The rows take their arrangement from the tree document: all of them after open, and
+        // the new ones on every scan. A file with the arrangement keys an earlier build wrote
+        // has them read into the tree document once.
+        let arranged = self.migrate_arrangement()?;
+        if !arranged && (!self.arranged || report.added > 0) {
+            self.refresh_arrangement()?;
+        }
+        self.arranged = true;
         Ok(report)
     }
 
@@ -417,13 +431,6 @@ impl Vault {
             .filter(|n| !(1..=frontmatter::MAX_LENGTH).contains(n))
         {
             return Err(Error::Invalid(format!("not a length in minutes: {n}")));
-        }
-        if let Some(sort) = props
-            .sort
-            .as_deref()
-            .filter(|s| !frontmatter::SORTS.contains(s))
-        {
-            return Err(Error::Invalid(format!("not a sort: {sort}")));
         }
         self.write_properties(path, props, None)
     }
@@ -451,7 +458,7 @@ impl Vault {
 
     /// Write the whole text of the bud at `path` and let its row follow: its properties (`props`,
     /// or what the text says), links and tags. A bud that is only a folder gets `Name.md` beside
-    /// the folder, and its children now belong to that file.
+    /// the folder, and its children now belong to that file; the tree document keeps it a folder.
     pub(crate) fn write_file(
         &mut self,
         path: &str,
@@ -461,27 +468,16 @@ impl Vault {
         let bud = self
             .bud(path)?
             .ok_or_else(|| Error::NoSuchBud(path.to_string()))?;
-        // A bud that is only a folder gets its file here: the file carries the folder's mark.
-        let marked;
-        let (written, props) = if path.ends_with(".md") {
-            (written.to_string(), props)
-        } else {
-            let mut own = match props {
-                Some(props) => props.clone(),
-                None => frontmatter::split(written)
-                    .0
-                    .map(frontmatter::parse)
-                    .unwrap_or_default(),
-            };
-            own.folder = true;
-            marked = own;
-            (frontmatter::write(written, &marked), Some(&marked))
-        };
-        let mtime = self.put_file(path, &written)?;
-        let mut conn = lock(&self.conn);
-        let tx = conn.transaction()?;
-        index_written(&tx, &bud, &written, props, mtime)?;
-        tx.commit()?;
+        let mtime = self.put_file(path, written)?;
+        {
+            let mut conn = lock(&self.conn);
+            let tx = conn.transaction()?;
+            index_written(&tx, &bud, written, props, mtime)?;
+            tx.commit()?;
+        }
+        if !path.ends_with(".md") {
+            self.keep_folder(&format!("{path}.md"))?;
+        }
         Ok(())
     }
 
@@ -621,6 +617,17 @@ pub(crate) fn index_written(
         place: bud.place,
         mtime,
     };
+    // The folder's arrangement stays with it at its file.
+    let arranged: Option<(Option<i64>, Option<String>, Option<bool>)> = if is_folder {
+        conn.query_row(
+            "SELECT sort_order, sort, folder FROM buds WHERE path = ?1",
+            params![path],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?
+    } else {
+        None
+    };
     if is_folder {
         conn.execute("DELETE FROM buds WHERE path = ?1", params![path])?;
         conn.execute(
@@ -634,7 +641,14 @@ pub(crate) fn index_written(
             params![file_path, path],
         )?;
     }
-    insert_row(conn, &row, props, yaml, body)
+    insert_row(conn, &row, props, yaml, body)?;
+    if let Some((order, sort, folder)) = arranged {
+        conn.execute(
+            "UPDATE buds SET sort_order = ?1, sort = ?2, folder = ?3 WHERE path = ?4",
+            params![order, sort, folder, file_path],
+        )?;
+    }
+    Ok(())
 }
 
 /// Read the file behind `item` (a folder has none) and write its row.
@@ -677,11 +691,13 @@ fn insert_row(
     } else {
         Kind::Note
     };
-    // An upsert and not a replace: the row keeps its rowid, which the search index follows.
+    let old = yaml.map(frontmatter::arrangement).unwrap_or_default();
+    // An upsert and not a replace: the row keeps its rowid, which the search index follows, and
+    // its arrangement, which comes from the tree document.
     conn.execute(
         "INSERT INTO buds
          (path, parent, title, kind, state, when_date, due, pinned, created, source, body, mtime, place,
-          planted_from, from_state, emoji, length, closed, closed_from, sort_order, sort, folder)
+          planted_from, from_state, emoji, length, closed, closed_from, file_order, file_sort, file_folder)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)
          ON CONFLICT(path) DO UPDATE SET
             parent = excluded.parent, title = excluded.title, kind = excluded.kind,
@@ -691,7 +707,8 @@ fn insert_row(
             planted_from = excluded.planted_from, from_state = excluded.from_state,
             emoji = excluded.emoji, length = excluded.length,
             closed = excluded.closed, closed_from = excluded.closed_from,
-            sort_order = excluded.sort_order, sort = excluded.sort, folder = excluded.folder",
+            file_order = excluded.file_order, file_sort = excluded.file_sort,
+            file_folder = excluded.file_folder",
         params![
             row.path,
             row.parent,
@@ -712,9 +729,9 @@ fn insert_row(
             props.length,
             props.closed,
             props.closed_from,
-            props.order,
-            props.sort,
-            props.folder,
+            old.order,
+            old.sort,
+            old.folder.then_some(true),
         ],
     )?;
     links::relink(conn, row.path, body)?;

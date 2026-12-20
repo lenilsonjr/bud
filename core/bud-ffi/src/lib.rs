@@ -100,13 +100,14 @@ pub struct BudRecord {
     pub closed: Option<String>,
     /// The path of the area it left for the Archive.
     pub closed_from: Option<String>,
-    /// Where it stands among its siblings; none sorts it by name after the numbered ones.
+    /// Where it stands among its siblings; none sorts it by name after the numbered ones. From
+    /// the vault's tree document, never from the file.
     pub order: Option<i64>,
     /// How a folder sorts what it holds: `name`, `newest`, `oldest` or `manual`; none for one
-    /// that sorts by its numbers when it has any, else by name.
+    /// that sorts by its numbers when it has any, else by name. From the tree document.
     pub sort: Option<String>,
-    /// A folder: no file of its own, or a file the app made for it, which carries
-    /// `folder: true`. Never a file the person made.
+    /// A folder: no file of its own, or a file the app made for it, which the tree document
+    /// keeps a folder. Never a file the person made.
     pub folder: bool,
     pub body: String,
     pub place: BudPlace,
@@ -908,20 +909,20 @@ impl Vault {
     }
 
     /// How a folder sorts what it holds: `name`, `newest`, `oldest` or `manual`; none removes
-    /// it. Any other word is refused.
+    /// it. Any other word is refused. Kept in the tree document; no file is written.
     pub fn set_sort(&self, path: String, sort: Option<String>) -> Result<()> {
         Ok(self.core().set_sort(&path, sort.as_deref())?)
     }
 
     /// Puts the children of `under` (a bud's path, `Inbox`, `Archive`, `Warehouse`, or none for
-    /// the top level) in the order of `paths`, numbering them from 1; only the files whose
-    /// number changes are written. A path that is gone or not a child of `under` is skipped.
+    /// the top level) in the order of `paths`, numbering them from 1. Kept in the tree document;
+    /// no file is written. A path that is gone or not a child of `under` is skipped.
     pub fn reorder(&self, paths: Vec<String>, under: Option<String>) -> Result<()> {
         Ok(self.core().reorder(&paths, under.as_deref())?)
     }
 
     /// Takes the numbers off the children of `under`, so they sort by name: every child, or
-    /// only the ones `only` names.
+    /// only the ones `only` names. No file is written.
     pub fn clear_order(&self, under: Option<String>, only: Option<Vec<String>>) -> Result<()> {
         Ok(self.core().clear_order(under.as_deref(), only.as_deref())?)
     }
