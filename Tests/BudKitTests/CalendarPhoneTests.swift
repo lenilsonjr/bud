@@ -1,20 +1,10 @@
 import XCTest
 @testable import BudKit
 
-/// The Calendar page on a phone: what the compact head's first row carries, what a swipe steps,
+/// The Calendar page on a phone: the head's title and layout switch, the week strip's days, what a swipe steps,
 /// how a narrow month cell draws its buds and how many small months a row of the year holds.
 final class CalendarPhoneTests: XCTestCase {
     // MARK: The head
-
-    func testTheFirstRowCarriesTheTitleTheArrowsTodayAndNewTodo() {
-        for range in CalendarRange.allCases where range != .custom {
-            XCTAssertEqual(CalendarPhone.titleRow(for: range), [.title, .previous, .next, .today, .newTodo], "\(range)")
-        }
-    }
-
-    func testACustomRangeKeepsItsLengthBesideTheTitle() {
-        XCTAssertEqual(CalendarPhone.titleRow(for: .custom), [.title, .length, .previous, .next, .today, .newTodo])
-    }
 
     func testTheLayoutSwitchTurnsToTheOtherLayout() {
         let fromCalendar = CalendarPhone.layoutSwitch(from: .calendar)
@@ -55,21 +45,42 @@ final class CalendarPhoneTests: XCTestCase {
 
     // MARK: The month's cells
 
-    func testAColumnWithRoomKeepsItsLines() {
-        XCTAssertEqual(MonthCellForm.form(columnWidth: 48, things: 5), .lines)
-        XCTAssertEqual(MonthCellForm.form(columnWidth: 171, things: 0), .lines)
+    func testAColumnWithRoomForACaptionTitleKeepsItsLines() {
+        XCTAssertEqual(MonthCellForm.form(columnWidth: 85, things: 5), .lines)
+        XCTAssertEqual(MonthCellForm.form(columnWidth: 171, things: 2), .lines)
+        XCTAssertEqual(MonthCellForm.form(columnWidth: 834.0 / 7, things: 1), .lines)
     }
 
-    func testANarrowColumnDrawsADotEachUpToThree() {
-        XCTAssertEqual(MonthCellForm.form(columnWidth: 47.9, things: 0), .dots(0))
-        XCTAssertEqual(MonthCellForm.form(columnWidth: 393.0 / 7, things: 1), .lines)
-        XCTAssertEqual(MonthCellForm.form(columnWidth: 320.0 / 7, things: 1), .dots(1))
-        XCTAssertEqual(MonthCellForm.form(columnWidth: 40, things: 3), .dots(3))
+    func testAPhonesColumnDrawsADotEachUpToThree() {
+        XCTAssertEqual(MonthCellForm.form(columnWidth: 393.0 / 7, things: 1), .dots(1))
+        XCTAssertEqual(MonthCellForm.form(columnWidth: 84.9, things: 2), .dots(2))
+        XCTAssertEqual(MonthCellForm.form(columnWidth: 320.0 / 7, things: 3), .dots(3))
     }
 
     func testANarrowColumnCountsPastThree() {
-        XCTAssertEqual(MonthCellForm.form(columnWidth: 40, things: 4), .count(4))
+        XCTAssertEqual(MonthCellForm.form(columnWidth: 393.0 / 7, things: 4), .count(4))
         XCTAssertEqual(MonthCellForm.form(columnWidth: 40, things: 12), .count(12))
+    }
+
+    func testAnEmptyNarrowCellDrawsNoDots() {
+        XCTAssertEqual(MonthCellForm.form(columnWidth: 393.0 / 7, things: 0), .lines)
+    }
+
+    // MARK: The week strip
+
+    func testTheStripsDaysAreTheWeeksSevenWithTodayMarked() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        calendar.locale = Locale(identifier: "en_GB")
+        calendar.firstWeekday = 2
+        let day = calendar.date(from: DateComponents(year: 2026, month: 11, day: 5))!
+        let now = calendar.date(from: DateComponents(year: 2026, month: 11, day: 3, hour: 10))!
+        let days = CalendarDays.weekDays(containing: day, now: now, calendar: calendar)
+        XCTAssertEqual(days.map(\.number), [2, 3, 4, 5, 6, 7, 8])
+        XCTAssertEqual(days.map(\.weekday), ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"])
+        XCTAssertEqual(days.filter(\.isToday).map(\.number), [3])
+        let placed = CalendarDays.week(containing: day, now: now, entries: [], state: CalendarState(), calendar: calendar)
+        XCTAssertEqual(days, placed.days)
     }
 
     // MARK: The year

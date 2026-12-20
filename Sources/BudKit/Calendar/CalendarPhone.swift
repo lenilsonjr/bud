@@ -1,32 +1,9 @@
 import Foundation
 
-/// How the Calendar page fits a phone's width: what the head's first row carries, what one swipe
-/// steps, how a narrow month cell draws its buds and how many small months a row of the year
+/// How the Calendar page fits a phone's width: the head's title and layout switch, what one
+/// swipe steps, how a narrow month cell draws its buds and how many small months a row of the year
 /// holds. Pure, so a test reads it on any platform; the Mac and the iPad read none of it.
 public enum CalendarPhone {
-    /// A control on the compact head's first row, in its order.
-    public enum Control: Hashable, Sendable {
-        case title
-        /// The custom range's length beside the title, which opens the picker again.
-        case length
-        case previous
-        case next
-        case today
-        /// New to-do for the calendar's day. The phone's page bar has Capture, which plants in
-        /// the Inbox with no day, so the row keeps it, as a glyph.
-        case newTodo
-    }
-
-    /// The first row of the compact head for `range`: the title, the length in a custom range,
-    /// the two arrows, Today and New to-do. The range segments and the layout switch are the
-    /// second row.
-    public static func titleRow(for range: CalendarRange) -> [Control] {
-        var row: [Control] = [.title]
-        if range == .custom { row.append(.length) }
-        row += [.previous, .next, .today, .newTodo]
-        return row
-    }
-
     /// The title on a phone's head: the day's with its weekday and month short, "Tue, 3 Nov
     /// 2026", which fits beside the controls; every other range's as the Mac reads it.
     public static func title(for range: CalendarRange, date: Date, custom: CustomRange? = nil, calendar: Calendar = .current) -> String {
@@ -63,21 +40,23 @@ public enum CalendarPhone {
 }
 
 /// How a month cell draws its buds and events: a line each where the column has room for a
-/// title, else a dot each for up to three, else their count.
+/// title, else a dot each for up to three, else their count. A cell with nothing in it keeps its
+/// lines, which draw nothing, so an empty narrow cell adds no dots and nothing to read out.
 public enum MonthCellForm: Equatable, Sendable {
     case lines
     case dots(Int)
     case count(Int)
 
-    /// The narrowest column that keeps its lines.
-    public static let lineWidth: Double = 48
+    /// The narrowest column that keeps its lines: a caption title reads from about here, past
+    /// the cell's padding and the thread's dot. A phone's columns, about 56 points, are under it.
+    public static let lineWidth: Double = 85
     /// The most dots a narrow cell draws before it counts instead.
     public static let maxDots = 3
 
     /// The form for a column `width` points wide holding `things` buds and events, the ones the
     /// row's lanes have no room for among them.
     public static func form(columnWidth width: Double, things: Int) -> MonthCellForm {
-        if width >= lineWidth { return .lines }
+        if width >= lineWidth || things <= 0 { return .lines }
         return things <= maxDots ? .dots(things) : .count(things)
     }
 }
