@@ -29,6 +29,10 @@ public enum DevicesText {
     public static let intro =
         "Devices that hold this vault’s key sync with each other, on the same network or through a relay. Nobody else can read what they send."
 
+    /// The line under the intro: the order of buds, a folder's kind and its sort travel with
+    /// Bud sync only, never through the files.
+    public static let arrangement = "Arrangement follows the vault through Bud sync."
+
     /// The caption under the Relay control.
     public static let relayCaption = "Carries traffic when devices are apart. It can’t read it."
 
