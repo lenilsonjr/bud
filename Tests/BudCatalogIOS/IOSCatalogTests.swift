@@ -115,6 +115,37 @@ final class IOSCatalogTests: XCTestCase {
         }
     }
 
+    /// An Inbox to-do's page on the iPhone, opened from the Inbox's row menu, with the Inbox
+    /// under it for Back.
+    func testAnInboxNotesPage() throws {
+        let out = try pictureFolder("catalog")
+        let name = "files.inbox-note-phone-light"
+        try Catalog.note(name, .planned, in: out)
+        let room = try orient(.portrait)
+        let phone = Catalog.Window.phone
+        guard Self.fits(phone.size, in: room) else {
+            try Catalog.note(name, .skipped, because: Self.misfit(phone.size, in: room), in: out)
+            return
+        }
+        let store = stillStore()
+        store.sidebar = SidebarVisibility(followsWindow: true)
+        try Catalog.inbox(store)
+        let framer = try XCTUnwrap(store.tree.inbox().first { $0.text == "Call the framer about the cover print" })
+        store.makeTodo(framer.id)
+        store.setBody(framer.id, "Ask whether the matte card comes in the cream we used for the first issue.")
+        XCTAssertTrue(store.openPage(framer.id))
+        XCTAssertEqual(store.backRow, .inbox)
+        let flags = stillFlags(.light)
+        flags.classic = false
+        let view = PhoneDayFace(store: store, atRows: .constant(false))
+            .environmentObject(flags)
+            .environment(\.compact, true)
+            .textRole(.body)
+            .tint(Theme.leaf)
+        let image = try picture(of: view, size: phone.size, safeArea: phone.safeArea, compact: true, scheme: .light)
+        try keep(image, named: name, in: out)
+    }
+
     /// The phone palette on its own, as `Catalog.phonePalette` says.
     func testThePhonePalette() throws {
         let out = try pictureFolder("catalog")

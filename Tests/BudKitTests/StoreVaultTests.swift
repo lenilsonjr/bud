@@ -1867,5 +1867,91 @@ final class StoreVaultTests: XCTestCase {
         let undone = try await vault.bud(store.tree.path(of: area.id))
         XCTAssertNil(undone?.sort)
     }
+
+    // MARK: open a bud under no area
+
+    func testOpeningAnInboxToDoShowsItsPageWithNoRowAndBackReturnsToTheInbox() async throws {
+        let (store, _) = await loaded()
+        store.dayFace = true
+        let todo = try XCTUnwrap(store.capture("Ask the printer about paper stock", todo: true))
+        await store.settle()
+        XCTAssertTrue(store.tree.ancestors(of: todo.id).contains(inboxID))
+        store.show(.inbox)
+        XCTAssertTrue(store.openPage(todo.id))
+        XCTAssertEqual(store.center, todo.id)
+        XCTAssertEqual(store.surface, .files)
+        XCTAssertNil(store.opened)
+        XCTAssertEqual(store.page, todo.id)
+        XCTAssertEqual(store.backRow, .inbox)
+
+        store.show(.inbox)
+        XCTAssertEqual(store.opened, .inbox)
+        XCTAssertNil(store.backRow)
+    }
+
+    func testOpeningAnInboxToDoFromTheCalendarShowsItsPageToo() async throws {
+        let (store, _) = await loaded()
+        store.dayFace = true
+        let todo = try XCTUnwrap(store.capture("Ask the printer about paper stock", todo: true))
+        store.show(.calendar)
+        store.openAsFile(todo.id)
+        XCTAssertNil(store.opened)
+        XCTAssertEqual(store.page, todo.id)
+        XCTAssertEqual(store.backRow, .calendar)
+    }
+
+    func testAPageWithNoRowOpenedFromAnotherKeepsTheRowBackGoesTo() async throws {
+        let (store, _) = await loaded()
+        store.dayFace = true
+        let first = try XCTUnwrap(store.capture("Ask the printer about paper stock", todo: true))
+        let second = try XCTUnwrap(store.capture("Book the hall for the launch", todo: true))
+        store.show(.inbox)
+        store.openAsFile(first.id)
+        store.openAsFile(second.id)
+        XCTAssertEqual(store.center, second.id)
+        XCTAssertEqual(store.backRow, .inbox)
+
+        store.openTrash()
+        XCTAssertNil(store.backRow, "The Trash is another page with no row")
+    }
+
+    func testOpeningAToDoInsideAnAreaStillOpensTheAreasRow() async throws {
+        let (store, _) = await loaded()
+        store.dayFace = true
+        let area = try named("Launch the newsletter", in: store)
+        let todo = try XCTUnwrap(store.add("Send the first issue", todo: true, under: area.id))
+        store.show(.inbox)
+        XCTAssertTrue(store.openPage(todo.id))
+        XCTAssertEqual(store.center, todo.id)
+        XCTAssertEqual(store.surface, .files)
+        XCTAssertEqual(store.opened, .area(area.id))
+        XCTAssertNil(store.backRow)
+    }
+
+    func testOpeningAWarehouseBudShowsItsPageWithNoRow() async throws {
+        let (store, _) = await loaded()
+        store.dayFace = true
+        let area = try named("Launch the newsletter", in: store)
+        let template = try XCTUnwrap(store.add("Weekly review", todo: false, under: area.id))
+        XCTAssertTrue(store.keepAsTemplate(template.id))
+        await store.settle()
+        XCTAssertTrue(store.tree.ancestors(of: template.id).contains(warehouseID))
+        store.show(.today)
+        XCTAssertTrue(store.openPage(template.id))
+        XCTAssertEqual(store.center, template.id)
+        XCTAssertEqual(store.surface, .files)
+        XCTAssertNil(store.opened)
+        XCTAssertEqual(store.page, template.id)
+        XCTAssertEqual(store.backRow, .today)
+    }
+
+    func testAnOpenAreaThatGoesStillHandsItsPlaceToToday() async throws {
+        let (store, _) = await loaded()
+        store.dayFace = true
+        let area = try XCTUnwrap(store.add("Spring fair", todo: false, under: rootID))
+        store.show(.area(area.id))
+        store.trash(area.id)
+        XCTAssertEqual(store.opened, .today)
+    }
 }
 #endif
