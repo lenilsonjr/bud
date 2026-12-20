@@ -192,9 +192,20 @@ enum Catalog {
                 store.toasts.dismiss()
                 store.openTrash()
             },
-            Screen(surface: "files", state: "archive", shots: Shot.light([.mac])) { store in
+            // Two finished chapters over two archived areas, one with an emoji of its own.
+            Screen(surface: "files", state: "archive", shots: Shot.both([.mac])) { store in
                 let roadmap = try XCTUnwrap(store.tree.children(of: rootID).first { $0.text == "Q4 roadmap" })
                 store.close(roadmap.id, cascade: true)
+                let health = try XCTUnwrap(store.tree.buds.first { $0.text == "Health reset" })
+                store.archive(health.id, cascade: true)
+                let sale = try XCTUnwrap(store.add("Spring plant sale", todo: false, under: rootID))
+                store.add("Table plan", todo: false, under: sale.id)
+                store.add("Price the seedlings", todo: true, under: sale.id)
+                store.pickEmoji(sale.id, "🌱")
+                let pilot = try XCTUnwrap(store.add("Pilot issue", todo: false, under: rootID))
+                store.add("Reader notes", todo: false, under: pilot.id)
+                store.archive(sale.id, cascade: false)
+                store.archive(pilot.id, cascade: false)
                 store.toasts.dismiss()
                 store.openArchive()
             },
