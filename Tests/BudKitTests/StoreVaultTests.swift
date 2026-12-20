@@ -330,9 +330,11 @@ final class StoreVaultTests: XCTestCase {
         XCTAssertTrue(store.tree.buds.isEmpty)
         store.freshStart(sample: true)
         await store.settle()
-        XCTAssertEqual(store.tree.children(of: rootID).first?.text, "Launch the newsletter")
+        // The sample as it ships: the loose project above the areas, the others inside them.
+        XCTAssertEqual(store.tree.children(of: rootID).map(\.text), ["Q4 roadmap", "Routines", "Gift ideas", "Side project"])
         let records = try await vault.snapshot()
-        XCTAssertEqual(titles(records), titles(Tree.seedAsMade().records()))
+        XCTAssertEqual(titles(records), titles(Tree.seed().records()))
+        XCTAssertEqual(OldBuds.shape(of: store.tree), OldBuds.shape(of: Tree.seed()), "Each bud where the sample puts it")
         XCTAssertEqual(store.toasts.current?.action.message, "Started over with the sample vault")
     }
 
