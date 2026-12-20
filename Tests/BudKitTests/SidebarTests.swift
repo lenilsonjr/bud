@@ -2,15 +2,18 @@ import XCTest
 @testable import BudKit
 
 final class SidebarTests: XCTestCase {
-    private let seed = Tree.seed(now: Tree.stillNow)
+    private let seed = Tree.sidebarSeed(now: Tree.stillNow)
 
-    func testTheSidebarListsTheFourViewsThenTheAreasThenTheArchive() {
-        let areas = seed.children(of: rootID).filter { !$0.isDone }.map { SidebarItem.area($0.id) }
+    func testTheSidebarListsTheThreeViewsThenTheProjectsAndAreasThenTheArchive() {
+        let areas = SidebarItem.areas(in: seed)
         XCTAssertFalse(areas.isEmpty)
-        XCTAssertEqual(SidebarItem.items(in: seed), [.today, .inbox, .calendar, .projects] + areas + [.archive])
+        let items = SidebarItem.items(in: seed)
+        XCTAssertEqual(Array(items.prefix(3)), [.today, .inbox, .calendar])
+        XCTAssertEqual(items.last, .archive)
+        XCTAssertEqual(items.filter { if case .area = $0 { return true } else { return false } }, areas.map { .area($0.id) })
     }
 
-    func testOnlyTheRootsChildrenHaveARow() {
+    func testOnlyTheRootsChildrenHaveAnAreasRow() {
         let rows = Set(SidebarItem.items(in: seed).compactMap { item -> UUID? in
             if case .area(let id) = item { return id }
             return nil
@@ -23,8 +26,11 @@ final class SidebarTests: XCTestCase {
 
     func testAClosedAreaLeavesTheSidebarForTheArchive() {
         var tree = seed
-        let area = tree.add("Spring fair", todo: true, under: rootID)
+        let area = tree.add("Spring fair", todo: false, under: rootID)
+        tree.add("Book the hall", todo: true, under: area.id)
         XCTAssertTrue(SidebarItem.items(in: tree).contains(.area(area.id)))
+        tree.update(area.id, text: area.text, todo: true)
+        XCTAssertFalse(SidebarItem.items(in: tree).contains(.area(area.id)), "A to-do at the top is a project")
         _ = tree.close(area.id, cascade: true)
         XCTAssertFalse(SidebarItem.items(in: tree).contains(.area(area.id)))
     }
@@ -33,6 +39,8 @@ final class SidebarTests: XCTestCase {
         var tree = Tree()
         let area = tree.add("🚀 Launch", todo: false, under: rootID)
         let plain = tree.add("Garden", todo: false, under: rootID)
+        tree.add("Plan", todo: false, under: area.id)
+        tree.add("Beds", todo: false, under: plain.id)
         let rows = SidebarItem.areas(in: tree)
         XCTAssertEqual(rows.map(\.emoji), ["🚀", nil])
         XCTAssertEqual(rows.map(\.name), ["Launch", "Garden"])
@@ -46,6 +54,8 @@ final class SidebarTests: XCTestCase {
         tree.setEmoji(area.id, "🌱")
         let named = tree.add("🚀 Launch", todo: false, under: rootID)
         tree.setEmoji(named.id, "📦")
+        tree.add("Beds", todo: false, under: area.id)
+        tree.add("Plan", todo: false, under: named.id)
         let rows = SidebarItem.areas(in: tree)
         XCTAssertEqual(rows.map(\.emoji), ["🌱", "📦"])
         XCTAssertEqual(rows.map(\.name), ["Garden", "Launch"], "one emoji only")
@@ -82,22 +92,23 @@ final class SidebarStoreTests: XCTestCase {
         XCTAssertEqual(BudStore(fileURL: nil).opened, .today)
     }
 
-    /// A store drawn as the Mac's sidebar.
+    /// A store drawn as the Mac's sidebar, over the seed laid out in areas.
     private func sidebarStore() -> BudStore {
-        let store = BudStore(fileURL: nil)
+        let tree = Tree.sidebarSeed()
+        let store = BudStore(vault: MemoryVault(tree: tree, fileURL: nil), tree: tree)
         store.dayFace = true
         return store
     }
 
-    func testOpeningAnAreaMakesItThePageTheDocumentsCommandsActOn() throws {
+    func testOpeningAProjectsRowMakesItThePageTheDocumentsCommandsActOn() throws {
         let store = sidebarStore()
-        let area = try XCTUnwrap(store.tree.children(of: rootID).first { $0.isTodo && !$0.isDone })
+        let project = try XCTUnwrap(SidebarItem.looseProjects(in: store.tree).first).id
         store.place = .inbox
-        store.show(.area(area.id))
-        XCTAssertEqual(store.opened, .area(area.id))
-        XCTAssertEqual(store.center, area.id)
+        store.show(.project(project))
+        XCTAssertEqual(store.opened, .project(project))
+        XCTAssertEqual(store.center, project)
         XCTAssertNil(store.place)
-        XCTAssertEqual(store.page, area.id)
+        XCTAssertEqual(store.page, project)
         XCTAssertTrue(store.allows(.closeOrReopen))
         store.show(.today)
         XCTAssertNil(store.page, "Today draws no bud's page")
@@ -112,7 +123,7 @@ final class SidebarStoreTests: XCTestCase {
         }
         store.surface = .canvas
         XCTAssertEqual(store.surface, .files, "The canvas is not drawn here")
-        XCTAssertFalse(store.perform(.calendar), "⌘4 is Projects' here")
+        XCTAssertFalse(store.perform(.calendar), "⌘4 is the first area's here")
         XCTAssertTrue(store.perform(.dayCalendar))
         XCTAssertEqual(store.opened, .calendar)
         store.show(.today)
@@ -122,7 +133,7 @@ final class SidebarStoreTests: XCTestCase {
 
     func testGoAnywhereAlwaysLandsOnSomethingShown() throws {
         let store = sidebarStore()
-        let area = try XCTUnwrap(store.tree.children(of: rootID).first { store.tree.hasChildren($0.id) })
+        let area = try XCTUnwrap(SidebarItem.areas(in: store.tree).first)
         let inside = try XCTUnwrap(store.tree.children(of: area.id).first)
         store.go(.bud(inside.id), inFiles: false)
         XCTAssertEqual(store.opened, .area(area.id))

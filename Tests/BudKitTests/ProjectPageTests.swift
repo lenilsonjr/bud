@@ -60,12 +60,12 @@ final class ProjectPageStoreTests: XCTestCase {
     func testOpeningAProjectShowsItsPageUntilAnotherRowOpens() throws {
         let store = BudStore(fileURL: nil)
         store.dayFace = true
-        store.show(.projects)
+        store.show(.inbox)
         let project = try XCTUnwrap(store.tree.projects(on: store.now).first { $0.project.parent != rootID }?.project)
         XCTAssertTrue(store.isProject(project.id))
         store.openProject(project.id)
         XCTAssertEqual(store.project, project.id)
-        XCTAssertEqual(store.opened, .projects, "the row it was opened from stays lit")
+        XCTAssertEqual(store.opened, .inbox, "the row it was opened from stays lit")
         store.show(.today)
         XCTAssertNil(store.project)
 
@@ -83,8 +83,8 @@ final class ProjectPageNavigationTests: XCTestCase {
     private func opened() throws -> (BudStore, UUID) {
         let store = BudStore(fileURL: nil)
         store.dayFace = true
-        store.show(.projects)
-        let project = try XCTUnwrap(store.projectLines.first { $0.project.parent != rootID }?.project.id)
+        store.show(.inbox)
+        let project = try XCTUnwrap(store.tree.projects(on: store.now).first { $0.project.parent != rootID }?.project.id)
         store.openProject(project)
         XCTAssertEqual(store.project, project)
         return (store, project)
@@ -105,7 +105,7 @@ final class ProjectPageNavigationTests: XCTestCase {
     func testEditShowsTheDocumentWhereverTheProjectLives() throws {
         let store = BudStore(fileURL: nil)
         store.dayFace = true
-        store.show(.projects)
+        store.show(.inbox)
         let outer = store.add("Sort the loose ends", todo: true, under: inboxID)
         let holder = try XCTUnwrap(outer)
         XCTAssertNotNil(store.add("Return the books", todo: true, under: holder.id))
@@ -114,7 +114,7 @@ final class ProjectPageNavigationTests: XCTestCase {
         store.editProject()
         XCTAssertTrue(store.editingProject)
         XCTAssertEqual(store.project, holder.id, "an Inbox project stays open, as its document")
-        XCTAssertEqual(store.opened, .projects)
+        XCTAssertEqual(store.opened, .inbox)
         store.show(.today)
         XCTAssertNil(store.project)
         XCTAssertFalse(store.editingProject)

@@ -161,11 +161,10 @@ struct PageCrumb: Equatable {
         case .today: return [PageCrumb(name: "Today")]
         case .inbox: return [PageCrumb(name: "Inbox")]
         case .calendar: return [PageCrumb(name: "Calendar")]
-        case .projects: return [PageCrumb(name: "Projects")]
         case .archive:
             return [PageCrumb(name: "Archive")] + (store.page.flatMap { id in tree.bud(id).map { [PageCrumb(id: id, name: AreaRow($0).name)] } } ?? [])
-        case .area(let area):
-            return places(to: store.page ?? area)
+        case .area(let row), .project(let row):
+            return places(to: store.page ?? row)
         case nil:
             if let place = store.place { return [PageCrumb(name: place.rawValue)] }
             if let lens = store.lens { return [PageCrumb(name: lens.rawValue)] }

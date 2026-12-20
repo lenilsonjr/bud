@@ -2,21 +2,20 @@ import XCTest
 @testable import BudKit
 
 final class DayKeysTests: XCTestCase {
-    private let seed = Tree.seed(now: Tree.stillNow)
+    private let seed = Tree.sidebarSeed(now: Tree.stillNow)
     private let keys = KeyLayout(defaults: UserDefaults(suiteName: "day-keys-\(UUID())")!, desktop: false)
 
-    func testANumberOpensTodayTheInboxCalendarProjectsThenTheAreasInOrderUpToNine() throws {
+    func testANumberOpensTodayTheInboxCalendarThenTheAreasInOrderUpToNine() throws {
         let items = SidebarItem.items(in: seed)
         let areas = SidebarItem.areas(in: seed).map { SidebarItem.area($0.id) }
         XCTAssertGreaterThan(areas.count, 1)
         XCTAssertEqual(DayKeys.row(number: 1, in: items), .today)
         XCTAssertEqual(DayKeys.row(number: 2, in: items), .inbox)
         XCTAssertEqual(DayKeys.row(number: 3, in: items), .calendar)
-        XCTAssertEqual(DayKeys.row(number: 4, in: items), .projects)
-        XCTAssertEqual(DayKeys.firstAreaNumber, 5)
-        XCTAssertEqual(DayKeys.row(number: 5, in: items), areas[0])
-        XCTAssertEqual(DayKeys.row(number: 6, in: items), areas[1])
-        XCTAssertNil(DayKeys.row(number: 5 + areas.count, in: items), "Past the last area")
+        XCTAssertEqual(DayKeys.firstAreaNumber, 4)
+        XCTAssertEqual(DayKeys.row(number: 4, in: items), areas[0], "A loose project has no number")
+        XCTAssertEqual(DayKeys.row(number: 5, in: items), areas[1], "Nor has an area's project")
+        XCTAssertNil(DayKeys.row(number: 4 + areas.count, in: items), "Past the last area")
         XCTAssertNil(DayKeys.row(number: 0, in: items))
         XCTAssertNil(DayKeys.row(number: 10, in: items), "No ⌘10")
     }
@@ -27,7 +26,6 @@ final class DayKeysTests: XCTestCase {
         XCTAssertEqual(DayKeys.number(of: .today, in: items), 1)
         XCTAssertEqual(DayKeys.number(of: .inbox, in: items), 2)
         XCTAssertEqual(DayKeys.number(of: .calendar, in: items), 3)
-        XCTAssertEqual(DayKeys.number(of: .projects, in: items), 4)
         XCTAssertEqual(DayKeys.number(of: areas[0], in: items), DayKeys.firstAreaNumber)
         XCTAssertNil(DayKeys.number(of: .archive, in: items), "The Archive has no number")
         for item in items {
@@ -36,13 +34,12 @@ final class DayKeysTests: XCTestCase {
         XCTAssertEqual(DayKeys.row(for: .today, in: items), .today)
         XCTAssertEqual(DayKeys.row(for: .inbox, in: items), .inbox)
         XCTAssertEqual(DayKeys.row(for: .dayCalendar, in: items), .calendar)
-        XCTAssertEqual(DayKeys.row(for: .projects, in: items), .projects)
         XCTAssertEqual(DayKeys.row(for: .firstArea, in: items), areas[0])
         XCTAssertNil(DayKeys.row(for: .firstArea, in: SidebarItem.views + [.archive]), "No area, no first area")
         XCTAssertNil(DayKeys.row(for: .check, in: items))
         // Each view command's key names the digit of the row it opens.
         let keys = KeyLayout(defaults: UserDefaults(suiteName: "day-keys-\(UUID())")!, desktop: false)
-        for id in [Command.ID.today, .inbox, .dayCalendar, .projects, .firstArea] {
+        for id in [Command.ID.today, .inbox, .dayCalendar, .firstArea] {
             let row = try XCTUnwrap(DayKeys.row(for: id, in: items))
             let number = try XCTUnwrap(DayKeys.number(of: row, in: items))
             XCTAssertEqual(keys.key(for: id), Key(Character(String(number)), .command), "\(id)")
@@ -78,7 +75,10 @@ final class DayKeysTests: XCTestCase {
         XCTAssertEqual(DayKeys.newTarget(opened: .area(area), project: nil, editingProject: false, page: folder, listsPage: false), .inbox, "A document has no list")
         XCTAssertEqual(DayKeys.newTarget(opened: .area(area), project: project, editingProject: false, page: area, listsPage: true), .project(project))
         XCTAssertEqual(DayKeys.newTarget(opened: .today, project: project, editingProject: true, page: nil, listsPage: false), .inbox)
-        for row in [SidebarItem.calendar, .projects, .archive] {
+        XCTAssertEqual(DayKeys.newTarget(opened: .project(project), project: project, editingProject: false, page: project, listsPage: false), .project(project))
+        XCTAssertEqual(DayKeys.newTarget(opened: .project(project), project: nil, editingProject: false, page: project, listsPage: false), .project(project), "A project's row lists its to-dos")
+        XCTAssertEqual(DayKeys.newTarget(opened: .project(project), project: nil, editingProject: false, page: folder, listsPage: false), .inbox, "A document inside it has no list")
+        for row in [SidebarItem.calendar, .archive] {
             XCTAssertEqual(DayKeys.newTarget(opened: row, project: nil, editingProject: false, page: nil, listsPage: false), .inbox)
         }
         XCTAssertEqual(DayKeys.newTarget(opened: nil, project: nil, editingProject: false, page: nil, listsPage: false), .inbox, "The Inbox and the pages with no row")
@@ -524,7 +524,8 @@ final class DayKeysTests: XCTestCase {
 @MainActor
 final class DayKeysStoreTests: XCTestCase {
     private func sidebarStore() -> BudStore {
-        let store = BudStore(fileURL: nil)
+        let tree = Tree.sidebarSeed()
+        let store = BudStore(vault: MemoryVault(tree: tree, fileURL: nil), tree: tree)
         store.dayFace = true
         return store
     }
@@ -537,13 +538,11 @@ final class DayKeysStoreTests: XCTestCase {
         XCTAssertNil(store.page, "The Inbox draws no bud's page")
         XCTAssertTrue(store.perform(.dayCalendar))
         XCTAssertEqual(store.opened, .calendar)
-        XCTAssertTrue(store.perform(.projects))
-        XCTAssertEqual(store.opened, .projects)
         XCTAssertTrue(store.perform(.firstArea))
         XCTAssertEqual(store.opened, .area(try XCTUnwrap(areas.first).id))
-        XCTAssertTrue(store.showRow(number: 6))
+        XCTAssertTrue(store.showRow(number: 5))
         XCTAssertEqual(store.opened, .area(areas[1].id))
-        XCTAssertFalse(store.showRow(number: 5 + areas.count))
+        XCTAssertFalse(store.showRow(number: 4 + areas.count))
         XCTAssertTrue(store.perform(.today))
         XCTAssertEqual(store.opened, .today)
         for id in [Command.ID.canvas, .files, .board, .calendar, .newUnderThis] {

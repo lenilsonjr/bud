@@ -186,6 +186,7 @@ struct BudMenuItems: View {
             if let onAdd { onAdd() } else { store.modal = .add(parent: id) }
         case .addTodoInside:
             if let ring { ring.addInside() } else { store.modal = .add(parent: id) }
+        case .newProject: store.addProject(under: id)
         case .moveEarlier:
             if let ring { ring.move(-1) } else { store.shift(id, by: -1) }
         case .moveLater:

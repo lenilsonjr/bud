@@ -26,6 +26,8 @@ public enum BudMenuItem: Hashable, Sendable {
     /// A to-do in a list that answers the ring's keys: a new to-do right after it, as ⌘N.
     case addAfter
     case addInside
+    /// An area on the day face: a project under it, which shows on the sidebar at once.
+    case newProject
     /// A to-do in a list that answers the ring's keys: a new to-do first inside it, unfolded
     /// in the list, as ⇧⌘N, where any other row has Add inside…
     case addTodoInside
@@ -98,7 +100,8 @@ public struct BudMenuPlace: Hashable, Sendable {
 /// the menu draws the same list in the same order: Open, Rename, the emoji, then what changes
 /// its state (Close or Reopen, Today, When and Deadline in a list with the ring's keys, Unschedule,
 /// Move to tomorrow on a block, Make a to-do), then Add inside (in such a list Add a to-do after
-/// and Add a to-do inside), Move to and Tag, then Archive, and Trash last. An item that does not apply is left out.
+/// and Add a to-do inside) and New project on an area, Move to and Tag, then Archive, and Trash
+/// last. An item that does not apply is left out.
 public enum BudMenuModel {
     /// `kind` is what the bud opens as (`BudStore.pageKind`): a folder, a document or a project
     /// carries an emoji, a plain to-do does not.
@@ -122,6 +125,7 @@ public enum BudMenuModel {
         if place.block, bud.isTodo, bud.when != nil { items.append(.moveToTomorrow) }
         if !bud.isTodo { items.append(.makeTodo) }
         items += ringed ? [.addAfter, .addTodoInside] : [.addInside]
+        if place.dayFace, kind == .area { items.append(.newProject) }
         if let moves = place.ringMoves {
             if moves.earlier { items.append(.moveEarlier) }
             if moves.later { items.append(.moveLater) }
@@ -270,6 +274,7 @@ extension BudMenuItem {
         case .addAfter: return MenuLabel(title: "Add a to-do after", symbol: "plus")
         case .addInside: return MenuLabel(title: "Add inside…", symbol: "plus")
         case .addTodoInside: return MenuLabel(title: "Add a to-do inside", symbol: "text.badge.plus")
+        case .newProject: return MenuLabel(title: "New project", symbol: "checkmark.square")
         case .moveEarlier: return MenuLabel(title: "Move earlier", symbol: "arrow.backward")
         case .moveLater: return MenuLabel(title: "Move later", symbol: "arrow.forward")
         case .moveTo: return .moveTo

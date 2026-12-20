@@ -52,10 +52,15 @@ public enum DayKeys {
     /// The number ⌘ and which the first area opens: the one after the rows above the areas.
     public static var firstAreaNumber: Int { SidebarItem.views.count + 1 }
 
-    /// The rows ⌘ and a number open, in the sidebar's order: every row but the Archive, up to
-    /// nine. 1 Today, 2 the Inbox, 3 Calendar, 4 Projects, then the areas.
+    /// The rows ⌘ and a number open, in the sidebar's order: the views and the areas, up to
+    /// nine. 1 Today, 2 the Inbox, 3 Calendar, then the areas; a project has no number.
     private static func numbered(_ items: [SidebarItem]) -> [SidebarItem] {
-        Array(items.filter { $0 != .archive }.prefix(9))
+        Array(items.filter { item in
+            switch item {
+            case .today, .inbox, .calendar, .area: return true
+            case .project, .archive: return false
+            }
+        }.prefix(9))
     }
 
     /// The row ⌘ and a number open, its place in `items` counted from 1. Nil past the last
@@ -71,14 +76,13 @@ public enum DayKeys {
         numbered(items).firstIndex(of: item).map { $0 + 1 }
     }
 
-    /// The row a view command opens: Today, the Inbox, Calendar, Projects, or the first area.
+    /// The row a view command opens: Today, the Inbox, Calendar, or the first area.
     /// Nil for any other command, and for the first area when there is none.
     public static func row(for command: Command.ID, in items: [SidebarItem]) -> SidebarItem? {
         switch command {
         case .today: return .today
         case .inbox: return .inbox
         case .dayCalendar: return .calendar
-        case .projects: return .projects
         case .firstArea: return items.first { if case .area = $0 { return true } else { return false } }
         default: return nil
         }
@@ -130,7 +134,8 @@ public enum DayKeys {
 
     /// Where ⌘N makes a to-do, from what the window shows: the project over the row first, then
     /// the row. An area shows Today's page until it has a page of its own, and a document in it
-    /// has no list to add to. `listsPage` says whether `page` is the area or a folder in it.
+    /// has no list to add to; a project's row lists its to-dos. `listsPage` says whether `page`
+    /// is the area or a folder in it.
     public static func newTarget(
         opened: SidebarItem?, project: UUID?, editingProject: Bool, page: UUID?, listsPage: Bool
     ) -> NewTarget {
@@ -141,7 +146,10 @@ public enum DayKeys {
         case .area:
             guard let page else { return .today }
             return listsPage ? .area(page) : .inbox
-        case .calendar, .projects, .archive, nil: return .inbox
+        case .project(let id):
+            guard let page, page != id else { return .project(id) }
+            return listsPage ? .area(page) : .inbox
+        case .calendar, .archive, nil: return .inbox
         }
     }
 

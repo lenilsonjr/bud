@@ -98,7 +98,8 @@ final class InboxListTests: XCTestCase {
 @MainActor
 final class InboxListStoreTests: XCTestCase {
     private func sidebarStore() -> BudStore {
-        let store = BudStore(fileURL: nil)
+        let tree = Tree.sidebarSeed()
+        let store = BudStore(vault: MemoryVault(tree: tree, fileURL: nil), tree: tree)
         store.dayFace = true
         return store
     }

@@ -1146,16 +1146,20 @@ final class SnapshotTests: XCTestCase {
             .write(to: folder.appendingPathComponent("calendar-timeline-month-folded-dark.png"))
     }
 
-    /// The Mac's window as it opens: the sidebar with Today, then with an area open. One area
-    /// carries an emoji, which stands in for the folder glyph.
+    /// The Mac's window as it opens: the sidebar with Today, then with an area open, then with
+    /// a project open. One area and one project carry an emoji, which stands in for the glyph.
     func testRendersTheSidebar() throws {
         let folder = try pictureFolder()
         let store = stillStore()
-        let newsletter = try XCTUnwrap(store.tree.children(of: rootID).first { $0.text == "Launch the newsletter" })
+        try Catalog.sidebarWorld(store)
+        let routines = try XCTUnwrap(SidebarItem.areas(in: store.tree).first { $0.name == "Routines" }).id
+        let newsletter = try XCTUnwrap(store.tree.walk(under: rootID).first { $0.text == "Launch the newsletter" })
+        store.setEmoji(routines, "🌱")
         store.setEmoji(newsletter.id, "🚀")
-        XCTAssertEqual(SidebarItem.areas(in: store.tree).first { $0.id == newsletter.id }?.emoji, "🚀")
+        XCTAssertEqual(SidebarItem.areas(in: store.tree).first { $0.id == routines }?.emoji, "🌱")
+        XCTAssertEqual(SidebarItem.projects(of: newsletter.parent, in: store.tree).first?.emoji, "🚀")
         store.dayFace = true
-        for (name, item) in [("today", SidebarItem.today), ("area", .area(newsletter.id))] {
+        for (name, item) in [("today", SidebarItem.today), ("area", .area(routines)), ("project", .project(newsletter.id))] {
             store.show(item)
             for scheme in [ColorScheme.light, .dark] {
                 let view = BudRootView(store: store, flags: sidebarFlags()).frame(width: size.width, height: size.height)

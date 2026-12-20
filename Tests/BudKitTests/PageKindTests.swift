@@ -18,9 +18,13 @@ final class PageKindTests: XCTestCase {
             isProject: { id in tree.bud(id)?.isTodo == true && !tree.todosInside(id).isEmpty })
     }
 
-    func testAnOpenBudUnderTheRootIsAnAreaEvenWithToDosInside() throws {
-        XCTAssertEqual(try kind("Routines"), .area)
-        XCTAssertEqual(try kind("Launch the newsletter"), .area)
+    func testAnOpenNoteUnderTheRootHoldingSomethingIsAnAreaAndAToDoThereAProject() throws {
+        XCTAssertEqual(try kind("Launch the newsletter"), .project, "a to-do at the top is a project, not an area")
+        XCTAssertEqual(try kind("Learn a language"), .project)
+        XCTAssertEqual(try kind("Routines"), .document, "a note at the top with nothing inside is a loose note")
+        let area = try XCTUnwrap(Tree.sidebarSeed().buds.first { $0.text == "Routines" }).id
+        let laid = Tree.sidebarSeed()
+        XCTAssertEqual(PageKind.of(area, in: laid, isFolder: { _ in true }, isProject: { _ in false }), .area)
     }
 
     func testAToDoWithToDosInsideIsAProject() throws {
