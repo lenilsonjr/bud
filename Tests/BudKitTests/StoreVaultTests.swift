@@ -1926,9 +1926,9 @@ final class StoreVaultTests: XCTestCase {
     }
 
     func testOpeningAToDoInsideAnAreaStillOpensTheAreasRow() async throws {
-        let (store, _) = await loaded()
+        let (store, _) = await laidOut()
         store.dayFace = true
-        let area = try named("Launch the newsletter", in: store)
+        let area = try named("Side project", in: store)
         let todo = try XCTUnwrap(store.add("Send the first issue", todo: true, under: area.id))
         store.show(.inbox)
         XCTAssertTrue(store.openPage(todo.id))
@@ -2009,6 +2009,7 @@ final class StoreVaultTests: XCTestCase {
         store.dayFace = true
         let todo = try XCTUnwrap(store.capture("Ask the printer about paper stock", todo: true))
         let area = try XCTUnwrap(store.add("Spring fair", todo: false, under: rootID))
+        XCTAssertNotNil(store.add("Book the hall", todo: true, under: area.id), "an area holds something")
         store.show(.area(area.id))
         store.openAsFile(todo.id)
         XCTAssertEqual(store.backRow, .area(area.id))
