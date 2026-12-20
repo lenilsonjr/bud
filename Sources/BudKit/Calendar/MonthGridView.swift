@@ -75,7 +75,7 @@ struct MonthGridView: View {
                                 ForEach(0..<CalendarMonth.columns, id: \.self) { column in
                                     cell(
                                         row: row, column: column, fits: fits, moving: moving, preview: preview, movingEvent: movingEvent,
-                                        eventPreview: eventPreview, eventTarget: eventTarget, size: geo.size
+                                        eventPreview: eventPreview, eventTarget: eventTarget, size: geo.size, columnWidth: width
                                     )
                                     .frame(width: width, height: height)
                                 }
@@ -134,7 +134,7 @@ struct MonthGridView: View {
 
     private func cell(
         row: Int, column: Int, fits: Int, moving: CalendarDrag?, preview: MonthGrid?, movingEvent: String?, eventPreview: MonthGrid?,
-        eventTarget: Date?, size: CGSize
+        eventTarget: Date?, size: CGSize, columnWidth: CGFloat
     ) -> some View {
         let day = grid.month.weeks[row][column]
         let quiet = !day.inMonth || day.isWeekend
@@ -142,6 +142,7 @@ struct MonthGridView: View {
             ?? eventTarget) == day.date || drawing?.contains(day.date) == true
         let room = min(grid.lanes[row], fits)
         let (items, events, more) = grid.contents(row: row, column: column, fitting: fits)
+        let form = MonthCellForm.form(columnWidth: columnWidth, things: items.count + events.count + more)
         // The bud in hand as an item here, when this cell is a new place for it.
         let landing = (preview?.items(row: row, column: column) ?? []).filter { item in
             item.entry == moving?.entry && !items.contains { $0.entry == item.entry }
@@ -160,32 +161,10 @@ struct MonthGridView: View {
             if room > 0 {
                 Color.clear.frame(width: 1, height: CGFloat(room) * Self.laneHeight)
             }
-            if more > 0 {
-                Text("+\(more) more")
-                    .textRole(.caption)
-                    .foregroundStyle(Theme.text3)
-                    .padding(.horizontal, 2)
-            }
-            ForEach(events) { event in
-                eventRow(event, lifted: false)
-                    .eventMenu(event.event, store: store)
-                    .opacity(movingEvent == event.event ? Self.liftedOpacity : 1)
-                    .gesture(liftEvent(event.event, from: day.date, size: size), including: carries(event.event) ? .all : .subviews)
-            }
-            // The event in hand as a row here, when this cell is a new place for it.
-            ForEach(eventLanding) { event in
-                eventRow(event, lifted: true)
-                    .allowsHitTesting(false)
-            }
-            ForEach(items) { item in
-                itemRow(item, lifted: false)
-                    .budMenu(ifAny: item.entry, store: store)
-                    .opacity(moving?.entry == item.entry ? Self.liftedOpacity : 1)
-                    .gesture(lift(item.entry, item.isDue ? DateKey.due : DateKey.when, size: size))
-            }
-            ForEach(landing) { item in
-                itemRow(item, lifted: true)
-                    .allowsHitTesting(false)
+            if form != .lines {
+                narrow(form, row: row, column: column)
+            } else {
+                lines(items: items, events: events, more: more, day: day.date, moving: moving, movingEvent: movingEvent, landing: landing, eventLanding: eventLanding, size: size)
             }
             Spacer(minLength: 0)
         }
@@ -203,6 +182,77 @@ struct MonthGridView: View {
         .overlay(alignment: .bottom) { Theme.line.frame(height: 1) }
         .overlay { if target { Rectangle().strokeBorder(Theme.leafLine, lineWidth: 1) } }
         .clipped()
+    }
+
+    /// A cell's lines where the column has room for titles: "+2 more", its events, its items,
+    /// and the bud or event in hand where it would land.
+    private func lines(
+        items: [MonthGrid.Item], events: [MonthGrid.EventItem], more: Int, day: Date, moving: CalendarDrag?, movingEvent: String?,
+        landing: [MonthGrid.Item], eventLanding: [MonthGrid.EventItem], size: CGSize
+    ) -> some View {
+        Group {
+            if more > 0 {
+                Text("+\(more) more")
+                    .textRole(.caption)
+                    .foregroundStyle(Theme.text3)
+                    .padding(.horizontal, 2)
+            }
+            ForEach(events) { event in
+                eventRow(event, lifted: false)
+                    .eventMenu(event.event, store: store)
+                    .opacity(movingEvent == event.event ? Self.liftedOpacity : 1)
+                    .gesture(liftEvent(event.event, from: day, size: size), including: carries(event.event) ? .all : .subviews)
+            }
+            // The event in hand as a row here, when this cell is a new place for it.
+            ForEach(eventLanding) { event in
+                eventRow(event, lifted: true)
+                    .allowsHitTesting(false)
+            }
+            ForEach(items) { item in
+                itemRow(item, lifted: false)
+                    .budMenu(ifAny: item.entry, store: store)
+                    .opacity(moving?.entry == item.entry ? Self.liftedOpacity : 1)
+                    .gesture(lift(item.entry, item.isDue ? DateKey.due : DateKey.when, size: size))
+            }
+            ForEach(landing) { item in
+                itemRow(item, lifted: true)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+
+    /// A narrow cell's buds and events: a dot each in its thread's or calendar's colour, the
+    /// ones the lanes have no room for in the quiet tone, or their count.
+    @ViewBuilder private func narrow(_ form: MonthCellForm, row: Int, column: Int) -> some View {
+        switch form {
+        case .lines:
+            EmptyView()
+        case .dots(let count):
+            let tones = dotTones(row: row, column: column)
+            HStack(spacing: 3) {
+                ForEach(0..<count, id: \.self) { index in
+                    Circle()
+                        .fill(index < tones.count ? tones[index] : Theme.text3)
+                        .frame(width: 6, height: 6)
+                }
+            }
+            .padding(.horizontal, 2)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(count == 1 ? "One item" : "\(count) items")
+        case .count(let count):
+            Text("\(count)")
+                .textRole(.caption)
+                .foregroundStyle(Theme.text3)
+                .padding(.horizontal, 2)
+                .accessibilityLabel("\(count) items")
+        }
+    }
+
+    /// The colours of a cell's dots: its events', then its buds'.
+    private func dotTones(row: Int, column: Int) -> [Color] {
+        let events = grid.events(row: row, column: column).map { CalendarTint.of($0.color)?.inkColor ?? Theme.lineStrong }
+        let items = grid.items(row: row, column: column).map { $0.isLate ? Theme.rose : Color($0.tone.tone) }
+        return events + items
     }
 
     /// One item in a cell: its thread's dot and its title. Lifted, it is the bud in hand where

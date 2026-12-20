@@ -1,35 +1,50 @@
 #if canImport(SwiftUI) && !os(tvOS)
 import SwiftUI
 
-/// The year, or a custom range: small months in rows of four, each its name, the weekday
-/// letters and six rows of days. A day crossed by a long bud is shaded in the thread's soft
-/// tone, a day with a bud on it carries a dot, and today sits in the leaf. Three rows fit the
-/// frame; a longer custom range scrolls.
+/// The year, or a custom range: small months in rows of four, one or two on a phone, each its
+/// name, the weekday letters and six rows of days. A day crossed by a long bud is shaded in the
+/// thread's soft tone, a day with a bud on it carries a dot, and today sits in the leaf. Three
+/// rows fit the frame; a longer custom range, and the year on a phone, scroll.
 struct YearView: View {
     let grid: YearGrid
+    @Environment(\.compact) private var compact
 
     var body: some View {
+        Group {
+            if compact {
+                // On a phone the months run one or two across and scroll down.
+                GeometryReader { geo in
+                    months(columns: CalendarPhone.yearColumns(fitting: geo.size.width), margin: CalendarPhone.yearMargin, gap: CalendarPhone.yearGap)
+                }
+            } else {
+                months(columns: YearGrid.columns, margin: 24, gap: 24)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Theme.surface)
+        .accessibilityIdentifier("calendar-year")
+    }
+
+    private func months(columns: Int, margin: CGFloat, gap: CGFloat) -> some View {
         MaybeScroll {
             VStack(alignment: .leading, spacing: 18) {
-                ForEach(Array(grid.rows.enumerated()), id: \.offset) { _, row in
-                    HStack(alignment: .top, spacing: 24) {
+                ForEach(Array(grid.rows(columns: columns).enumerated()), id: \.offset) { _, row in
+                    HStack(alignment: .top, spacing: gap) {
                         ForEach(row, id: \.month) { month in
                             SmallMonthView(month: month, weekdays: grid.weekdays)
                         }
                         // A short last row keeps its months the width of a full one.
-                        ForEach(row.count..<YearGrid.columns, id: \.self) { _ in
+                        ForEach(row.count..<columns, id: \.self) { _ in
                             Color.clear.frame(maxWidth: .infinity).frame(height: 1)
                         }
                     }
                 }
             }
-            .padding(.horizontal, 24)
+            .padding(.horizontal, margin)
             .padding(.vertical, 20)
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Theme.surface)
-        .accessibilityIdentifier("calendar-year")
     }
 }
 
