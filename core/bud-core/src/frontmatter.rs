@@ -37,7 +37,7 @@ pub struct Properties {
 /// The arrangement keys an earlier build wrote into files: a bud's place among its siblings
 /// (`order: 3`), a folder's sort (`sort: newest`) and the mark of a folder's own file
 /// (`folder: true`). Arrangement now lives in the tree document; these are read once, by the
-/// migration, and dropped from a file the next time it is written.
+/// migration, and never written: a file that has them keeps them as they are.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Arrangement {
     /// A whole number; a value that is not one reads as none.
@@ -53,24 +53,15 @@ const ARRANGEMENT_KEYS: [&str; 3] = ["order", "sort", "folder"];
 
 /// Read the arrangement keys an earlier build wrote out of a YAML block.
 pub fn arrangement(yaml: &str) -> Arrangement {
-    let Ok(value) = serde_yaml::from_str::<serde_yaml::Value>(yaml) else {
-        return Arrangement::default();
-    };
-    let Some(map) = value.as_mapping() else {
-        return Arrangement::default();
-    };
-    let text = |key: &str| -> Option<String> {
-        match map.get(key)? {
-            serde_yaml::Value::String(s) => Some(s.clone()),
-            serde_yaml::Value::Number(n) => Some(n.to_string()),
-            _ => None,
-        }
-    };
-    Arrangement {
-        order: text("order").and_then(|n| order(&n)),
-        sort: text("sort").and_then(|s| sort(&s)),
-        folder: matches!(map.get("folder"), Some(serde_yaml::Value::Bool(true)))
-            || matches!(map.get("folder"), Some(serde_yaml::Value::String(s)) if s == "true"),
+    read(yaml).1
+}
+
+/// The text a key holds: a string, or a number as written.
+fn text_of(map: &serde_yaml::Mapping, key: &str) -> Option<String> {
+    match map.get(key)? {
+        serde_yaml::Value::String(s) => Some(s.clone()),
+        serde_yaml::Value::Number(n) => Some(n.to_string()),
+        _ => None,
     }
 }
 
@@ -100,26 +91,26 @@ pub fn split(text: &str) -> (Option<&str>, &str) {
 
 /// Read the known keys out of a YAML block. Unknown keys and bad values are ignored.
 pub fn parse(yaml: &str) -> Properties {
+    read(yaml).0
+}
+
+/// Read the known keys and the arrangement keys an earlier build wrote out of a YAML block, from
+/// one reading of it.
+pub fn read(yaml: &str) -> (Properties, Arrangement) {
     let value: serde_yaml::Value = match serde_yaml::from_str(yaml) {
         Ok(value) => value,
-        Err(_) => return Properties::default(),
+        Err(_) => return Default::default(),
     };
     let Some(map) = value.as_mapping() else {
-        return Properties::default();
+        return Default::default();
     };
-    let text = |key: &str| -> Option<String> {
-        match map.get(key)? {
-            serde_yaml::Value::String(s) => Some(s.clone()),
-            serde_yaml::Value::Number(n) => Some(n.to_string()),
-            _ => None,
-        }
-    };
+    let text = |key: &str| text_of(map, key);
     let pinned = match map.get("pinned") {
         Some(serde_yaml::Value::Bool(b)) => *b,
         Some(serde_yaml::Value::String(s)) => s == "true",
         _ => false,
     };
-    Properties {
+    let props = Properties {
         state: text("state").and_then(|s| State::parse(&s)),
         when: text("when"),
         due: text("due"),
@@ -132,7 +123,14 @@ pub fn parse(yaml: &str) -> Properties {
         length: text("length").and_then(|n| length(&n)),
         closed: text("closed"),
         closed_from: text("closed-from"),
-    }
+    };
+    let old = Arrangement {
+        order: text("order").and_then(|n| order(&n)),
+        sort: text("sort").and_then(|s| sort(&s)),
+        folder: matches!(map.get("folder"), Some(serde_yaml::Value::Bool(true)))
+            || matches!(map.get("folder"), Some(serde_yaml::Value::String(s)) if s == "true"),
+    };
+    (props, old)
 }
 
 /// The longest length a bud takes, in minutes: a week.
@@ -378,8 +376,8 @@ fn line_ending(line: &str) -> &'static str {
     }
 }
 
-/// Return `text` with the known keys set to `props`. Only those keys change, and the arrangement
-/// keys an earlier build wrote go.
+/// Return `text` with the known keys set to `props`. Only those keys change: the arrangement keys
+/// an earlier build wrote stay as they are, for a device that still reads them.
 ///
 /// An existing key line is replaced in place, a missing key is appended at the end of the block,
 /// and a key that is none is removed. A file with no block gets one only when something is set.
@@ -448,24 +446,7 @@ fn edit_block(
     while let Some(line) = lines.next() {
         let hit = KEYS.iter().position(|key| starts(line, key));
         let Some(i) = hit else {
-            match ARRANGEMENT_KEYS.iter().find(|key| starts(line, key)) {
-                Some(key) => {
-                    let mut chunk = line.to_string();
-                    while let Some(next) = lines.peek() {
-                        if next.starts_with([' ', '\t']) && !next.trim().is_empty() {
-                            chunk.push_str(next);
-                            lines.next();
-                        } else {
-                            break;
-                        }
-                    }
-                    // An arrangement key an earlier build wrote goes; a person's own stays.
-                    if !is_arrangement(key, &chunk) {
-                        out.push_str(&chunk);
-                    }
-                }
-                None => out.push_str(line),
-            }
+            out.push_str(line);
             continue;
         };
         // Indented lines under a key belong to its value.
@@ -894,14 +875,17 @@ mod tests {
     }
 
     #[test]
-    fn a_write_drops_the_arrangement_keys_and_keeps_the_rest() {
+    fn a_write_keeps_the_arrangement_keys_as_they_are_and_never_adds_them() {
         let text = "---\ntags: [a]\norder: \"2\" # second\nstate: open\nsort: newest\nfolder: true\n---\nB\n";
         let mut props = parse(split(text).0.unwrap());
-        assert_eq!(write(text, &props), "---\ntags: [a]\nstate: open\n---\nB\n");
+        assert_eq!(write(text, &props), text);
         props.state = Some(State::Done);
-        assert_eq!(write(text, &props), "---\ntags: [a]\nstate: done\n---\nB\n");
-        // Nothing new is ever written for them.
+        assert_eq!(
+            write(text, &props),
+            "---\ntags: [a]\norder: \"2\" # second\nstate: done\nsort: newest\nfolder: true\n---\nB\n"
+        );
         assert_eq!(write("Body\n", &Properties::default()), "Body\n");
+        assert_eq!(read(split(text).0.unwrap()).1.order, Some(2));
     }
 
     #[test]
@@ -927,7 +911,7 @@ mod tests {
             found.extras,
             [("tags".to_string(), "tags: [a]\n".to_string())]
         );
-        // A layout written over a file leaves them where they are: only a write drops them.
+        // A layout written over a file leaves them where they are.
         assert_eq!(write_layout(text, &found), text);
     }
 
