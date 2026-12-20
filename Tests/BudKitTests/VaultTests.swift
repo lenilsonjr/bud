@@ -2,14 +2,14 @@ import XCTest
 @testable import BudKit
 
 final class VaultTests: XCTestCase {
-    private func vault() -> MemoryVault { MemoryVault(tree: Tree.seed()) }
+    private func vault() -> MemoryVault { MemoryVault(tree: Tree.seedAsMade()) }
 
     private func path(of title: String, in records: [BudRecord]) throws -> String {
         try XCTUnwrap(records.first { $0.title == title }, "No bud titled \(title)").path
     }
 
     func testRecordsRoundTripTheSeedWorld() {
-        let seed = Tree.seed()
+        let seed = Tree.seedAsMade()
         let back = Tree(records: seed.records())
         XCTAssertEqual(Set(back.buds.map(\.id)), Set(seed.buds.map(\.id)))
         for bud in seed.buds {
@@ -284,7 +284,7 @@ final class VaultTests: XCTestCase {
     func testAFileVaultWritesAfterEveryChangeAndReadsItBack() async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("vault-\(UUID().uuidString).json")
         defer { try? FileManager.default.removeItem(at: url) }
-        let vault = MemoryVault(tree: Tree.seed(), fileURL: url)
+        let vault = MemoryVault(tree: Tree.seedAsMade(), fileURL: url)
         let made = try await vault.create(parent: nil, title: "Plan the spring issue", kind: .note, source: nil, preferredPath: nil)
         let data = try Data(contentsOf: url)
         let tree = try JSONDecoder().decode(Tree.self, from: data)
@@ -413,7 +413,7 @@ final class VaultTests: XCTestCase {
     }
 
     func testTheTreeAndTheStoreKeepTheOldValueForWhatAVaultRefuses() throws {
-        var tree = Tree.seed()
+        var tree = Tree.seedAsMade()
         let id = try XCTUnwrap(tree.children(of: rootID).first).id
         tree.setEmoji(id, "🚀")
         tree.setLength(id, 30)

@@ -25,7 +25,7 @@ final class DayNavigationTests: XCTestCase {
     /// The seed with no `when` anywhere, and to-dos on yesterday (one done, one left open),
     /// today and tomorrow.
     private func planned() -> (tree: Tree, doneYesterday: Bud, openYesterday: Bud, today: Bud, tomorrow: Bud) {
-        var tree = Tree.seed(now: now)
+        var tree = Tree.seedAsMade(now: now)
         for bud in tree.buds where bud.when != nil { tree.setWhen(bud.id, nil) }
         let area = tree.children(of: rootID)[0]
         let doneYesterday = tree.add("Order paper", todo: true, under: area.id, created: now)
@@ -154,7 +154,7 @@ final class DayNavigationStoreTests: XCTestCase {
     private func loaded() async throws -> (BudStore, MemoryVault) {
         let clock: @Sendable () -> Date = { Tree.stillNow }
         let devices = DeviceStore(peers: MemoryPeers(now: clock), now: clock)
-        let tree = Tree.seed(now: Tree.stillNow)
+        let tree = Tree.seedAsMade(now: Tree.stillNow)
         let vault = MemoryVault(tree: tree)
         let store = BudStore(vault: vault, tree: tree, devices: devices, defaults: try freshDefaults())
         await store.reload()

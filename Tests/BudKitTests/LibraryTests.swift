@@ -3,7 +3,7 @@ import XCTest
 
 final class LibraryTests: XCTestCase {
     private func treeWithTemplate() -> (Tree, Bud) {
-        var tree = Tree.seed()
+        var tree = Tree.seedAsMade()
         let template = tree.add("Weekly review", todo: true, under: warehouseID)
         tree.add("Clear the inbox", todo: true, under: template.id)
         tree.add("Plan the week", todo: true, under: template.id)

@@ -53,7 +53,7 @@ final class CaptureStoreVaultTests: XCTestCase {
     private func loaded() async throws -> (BudStore, MemoryVault) {
         let clock: @Sendable () -> Date = { Tree.stillNow }
         let devices = DeviceStore(peers: MemoryPeers(now: clock), now: clock)
-        let tree = Tree.seed(now: Tree.stillNow)
+        let tree = Tree.seedAsMade(now: Tree.stillNow)
         let vault = MemoryVault(tree: tree)
         let store = BudStore(vault: vault, tree: tree, devices: devices, defaults: try freshDefaults())
         await store.reload()

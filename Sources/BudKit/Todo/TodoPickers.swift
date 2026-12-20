@@ -61,7 +61,7 @@ struct TodoCardPicker: View {
         case .tags:
             TodoTagsPicker(carried: store.tree.bud(bud.id)?.allTags ?? bud.allTags, counts: store.tree.tagCounts()) { store.toggleTag(bud.id, $0) }
         case .area:
-            TodoAreaPicker(areas: SidebarItem.areas(in: store.tree), current: area) { chosen in
+            TodoAreaPicker(areas: store.areas, current: area) { chosen in
                 // Already there: a to-do inside a project of that area stays where it is.
                 if chosen != area { store.move(bud.id, under: chosen) }
                 done()

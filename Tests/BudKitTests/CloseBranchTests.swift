@@ -56,7 +56,7 @@ final class CloseBranchTests: XCTestCase {
 @MainActor
 final class TickStoreTests: XCTestCase {
     func testTickReopensADoneToDoAtOnce() throws {
-        let store = BudStore(fileURL: nil)
+        let store = BudStore.asMade()
         let done = try XCTUnwrap(store.tree.walk(under: rootID).first { $0.isDone })
         store.tick(done.id)
         XCTAssertEqual(store.tree.bud(done.id)?.state, .open)
@@ -64,7 +64,7 @@ final class TickStoreTests: XCTestCase {
     }
 
     func testTickClosesALeafToDoAtOnceWithTheToast() throws {
-        let store = BudStore(fileURL: nil)
+        let store = BudStore.asMade()
         let leaf = try XCTUnwrap(store.tree.walk(under: rootID).first { $0.state == .open && store.tree.openCount(under: $0.id) == 0 })
         store.tick(leaf.id)
         XCTAssertEqual(store.tree.bud(leaf.id)?.state, .done)
@@ -73,7 +73,7 @@ final class TickStoreTests: XCTestCase {
     }
 
     func testTickOnAToDoWithOpenToDosInsideAsksFirst() throws {
-        let store = BudStore(fileURL: nil)
+        let store = BudStore.asMade()
         let newsletter = try XCTUnwrap(store.tree.children(of: rootID).first { $0.text == "Launch the newsletter" })
         XCTAssertGreaterThan(store.tree.openCount(under: newsletter.id), 0)
         store.tick(newsletter.id)
@@ -82,7 +82,7 @@ final class TickStoreTests: XCTestCase {
     }
 
     func testCloseWithCascadePostsTheCountAndUndoReopensExactlyThose() async throws {
-        let store = BudStore(fileURL: nil)
+        let store = BudStore.asMade()
         let newsletter = try XCTUnwrap(store.tree.children(of: rootID).first { $0.text == "Launch the newsletter" })
         let doneBefore = Set(store.tree.descendants(of: newsletter.id).filter { store.tree.bud($0)?.isDone == true })
         let open = store.tree.openCount(under: newsletter.id)

@@ -777,6 +777,20 @@ public struct Tree: Codable, Equatable, Sendable {
     /// Its days are told from `now`, and its ids and order are the same every time, so two
     /// seeds made at the same moment are equal.
     public static func seed(now: Date = Date()) -> Tree {
+        var t = seedAsMade(now: now)
+        // Laid out as the sidebar shows a vault: two areas holding three projects, and the
+        // roadmap a project in no area. Each move puts the project last in its area.
+        func top(_ title: String) -> UUID { t.children(of: rootID).first { $0.text == title }!.id }
+        let routines = top("Routines"), side = top("Side project")
+        t.move(top("Health reset"), under: routines)
+        t.move(top("Learn a language"), under: routines)
+        t.move(top("Launch the newsletter"), under: side)
+        return t
+    }
+
+    /// The sample world as it was first made, every project at the top: the shape an older
+    /// sample still has.
+    static func seedAsMade(now: Date = Date()) -> Tree {
         var t = Tree()
         let day: TimeInterval = 86_400
         var made = 0

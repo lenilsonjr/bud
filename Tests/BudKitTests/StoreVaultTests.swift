@@ -6,7 +6,7 @@ import XCTest
 @MainActor
 final class StoreVaultTests: XCTestCase {
     private func loaded() async -> (BudStore, MemoryVault) {
-        let vault = MemoryVault(tree: Tree.seed())
+        let vault = MemoryVault(tree: Tree.seedAsMade())
         let store = BudStore(vault: vault)
         await store.reload()
         await store.started()
@@ -15,7 +15,7 @@ final class StoreVaultTests: XCTestCase {
 
     /// The same over the seed laid out in areas, as the sidebar reads a vault.
     private func laidOut() async -> (BudStore, MemoryVault) {
-        let vault = MemoryVault(tree: Tree.sidebarSeed())
+        let vault = MemoryVault(tree: Tree.seed())
         let store = BudStore(vault: vault)
         await store.reload()
         await store.started()
@@ -35,9 +35,9 @@ final class StoreVaultTests: XCTestCase {
     func testAStoreOnAFixedClockSeedsCapturesAndReadsThatMoment() throws {
         let clock: @Sendable () -> Date = { Tree.stillNow }
         let devices = DeviceStore(peers: MemoryPeers(now: clock), now: clock)
-        let store = BudStore(fileURL: nil, devices: devices)
+        let store = BudStore.asMade(devices: devices)
         XCTAssertEqual(store.now, Tree.stillNow)
-        let seed = Tree.seed(now: Tree.stillNow)
+        let seed = Tree.seedAsMade(now: Tree.stillNow)
         XCTAssertEqual(store.tree.buds.map(\.id), seed.buds.map(\.id))
         XCTAssertEqual(store.tree.buds.map(\.created), seed.buds.map(\.created))
         XCTAssertEqual(store.tree.today(on: store.now).due.map(\.text), ["Verify the address"])
@@ -332,7 +332,7 @@ final class StoreVaultTests: XCTestCase {
         await store.settle()
         XCTAssertEqual(store.tree.children(of: rootID).first?.text, "Launch the newsletter")
         let records = try await vault.snapshot()
-        XCTAssertEqual(titles(records), titles(Tree.seed().records()))
+        XCTAssertEqual(titles(records), titles(Tree.seedAsMade().records()))
         XCTAssertEqual(store.toasts.current?.action.message, "Started over with the sample vault")
     }
 
@@ -1393,7 +1393,8 @@ final class StoreVaultTests: XCTestCase {
         store.rename(page: drafts.id)
         XCTAssertEqual(store.pageKind(drafts.id), .folder)
         XCTAssertTrue(store.isFolder(drafts.id))
-        XCTAssertEqual(store.opened, .area(area.id))
+        XCTAssertNotNil(area)
+        XCTAssertEqual(store.opened, .project(newsletter.id), "Inside a project with a row: the project's")
         XCTAssertEqual(store.page, drafts.id)
         XCTAssertNil(store.project)
         XCTAssertEqual(store.naming, drafts.id)
@@ -1496,7 +1497,7 @@ final class StoreVaultTests: XCTestCase {
         let clock = TestClock(moment)
         let read: @Sendable () -> Date = { clock.now }
         let devices = DeviceStore(peers: MemoryPeers(now: read), now: read, calendar: localCalendar)
-        let vault = MemoryVault(tree: Tree.seed(now: moment))
+        let vault = MemoryVault(tree: Tree.seedAsMade(now: moment))
         let store = BudStore(vault: vault, devices: devices)
         await store.reload()
         await store.started()
@@ -1616,7 +1617,7 @@ final class StoreVaultTests: XCTestCase {
         try XCTSkipIf(JournalLine.day(moment) == JournalLine.day(far.startOfDay(for: moment)), "the local zone is that zone")
         let read: @Sendable () -> Date = { moment }
         let devices = DeviceStore(peers: MemoryPeers(now: read), now: read, calendar: far)
-        let store = BudStore(vault: MemoryVault(tree: Tree.seed(now: moment)), devices: devices)
+        let store = BudStore(vault: MemoryVault(tree: Tree.seedAsMade(now: moment)), devices: devices)
         await store.reload()
         await store.started()
         let written = try XCTUnwrap(store.addJournalLine("Picked the masthead font."))

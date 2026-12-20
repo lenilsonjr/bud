@@ -194,7 +194,7 @@ final class PlacePageTests: XCTestCase {
 @MainActor
 final class ClosedChapterStoreTests: XCTestCase {
     func testArchivingKeepsTheDayAndTheAreaAndReopeningTakesItBack() async throws {
-        let store = BudStore(vault: MemoryVault(tree: Tree.seed()))
+        let store = BudStore(vault: MemoryVault(tree: Tree.seedAsMade()))
         await store.reload()
         let area = try XCTUnwrap(store.tree.children(of: rootID).first { !$0.isDone })
         let todo = try XCTUnwrap(store.add("Book the van", todo: true, under: area.id))
@@ -219,7 +219,7 @@ final class ClosedChapterStoreTests: XCTestCase {
     }
 
     func testATickReopensAChapterInItsAreaAndUndoingAMoveKeepsItsClose() async throws {
-        let store = BudStore(vault: MemoryVault(tree: Tree.seed()))
+        let store = BudStore(vault: MemoryVault(tree: Tree.seedAsMade()))
         await store.reload()
         let area = try XCTUnwrap(store.tree.children(of: rootID).first { !$0.isDone })
         let todo = try XCTUnwrap(store.add("Book the van", todo: true, under: area.id))

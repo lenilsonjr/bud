@@ -22,7 +22,7 @@ final class DayHoursTests: XCTestCase {
 
     /// The seed world with a run at 05:30 on Tuesday 3 November.
     private func early() -> Tree {
-        var tree = Tree.seed(now: now)
+        var tree = Tree.seedAsMade(now: now)
         let health = tree.children(of: rootID).first { $0.text == "Health reset" }!
         let run = tree.add("Early run", todo: true, under: health.id)
         tree.setWhen(run.id, at(5, 30))
@@ -118,7 +118,7 @@ final class DayHoursTests: XCTestCase {
     }
 
     func testACustomRangeLabelsItsHoursAndStretchesForAnEarlierBlock() {
-        let plain = day(Tree.seed(now: now), hours: DayHours(starts: 9, ends: 17))
+        let plain = day(Tree.seedAsMade(now: now), hours: DayHours(starts: 9, ends: 17))
         XCTAssertEqual(plain.firstHour, 9)
         XCTAssertEqual(plain.lastHour, 17)
         XCTAssertEqual(plain.hours, (9..<17).map { CalendarDays.time($0 * 60) })
@@ -126,7 +126,7 @@ final class DayHoursTests: XCTestCase {
         XCTAssertEqual(stretched.firstHour, 5, "An earlier block still stretches the grid")
         XCTAssertEqual(stretched.lastHour, 17)
         XCTAssertEqual(stretched.hoursAsked.range, 9...17)
-        XCTAssertEqual(day(Tree.seed(now: now), hours: DayHours(starts: 17, ends: 17)).hoursAsked.range, 17...18, "An empty range keeps an hour")
+        XCTAssertEqual(day(Tree.seedAsMade(now: now), hours: DayHours(starts: 17, ends: 17)).hoursAsked.range, 17...18, "An empty range keeps an hour")
         let week = CalendarDays.week(
             containing: now, now: now, entries: CalendarEntry.all(in: early(), calendar: calendar), state: CalendarState(), hours: .whole,
             calendar: calendar
@@ -145,14 +145,14 @@ final class DayHoursTests: XCTestCase {
         XCTAssertEqual(column.entries.first { $0.block.title == "Early run" }?.start, 5 * 60 + 30, "Inside the hours, not cut at an edge")
         XCTAssertEqual(column.opensAtHour, 10)
 
-        let custom = DayColumn(day(Tree.seed(now: now), hours: DayHours(starts: 9, ends: 17)))
+        let custom = DayColumn(day(Tree.seedAsMade(now: now), hours: DayHours(starts: 9, ends: 17)))
         XCTAssertEqual(custom.hours, (9...17).map { String(format: "%02d", $0) })
         XCTAssertNil(custom.opensAtHour)
         let stretched = DayColumn(day(early(), hours: DayHours(starts: 9, ends: 17)))
         XCTAssertEqual(stretched.firstHour, 5, "An earlier block still stretches the column")
         XCTAssertEqual(stretched.lastHour, 17)
 
-        let plain = DayColumn(day(Tree.seed(now: now)))
+        let plain = DayColumn(day(Tree.seedAsMade(now: now)))
         XCTAssertEqual(plain.hoursAsked, .usual, "The column keeps to its plan's hours")
         XCTAssertEqual(plain.firstHour, 7)
         XCTAssertEqual(plain.lastHour, 21)

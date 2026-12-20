@@ -24,7 +24,7 @@ final class DayPageTests: XCTestCase {
     /// The seed with no `when` anywhere, and four to-dos: today, today at nine (passed by now),
     /// yesterday, and tomorrow, plus a done one from yesterday.
     private func planned() -> (tree: Tree, today: Bud, nine: Bud, yesterday: Bud, tomorrow: Bud, done: Bud) {
-        var tree = Tree.seed(now: now)
+        var tree = Tree.seedAsMade(now: now)
         for bud in tree.buds where bud.when != nil { tree.setWhen(bud.id, nil) }
         let area = tree.children(of: rootID)[0]
         let today = tree.add("Pick the masthead font", todo: true, under: area.id, created: now)
@@ -62,7 +62,7 @@ final class DayPageTests: XCTestCase {
     }
 
     func testAPlainDayHasNoLeftFrom() {
-        var tree = Tree.seed(now: now)
+        var tree = Tree.seedAsMade(now: now)
         for bud in tree.buds where bud.when != nil { tree.setWhen(bud.id, nil) }
         let plan = DayPlan(tree, now: now, calendar: calendar)
         XCTAssertEqual(plan.list, [])
@@ -151,7 +151,7 @@ final class DayPageTests: XCTestCase {
     }
 
     func testFileOffersTheAreasOnly() {
-        let tree = Tree.seed(now: now)
+        let tree = Tree.seedAsMade(now: now)
         let areas = tree.children(of: rootID).filter { !$0.isDone }
         let hits = DayPlan.areas(in: tree, matching: "")
         XCTAssertEqual(hits.map(\.id), areas.map(\.id))
@@ -169,7 +169,7 @@ final class DayPageStoreVaultTests: XCTestCase {
     private func loaded() async throws -> (BudStore, MemoryVault) {
         let clock: @Sendable () -> Date = { Tree.stillNow }
         let devices = DeviceStore(peers: MemoryPeers(now: clock), now: clock)
-        let tree = Tree.seed(now: Tree.stillNow)
+        let tree = Tree.seedAsMade(now: Tree.stillNow)
         let vault = MemoryVault(tree: tree)
         let store = BudStore(vault: vault, tree: tree, devices: devices, defaults: try freshDefaults())
         await store.reload()
@@ -274,7 +274,7 @@ final class DayPageStoreVaultTests: XCTestCase {
 
     func testTheRailOpensOnItsKeyAndStaysOpenAcrossARelaunch() throws {
         let defaults = try freshDefaults()
-        let tree = Tree.seed(now: Tree.stillNow)
+        let tree = Tree.seedAsMade(now: Tree.stillNow)
         let store = BudStore(vault: MemoryVault(tree: tree), tree: tree, defaults: defaults)
         store.dayFace = true
         XCTAssertFalse(store.railOpen)

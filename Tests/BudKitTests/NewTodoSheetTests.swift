@@ -22,7 +22,7 @@ final class NewTodoSheetTests: XCTestCase {
     /// The seed world with the launch to-dos tagged #launch, one of them in its body, and the
     /// sender's address done.
     private func world() -> Tree {
-        var tree = Tree.seed(now: now)
+        var tree = Tree.seedAsMade(now: now)
         func id(_ title: String) -> UUID { tree.walk(under: rootID).first { $0.text == title }!.id }
         tree.addTag(id("Pick a name"), "launch")
         tree.addTag(id("Review the onboarding flow"), "Launch")
@@ -144,7 +144,7 @@ final class NewTodoSheetTests: XCTestCase {
 @MainActor
 final class NewTodoSheetStoreTests: XCTestCase {
     func testCreateWritesTheToDoAndItsLinksToTheVault() async throws {
-        let vault = MemoryVault(tree: Tree.seed())
+        let vault = MemoryVault(tree: Tree.seedAsMade())
         let store = BudStore(vault: vault, devices: DeviceStore(peers: MemoryPeers(now: { Date() })))
         await store.reload()
         let pick = try XCTUnwrap(store.tree.walk(under: rootID).first { $0.text == "Pick a name" })
@@ -161,7 +161,7 @@ final class NewTodoSheetStoreTests: XCTestCase {
     }
 
     func testADropOnTheHoursWritesAWhenAndALength() async throws {
-        let vault = MemoryVault(tree: Tree.seed())
+        let vault = MemoryVault(tree: Tree.seedAsMade())
         let store = BudStore(vault: vault, devices: DeviceStore(peers: MemoryPeers(now: { Date() })))
         await store.reload()
         let walk = try XCTUnwrap(store.tree.walk(under: rootID).first { $0.text == "Ten minutes a day" })

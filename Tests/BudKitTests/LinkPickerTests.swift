@@ -70,7 +70,7 @@ final class LinkPickerPlantTests: XCTestCase {
     }
 
     func testThePlantRowPlantsBesideThePageAndLinksIt() throws {
-        var tree = Tree.sidebarSeed()
+        var tree = Tree.seed()
         let outline = try XCTUnwrap(tree.buds.first { $0.text == "Launch the newsletter" })
         let area = try XCTUnwrap(tree.buds.first { $0.text == "Side project" })
         let body = "Use the brief in [[contr"
@@ -86,7 +86,7 @@ final class LinkPickerPlantTests: XCTestCase {
     }
 
     func testATopLevelPageOrOneInAProjectPlantsUnderItself() throws {
-        let tree = Tree.seed()
+        let tree = Tree.seedAsMade()
         let newsletter = try XCTUnwrap(tree.buds.first { $0.text == "Launch the newsletter" })
         let short = try XCTUnwrap(tree.buds.first { $0.text == "Short names read better in the inbox" })
         XCTAssertEqual(LinkPicker.folder(beside: newsletter.id, in: tree, kind: kind(in: tree)), newsletter.id, "never at the top as an area")
@@ -98,7 +98,7 @@ final class LinkPickerPlantTests: XCTestCase {
 @MainActor
 final class LinkPickerStoreTests: XCTestCase {
     func testThePlantRowsStorePathCreatesTheDocumentInTheOpenFolder() async throws {
-        let tree = Tree.sidebarSeed()
+        let tree = Tree.seed()
         let vault = MemoryVault(tree: tree)
         let store = BudStore(vault: vault, tree: tree, defaults: try freshDefaults())
         let outline = try XCTUnwrap(store.tree.buds.first { $0.text == "Launch the newsletter" })

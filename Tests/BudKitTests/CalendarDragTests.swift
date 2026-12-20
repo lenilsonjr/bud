@@ -481,7 +481,7 @@ final class CalendarDragStoreTests: XCTestCase {
         return c
     }
 
-    private func loaded(_ tree: Tree = Tree.seed()) async -> (BudStore, MemoryVault) {
+    private func loaded(_ tree: Tree = Tree.seedAsMade()) async -> (BudStore, MemoryVault) {
         let vault = MemoryVault(tree: tree)
         let store = BudStore(vault: vault, devices: DeviceStore(peers: MemoryPeers(now: { Date() }), calendar: calendar))
         await store.reload()
@@ -564,7 +564,7 @@ final class CalendarDragStoreTests: XCTestCase {
     }
 
     func testDraggingARoutineOffItsStampedDayGivesItAWhenAndUndoTakesItAway() async throws {
-        var tree = Tree.seed()
+        var tree = Tree.seedAsMade()
         let thread = try XCTUnwrap(tree.children(of: rootID).first)
         let key = Tree.stampKey("Weekly review", at: date(2026, 11, 16, 9))
         tree.plant("Weekly review", todo: true, under: thread.id, from: key)
@@ -637,7 +637,7 @@ final class CalendarDragStoreTests: XCTestCase {
     }
 
     func testDraggingARoutinesBarDrawnFromItsDueMovesOnlyTheDue() async throws {
-        var tree = Tree.seed()
+        var tree = Tree.seedAsMade()
         let thread = try XCTUnwrap(tree.children(of: rootID).first)
         let key = Tree.stampKey("Weekly review", at: date(2026, 11, 16, 9))
         tree.plant("Weekly review", todo: true, under: thread.id, from: key)
@@ -755,7 +755,7 @@ final class CalendarDragStoreTests: XCTestCase {
     func testTheMonthDrawsTheBudWhereADragWouldDropItAndWritesNothing() throws {
         let clock: @Sendable () -> Date = { Tree.stillNow }
         let devices = DeviceStore(peers: MemoryPeers(now: clock), now: clock)
-        let fixed = BudStore(fileURL: nil, devices: devices)
+        let fixed = BudStore.asMade(devices: devices)
         defer { fixed.calendarState = CalendarState() }
         let thread = try XCTUnwrap(fixed.tree.children(of: rootID).first)
         let issue = try XCTUnwrap(fixed.add("Send the first issue", todo: true, under: thread.id))

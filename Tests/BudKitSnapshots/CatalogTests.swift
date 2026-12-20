@@ -52,7 +52,8 @@ final class CatalogTests: XCTestCase {
             for shot in screen.shots {
                 let name = screen.name(shot)
                 do {
-                    let store = stillStore()
+                    // The sidebar's face shows the sample as it ships, laid out in its areas.
+                    let store = stillStore(asMade: screen.classic)
                     store.sidebar = SidebarVisibility(followsWindow: shot.window.followsWindow)
                     try screen.prepare(store)
                     let image = try render(store: store, in: shot.window, scheme: shot.scheme, classic: screen.classic)

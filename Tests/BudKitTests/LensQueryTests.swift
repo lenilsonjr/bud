@@ -5,7 +5,7 @@ final class LensQueryTests: XCTestCase {
     let day = Date(timeIntervalSince1970: 1_800_000_000)
 
     func testThePresetsAskWhatTheFilesLensesShow() {
-        var t = Tree.seed()
+        var t = Tree.seedAsMade()
         let thread = t.children(of: rootID)[0]
         let due = t.add("Due today", todo: true, under: thread.id)
         let planned = t.add("Planned note", todo: false, under: thread.id)

@@ -23,7 +23,7 @@ final class DragTests: XCTestCase {
     }
 
     private func tree() -> Tree {
-        var tree = Tree.seed(now: now)
+        var tree = Tree.seedAsMade(now: now)
         for bud in tree.buds { tree.setWhen(bud.id, nil) }
         return tree
     }

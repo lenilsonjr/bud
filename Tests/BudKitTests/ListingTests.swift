@@ -238,7 +238,7 @@ final class ListingTests: XCTestCase {
 @MainActor
 final class ListingStoreTests: XCTestCase {
     func testNewAndOpeningActOnTheStore() async {
-        let store = BudStore(fileURL: nil)
+        let store = BudStore.asMade()
         let area = try! XCTUnwrap(store.add("Newsletter", todo: false, under: rootID))
         store.show(.area(area.id))
         let todo = try! XCTUnwrap(store.add(ListingNew.todo.name, todo: true, under: area.id))

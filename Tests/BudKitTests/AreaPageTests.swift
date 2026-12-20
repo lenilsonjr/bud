@@ -56,7 +56,7 @@ final class AreaNameTests: XCTestCase {
     }
 
     func testASiblingByTheSameNameButForCaseIsTaken() throws {
-        let tree = Tree.seed()
+        let tree = Tree.seedAsMade()
         let routines = try XCTUnwrap(tree.children(of: rootID).first { $0.text == "Routines" })
         XCTAssertEqual(tree.sibling(of: routines.id, named: "gift IDEAS")?.text, "Gift ideas")
         XCTAssertNil(tree.sibling(of: routines.id, named: "routines"))
@@ -71,7 +71,7 @@ final class AreaNameTests: XCTestCase {
 @MainActor
 final class AreaPageTests: XCTestCase {
     private func loaded() async -> (BudStore, MemoryVault) {
-        let vault = MemoryVault(tree: Tree.seed())
+        let vault = MemoryVault(tree: Tree.seedAsMade())
         let store = BudStore(vault: vault)
         await store.reload()
         return (store, vault)

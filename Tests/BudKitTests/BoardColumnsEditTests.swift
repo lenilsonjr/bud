@@ -6,7 +6,7 @@ final class BoardColumnsEditTests: XCTestCase {
 
     /// The newsletter thread with three tags inside, and tags elsewhere in the vault.
     private func world() -> (Tree, UUID) {
-        var tree = Tree.seed(now: now)
+        var tree = Tree.seedAsMade(now: now)
         let newsletter = tree.children(of: rootID).first { $0.text == "Launch the newsletter" }!
         let kids = tree.children(of: newsletter.id)
         tree.addTag(kids[0].id, "researching")
@@ -178,7 +178,7 @@ final class BoardColumnsEditTests: XCTestCase {
 @MainActor
 final class BoardColumnsStoreTests: XCTestCase {
     func testPickingAddsAtTheEndAndTheMenuMovesOrRemovesWithoutTouchingATag() async throws {
-        var tree = Tree.seed()
+        var tree = Tree.seedAsMade()
         let newsletter = try XCTUnwrap(tree.children(of: rootID).first { $0.text == "Launch the newsletter" })
         let kids = tree.children(of: newsletter.id)
         tree.addTag(kids[0].id, "researching")

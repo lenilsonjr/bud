@@ -206,7 +206,7 @@ final class SnapshotTests: XCTestCase {
     /// file tree on the right and Inside hidden.
     func testRendersAPanelOnTheMoveItsMenuAndAnArrangedLayout() throws {
         let folder = try pictureFolder()
-        let store = BudStore(fileURL: nil)
+        let store = asMadeStore()
         let name = try XCTUnwrap(store.tree.walk(under: rootID).first { $0.text == "Pick a name" })
         let roadmap = try XCTUnwrap(store.tree.children(of: rootID).first { $0.text == "Q4 roadmap" })
         store.setBody(name.id, "## What matters\n\nShort, warm, and easy to say out loud.\n\n- Ask two readers\n- Check the domain is free")
@@ -237,7 +237,7 @@ final class SnapshotTests: XCTestCase {
     /// page. Then the chip taken off and a message sent, answered by the quiet line.
     func testRendersTheAgentPanel() throws {
         let folder = try pictureFolder()
-        let store = BudStore(fileURL: nil)
+        let store = asMadeStore()
         let name = try XCTUnwrap(store.tree.walk(under: rootID).first { $0.text == "Pick a name" })
         store.setBody(name.id, "## What matters\n\nShort, warm, and easy to say out loud. Nothing with **club** in it.\n\n- Ask two readers\n- Check the domain is free")
         store.openAsFile(name.id)
@@ -613,7 +613,7 @@ final class SnapshotTests: XCTestCase {
 
     func testRendersTheLinkPicker() throws {
         let folder = try pictureFolder()
-        let tree = Tree.seed()
+        let tree = Tree.seedAsMade()
         let here = try XCTUnwrap(tree.buds.first { $0.text == "Pick a name" })
         let picker = try XCTUnwrap(LinkPicker(typing: "Keep it under [[s"))
         let rows = picker.candidates(in: tree, excluding: here.id, limit: 3).map { LinkPickerList.Row.bud($0) } + [.plant("s")]
@@ -732,7 +732,7 @@ final class SnapshotTests: XCTestCase {
     /// minimum width is pictured too, so the fold there is seen rather than assumed.
     func testRendersTheViewSwitchFolded() throws {
         let folder = try pictureFolder()
-        let store = BudStore(fileURL: nil)
+        let store = asMadeStore()
         let newsletter = try XCTUnwrap(store.tree.children(of: rootID).first { $0.text == "Launch the newsletter" })
         store.center = newsletter.id
         store.surface = .board
@@ -779,7 +779,7 @@ final class SnapshotTests: XCTestCase {
     private func boardStore() async throws -> (BudStore, UUID) {
         let now = stillClock()
         let day: TimeInterval = 86_400
-        var tree = Tree.seed(now: now)
+        var tree = Tree.seedAsMade(now: now)
         let newsletter = try XCTUnwrap(tree.children(of: rootID).first { $0.text == "Launch the newsletter" })
         let kids = tree.children(of: newsletter.id)
         let name = kids[0], sender = kids[1], design = kids[2]
@@ -820,7 +820,7 @@ final class SnapshotTests: XCTestCase {
     func testRendersTheBoardWithThePickerOpen() async throws {
         let folder = try pictureFolder()
         let now = stillClock()
-        var tree = Tree.seed(now: now)
+        var tree = Tree.seedAsMade(now: now)
         let newsletter = try XCTUnwrap(tree.children(of: rootID).first { $0.text == "Launch the newsletter" })
         let kids = tree.children(of: newsletter.id)
         tree.addTag(kids[0].id, "researching")
@@ -903,7 +903,7 @@ final class SnapshotTests: XCTestCase {
     /// a picture has no tap.
     func testRendersThePhonePageWithPanels() throws {
         let folder = try pictureFolder()
-        let store = BudStore(fileURL: nil)
+        let store = asMadeStore()
         let name = try XCTUnwrap(store.tree.walk(under: rootID).first { $0.text == "Pick a name" })
         store.setBody(name.id, "Short, warm, and easy to say out loud. Nothing with **club** in it.\n\n- Ask two readers")
         store.addTag(name.id, "brand")
@@ -1150,8 +1150,7 @@ final class SnapshotTests: XCTestCase {
     /// a project open. One area and one project carry an emoji, which stands in for the glyph.
     func testRendersTheSidebar() throws {
         let folder = try pictureFolder()
-        let store = stillStore()
-        try Catalog.sidebarWorld(store)
+        let store = stillStore(asMade: false)
         let routines = try XCTUnwrap(SidebarItem.areas(in: store.tree).first { $0.name == "Routines" }).id
         let newsletter = try XCTUnwrap(store.tree.walk(under: rootID).first { $0.text == "Launch the newsletter" })
         store.setEmoji(routines, "🌱")

@@ -3,7 +3,7 @@ import XCTest
 
 final class PlantTargetTests: XCTestCase {
     func testAnAddOnTheCanvasPlantsWhereItWasAskedEverythingIncluded() {
-        let t = Tree.seed()
+        let t = Tree.seedAsMade()
         let thread = t.children(of: rootID)[0]
         XCTAssertEqual(PlantTarget.forCenter(rootID), .under(rootID), "Everything plants at the top level, not in the Inbox")
         XCTAssertEqual(PlantTarget.forCenter(thread.id), .under(thread.id))
@@ -17,7 +17,7 @@ final class PlantTargetTests: XCTestCase {
 @MainActor
 final class PlantStoreTests: XCTestCase {
     func testPlantingFromEverythingCapturesWithTheSourceAndFromAThreadAddsUnderIt() throws {
-        let store = BudStore(fileURL: nil)
+        let store = BudStore.asMade()
         let thread = try XCTUnwrap(store.tree.children(of: rootID).first)
         let before = store.tree.inbox().count
         let captured = try XCTUnwrap(store.plant("From the sofa", todo: true, at: .inbox, source: "tv"))
@@ -33,7 +33,7 @@ final class PlantStoreTests: XCTestCase {
     }
 
     func testPlantingOnEverythingShowsInTheOrbitAndLeavesTheInboxAlone() throws {
-        let store = BudStore(fileURL: nil)
+        let store = BudStore.asMade()
         let before = store.tree.inbox().count
         let top = try XCTUnwrap(store.plant("A new thread", todo: false, at: PlantTarget.forCenter(rootID)))
         XCTAssertEqual(top.parent, rootID)

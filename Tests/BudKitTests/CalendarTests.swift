@@ -27,7 +27,7 @@ final class CalendarTests: XCTestCase {
     /// The seed world with the name picked Tuesday 3 at 14:00 for an hour, and the sender
     /// address with no dates.
     private func world() -> Tree {
-        var tree = Tree.seed(now: now)
+        var tree = Tree.seedAsMade(now: now)
         let name = tree.walk(under: rootID).first { $0.text == "Pick a name" }!
         tree.setWhen(name.id, at(3, 14))
         tree.setDue(name.id, nil)

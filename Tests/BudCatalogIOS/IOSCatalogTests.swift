@@ -49,7 +49,7 @@ final class IOSCatalogTests: XCTestCase {
             for (screen, shot) in now {
                 let name = screen.name(shot)
                 do {
-                    let store = stillStore()
+                    let store = stillStore(asMade: screen.classic)
                     store.sidebar = SidebarVisibility(followsWindow: shot.window.followsWindow)
                     try screen.prepare(store)
                     // The views from before the sidebar, or the sidebar's face, as the Mac's are.
@@ -79,10 +79,9 @@ final class IOSCatalogTests: XCTestCase {
         for scheme in [ColorScheme.light, .dark] {
             let suffix = scheme == .dark ? "dark" : "light"
             for name in ["today", "inbox", "area", "sidebar"] {
-                let store = stillStore()
+                let store = stillStore(asMade: false)
                 store.sidebar = SidebarVisibility(followsWindow: true)
                 store.dayFace = true
-                try Catalog.sidebarWorld(store)
                 let area = try XCTUnwrap(SidebarItem.areas(in: store.tree).first { $0.name == "Routines" }).id
                 switch name {
                 case "area":

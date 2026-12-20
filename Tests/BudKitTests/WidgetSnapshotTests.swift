@@ -15,7 +15,7 @@ final class WidgetSnapshotTests: XCTestCase {
     /// left from yesterday, one for tomorrow, and the seed's two captures in the Inbox with a
     /// to-do typed there.
     private func sample() -> (tree: Tree, today: [Bud], inboxTodo: Bud, tomorrow: Bud) {
-        var tree = Tree.seed(now: now)
+        var tree = Tree.seedAsMade(now: now)
         let yesterday = calendar.date(byAdding: .day, value: -1, to: now)!
         let tomorrowDay = calendar.date(byAdding: .day, value: 1, to: now)!
         let name = tree.walk(under: rootID).first { $0.text == "Pick a name" }!

@@ -255,7 +255,7 @@ final class TodoCardTests: XCTestCase {
 @MainActor
 final class TodoCardStoreTests: XCTestCase {
     func testCheckingALinkedTodoChecksItsTarget() throws {
-        let store = BudStore(fileURL: nil)
+        let store = BudStore.asMade()
         let holder = try XCTUnwrap(store.tree.walk(under: rootID).first { $0.state == .open })
         let target = try XCTUnwrap(store.tree.walk(under: rootID).first {
             $0.state == .open && $0.id != holder.id && !store.tree.ancestors(of: $0.id).contains(holder.id)
@@ -270,7 +270,7 @@ final class TodoCardStoreTests: XCTestCase {
         XCTAssertEqual(store.tree.bud(holder.id)?.state, .open)
     }
     func testTheCardsPickersWriteTheTodosFile() async throws {
-        let vault = MemoryVault(tree: Tree.seed())
+        let vault = MemoryVault(tree: Tree.seedAsMade())
         let store = BudStore(vault: vault)
         await store.reload()
         let todo = try XCTUnwrap(store.tree.walk(under: rootID).first { $0.text == "Pick a name" })
@@ -315,7 +315,7 @@ final class TodoCardStoreTests: XCTestCase {
     }
 
     func testUntickingABodyTagTakesItOutOfTheText() async throws {
-        let vault = MemoryVault(tree: Tree.seed())
+        let vault = MemoryVault(tree: Tree.seedAsMade())
         let store = BudStore(vault: vault)
         await store.reload()
         let todo = try XCTUnwrap(store.tree.walk(under: rootID).first { $0.text == "Pick a name" })

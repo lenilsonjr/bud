@@ -65,7 +65,7 @@ final class ProjectsTests: XCTestCase {
     }
 
     func testTheSeedHasProjectsAcrossAreas() {
-        let tree = Tree.seed(now: now)
+        let tree = Tree.seedAsMade(now: now)
         let lines = tree.projects(on: now, calendar: utc)
         XCTAssertFalse(lines.isEmpty)
         XCTAssertTrue(lines.allSatisfy { $0.total > 0 && $0.project.state == .open })
@@ -84,7 +84,7 @@ final class ProjectsTests: XCTestCase {
 @MainActor
 final class ProjectsStoreTests: XCTestCase {
     func testAddingATodoInsideMakesTheOuterOneAppear() throws {
-        let store = BudStore(fileURL: nil)
+        let store = BudStore.asMade()
         let outer = try XCTUnwrap(store.tree.walk(under: rootID).first { $0.state == .open && store.tree.todosInside($0.id).isEmpty })
         XCTAssertFalse(store.tree.projects(on: store.now).contains { $0.project.id == outer.id })
         XCTAssertNotNil(store.add("One more step", todo: true, under: outer.id))

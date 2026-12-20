@@ -57,7 +57,7 @@ final class TrashPageTests: XCTestCase {
 @MainActor
 final class TrashPageStoreTests: XCTestCase {
     func testRestoreFromTheStorePutsTheBranchBackUnderItsParent() throws {
-        let store = BudStore(fileURL: nil)
+        let store = BudStore.asMade()
         let thread = try XCTUnwrap(store.tree.children(of: rootID).first { $0.text == "Launch the newsletter" })
         let child = try XCTUnwrap(store.tree.children(of: thread.id).first)
         let siblings = store.tree.children(of: thread.id).map(\.id)
@@ -69,7 +69,7 @@ final class TrashPageStoreTests: XCTestCase {
     }
 
     func testDeleteForeverAndEmptyTrashFromTheStore() throws {
-        let store = BudStore(fileURL: nil)
+        let store = BudStore.asMade()
         let threads = store.tree.children(of: rootID)
         store.trash(threads[0].id)
         store.trash(threads[1].id)

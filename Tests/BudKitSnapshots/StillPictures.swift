@@ -23,12 +23,29 @@ extension XCTestCase {
     /// The seed world on the fixed clock, which the store reads from its device store, with the
     /// still keys, keeping its choices on the still suite rather than the process's defaults.
     /// Its flags are its own on that suite, the day's hours the usual ones, so a picture that
-    /// chooses others leaves the next one and the host alone.
+    /// chooses others leaves the next one and the host alone. `asMade` keeps the world as it was
+    /// first made, every project at the top, which the classic face's pictures were taken on;
+    /// else it is laid out in its areas, as the sample ships and the sidebar reads it.
     @MainActor
-    func stillStore(devices: DeviceStore? = nil) -> BudStore {
+    func stillStore(devices: DeviceStore? = nil, asMade: Bool = true) -> BudStore {
         let flags = Flags(defaults: StillStore.defaults)
         flags.dayHours = .usual
-        return BudStore(fileURL: nil, devices: devices ?? stillDevices(), defaults: StillStore.defaults, keys: stillKeys, flags: flags)
+        let devices = devices ?? stillDevices()
+        let tree = asMade ? Tree.seedAsMade(now: devices.now()) : Tree.seed(now: devices.now())
+        let store = BudStore(
+            vault: MemoryVault(tree: tree, fileURL: nil), tree: tree, devices: devices, defaults: StillStore.defaults,
+            keys: stillKeys, flags: flags)
+        // The suite is the process's: an area one picture folded stays out of the next.
+        store.foldedAreas = []
+        return store
+    }
+
+    /// `BudStore(fileURL: nil)` over the sample world as it was first made, every project at the
+    /// top, which these pictures were taken on.
+    @MainActor
+    func asMadeStore() -> BudStore {
+        let tree = Tree.seedAsMade(now: DeviceStore.shared.now())
+        return BudStore(vault: MemoryVault(tree: tree, fileURL: nil), tree: tree)
     }
 
     /// Choices of a picture's own on the flags' suite, drawn always light or always dark as the

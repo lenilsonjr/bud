@@ -3,7 +3,7 @@ import XCTest
 
 final class SwapTests: XCTestCase {
     func testSiblingsTradePlacesAndNothingElseDoes() {
-        var t = Tree.seed()
+        var t = Tree.seedAsMade()
         let threads = t.children(of: rootID).map(\.id)
         XCTAssertTrue(t.swap(threads[0], threads[2]))
         var expected = threads
@@ -29,7 +29,7 @@ final class SwapTests: XCTestCase {
     }
 
     func testASiblingIsTheOneBeforeOrAfterAndNilAtTheEnds() {
-        let t = Tree.seed()
+        let t = Tree.seedAsMade()
         let threads = t.children(of: rootID).map(\.id)
         XCTAssertNil(t.sibling(of: threads[0], offset: -1))
         XCTAssertEqual(t.sibling(of: threads[0], offset: 1), threads[1])
@@ -39,7 +39,7 @@ final class SwapTests: XCTestCase {
     }
 
     func testReorderIgnoresBudsThatAreNotChildrenOfTheParent() {
-        var t = Tree.seed()
+        var t = Tree.seedAsMade()
         let threads = t.children(of: rootID).map(\.id)
         let inside = t.children(of: threads[0])[0].id
         t.reorder([threads[1], inside, threads[0]], under: rootID)
@@ -48,7 +48,7 @@ final class SwapTests: XCTestCase {
     }
 
     func testReorderSetsTheOrderAndKeepsTheRestAfter() {
-        var t = Tree.seed()
+        var t = Tree.seedAsMade()
         let threads = t.children(of: rootID).map(\.id)
         t.reorder([threads[2], threads[0]], under: rootID)
         XCTAssertEqual(t.children(of: rootID).map(\.id), [threads[2], threads[0]] + threads.filter { $0 != threads[2] && $0 != threads[0] })
@@ -57,7 +57,7 @@ final class SwapTests: XCTestCase {
     func testTheMemoryVaultKeepsANewOrderAcrossAReload() async throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("swap-\(UUID().uuidString).json")
         defer { try? FileManager.default.removeItem(at: file) }
-        let vault = MemoryVault(tree: Tree.seed(), fileURL: file)
+        let vault = MemoryVault(tree: Tree.seedAsMade(), fileURL: file)
         let threads = await vault.tree.children(of: rootID).map(\.id.uuidString)
         let wanted = Array(threads.reversed())
         try await vault.reorder(wanted, under: nil)

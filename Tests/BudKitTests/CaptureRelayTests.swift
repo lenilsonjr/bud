@@ -61,7 +61,7 @@ final class CaptureRelayTests: XCTestCase {
 @MainActor
 final class PanelCaptureStoreTests: XCTestCase {
     func testACapturedToDoLandsInTheInboxWithItsSourceAndBody() throws {
-        let store = BudStore(fileURL: nil)
+        let store = BudStore.asMade()
         XCTAssertNil(store.capture(CaptureRelay.Line(text: "Call the printer", landing: .journal, from: "Safari")), "a note is a journal line")
         let todo = try XCTUnwrap(store.capture(CaptureRelay.Line(text: "Order paper", from: "Safari")))
         XCTAssertEqual(todo.parent, inboxID)

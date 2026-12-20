@@ -2,7 +2,7 @@ import XCTest
 @testable import BudKit
 
 final class TVFilesTextTests: XCTestCase {
-    private var tree: Tree { Tree.seed() }
+    private var tree: Tree { Tree.seedAsMade() }
 
     func testThePagesCarryTheSidebarsCounts() {
         let tree = tree

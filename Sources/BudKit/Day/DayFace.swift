@@ -79,24 +79,13 @@ struct DayFace: View {
             InboxDayPage(store: store)
         case .calendar:
             CalendarView(store: store)
-        case .project(let project):
-            // A project's row: its page, or a folder or a document inside it.
-            if let id = page, id != project {
-                switch store.pageKind(id) {
-                case .area, .folder:
-                    AreaPage(id: id, store: store)
-                        .id(id)
-                case .project, .document, nil:
-                    DocumentView(id: id, store: store)
-                        .id(id)
-                }
-            } else {
+        case .area, .project:
+            // The center's page: an area or a folder inside it lists what it holds; a document
+            // or a project inside it is its page. A project's row with nothing else open shows
+            // the project's page.
+            if case .project(let project) = item, page == nil || page == project {
                 projectPage(project, store: store)
-            }
-        case .area:
-            // The center's page: the area or a folder inside it lists what it holds; a document
-            // or a project inside it is its page.
-            if let id = page {
+            } else if let id = page {
                 switch store.pageKind(id) {
                 case .area, .folder:
                     AreaPage(id: id, store: store)
@@ -142,10 +131,9 @@ struct DaySidebar: View {
     private var folds: Bool { !BudStore.isPhone }
 
     var body: some View {
-        // Read once a draw: the rows, and the rows each one drags among.
-        let tree = store.tree, made = store.madeRows
-        let items = SidebarItem.items(in: tree, made: made, folded: folds ? store.foldedAreas : [])
-        let sections = Self.sections(in: tree, made: made)
+        // Read once a draw: the sections, and from them the rows and the rows each drags among.
+        let sections = store.sidebarSections
+        let items = sections.items(folded: folds ? store.foldedAreas : [])
         VStack(alignment: .leading, spacing: 0) {
             header
             MaybeScroll {
@@ -176,21 +164,6 @@ struct DaySidebar: View {
         .background(Theme.hub.ignoresSafeArea())
     }
 
-    /// The rows each row drags among, by the parent they share: the areas under the root's
-    /// area key, the loose projects under the root, each area's projects under the area.
-    private static func sections(in tree: Tree, made: Set<UUID>) -> Sections {
-        let areas = SidebarItem.areas(in: tree, made: made).map(\.id)
-        var projects = [rootID: SidebarItem.looseProjects(in: tree, made: made).map(\.id)]
-        for area in areas { projects[area] = SidebarItem.projects(of: area, in: tree, made: made).map(\.id) }
-        return Sections(areas: areas, projects: projects)
-    }
-
-    struct Sections {
-        let areas: [UUID]
-        /// The projects shown under each parent, the root for the loose ones.
-        let projects: [UUID: [UUID]]
-    }
-
     /// Whether a gap sets `item` apart from the row above it: an area, from the projects of the
     /// one before or the loose ones. Calendar keeps its own gap below it.
     private static func startsGroup(_ item: SidebarItem, after previous: SidebarItem?) -> Bool {
@@ -198,7 +171,7 @@ struct DaySidebar: View {
         return previous != .calendar
     }
 
-    @ViewBuilder private func rowView(_ item: SidebarItem, sections: Sections) -> some View {
+    @ViewBuilder private func rowView(_ item: SidebarItem, sections: SidebarSections) -> some View {
         switch item {
         case .today:
             row("Today", glyph: "sun.max", item: item)
@@ -212,12 +185,12 @@ struct DaySidebar: View {
             row("Calendar", glyph: "calendar", item: item).padding(.bottom, 12)
         case .project(let id):
             if let bud = store.tree.bud(id) {
-                ProjectSidebarRow(project: AreaRow(bud), section: sections.projects[bud.parent] ?? [], store: store)
+                ProjectSidebarRow(project: AreaRow(bud), section: sections.projects(under: bud.parent), store: store)
             }
         case .area(let id):
             if let bud = store.tree.bud(id) {
                 AreaSidebarRow(
-                    area: AreaRow(bud), areas: sections.areas, folds: folds && !(sections.projects[id] ?? []).isEmpty,
+                    area: AreaRow(bud), areas: sections.areas.map { $0.area.id }, folds: folds && !sections.projects(under: id).isEmpty,
                     store: store)
             }
         case .archive:

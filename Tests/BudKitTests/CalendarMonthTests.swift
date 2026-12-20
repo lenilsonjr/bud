@@ -24,7 +24,7 @@ final class CalendarMonthTests: XCTestCase {
     /// weeks: one under the newsletter, Friday 6 to Monday 23; one under the roadmap, Wednesday
     /// 4 to Saturday 14.
     static func world(now: Date = Tree.stillNow) -> Tree {
-        var tree = Tree.seed(now: now)
+        var tree = Tree.seedAsMade(now: now)
         let day: TimeInterval = 86_400
         let newsletter = tree.children(of: rootID).first { $0.text == "Launch the newsletter" }!
         let issue = tree.add("Send the first issue", todo: true, under: newsletter.id)

@@ -26,9 +26,8 @@ final class SortSnapshotTests: XCTestCase {
 
     func testRendersTheDropLineBetweenTwoAreas() throws {
         let folder = try pictureFolder()
-        let store = stillStore()
+        let store = stillStore(asMade: false)
         store.dayFace = true
-        try Catalog.sidebarWorld(store)
         let areas = SidebarItem.areas(in: store.tree).map(\.id)
         XCTAssertGreaterThanOrEqual(areas.count, 2)
         for scheme in [ColorScheme.light, .dark] {

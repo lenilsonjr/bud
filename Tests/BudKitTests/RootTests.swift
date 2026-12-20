@@ -95,7 +95,7 @@ final class RootTests: XCTestCase {
     }
 
     func testPlantingInTheTreeCarriesTheKeyAndIsFoundAgain() {
-        var tree = Tree.seed()
+        var tree = Tree.seedAsMade()
         let bud = tree.plant("Lease renewal draft", todo: true, under: inboxID, from: "mail:M-102")
         XCTAssertEqual(tree.bud(bud.id)?.from, "mail:M-102")
         XCTAssertEqual(tree.bud(bud.id)?.parent, inboxID)

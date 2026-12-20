@@ -230,7 +230,7 @@ final class PagePanelsTests: XCTestCase {
     }
 
     func testARowsMetaIsWhatItHoldsThenItsDay() throws {
-        var t = Tree.seed()
+        var t = Tree.seedAsMade()
         let newsletter = try XCTUnwrap(t.children(of: rootID).first { $0.text == "Launch the newsletter" })
         let kids = t.children(of: newsletter.id).count
         XCTAssertEqual(PanelRowText.meta(for: newsletter, in: t), "\(kids) inside")
@@ -254,7 +254,7 @@ final class PagePanelsTests: XCTestCase {
 @MainActor
 final class PagePanelsStoreTests: XCTestCase {
     private func loaded() async -> (BudStore, MemoryVault) {
-        let vault = MemoryVault(tree: Tree.seed())
+        let vault = MemoryVault(tree: Tree.seedAsMade())
         let store = BudStore(vault: vault)
         await store.reload()
         return (store, vault)
