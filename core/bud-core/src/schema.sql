@@ -25,12 +25,18 @@ CREATE TABLE IF NOT EXISTS buds (
     closed    TEXT,
     -- `closed-from:`: the path of the area it left for the Archive.
     closed_from TEXT,
-    -- `order:`: where the bud stands among its siblings.
+    -- The arrangement, from the tree document (sync module), not from the file: where the bud
+    -- stands among its siblings, numbered from 1 per level, none for one that sorts by name.
     sort_order INTEGER,
-    -- `sort:`: how a folder sorts what it holds.
+    -- How a folder sorts what it holds.
     sort      TEXT,
-    -- `folder: true`: the file is a folder's own, made by the app.
-    folder    INTEGER
+    -- The bud is a folder though it has a file of its own.
+    folder    INTEGER,
+    -- The arrangement keys an earlier build wrote into the file (`order:`, `sort:`,
+    -- `folder: true`), until a scan has read them into the tree document once.
+    file_order  INTEGER,
+    file_sort   TEXT,
+    file_folder INTEGER
 );
 CREATE INDEX IF NOT EXISTS buds_parent ON buds(parent);
 CREATE INDEX IF NOT EXISTS buds_planted_from ON buds(planted_from);
@@ -135,7 +141,8 @@ CREATE TABLE IF NOT EXISTS docs (
     -- with another time holds an edit the next sync takes.
     known_mtime INTEGER
 );
--- The tree document of all buds: names, parents and trashing, keyed by bud identity.
+-- The tree document of all buds: names, parents, trashing and the arrangement (the order of
+-- siblings, a folder's kind and sort), keyed by bud identity.
 CREATE TABLE IF NOT EXISTS tree_doc (
     id    INTEGER PRIMARY KEY CHECK (id = 1),
     bytes BLOB NOT NULL

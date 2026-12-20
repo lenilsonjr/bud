@@ -983,40 +983,123 @@ fn a_synced_folder_that_becomes_a_repository_deletes_nothing_anywhere() {
         .is_some());
 }
 
-#[test]
-fn the_order_of_siblings_reaches_the_other_replica() {
-    let (mut a, mut b) = pair();
-    let path = "Gift ideas.md";
-    a.vault.reorder(&[path.to_string()], None).unwrap();
-    a.rescan_and_sync();
-    send_doc(&a, &mut b, path);
-    assert_eq!(b.vault.bud(path).unwrap().unwrap().order, Some(1));
-    assert!(b.read(path).contains("order: 1\n"));
-    assert_eq!(b.read(path), a.read(path));
+fn order(replica: &Replica, path: &str) -> Option<i64> {
+    replica.vault.bud(path).unwrap().unwrap().order
+}
 
-    a.vault.clear_order(None, None).unwrap();
-    a.rescan_and_sync();
-    send_doc(&a, &mut b, path);
-    assert_eq!(b.vault.bud(path).unwrap().unwrap().order, None);
-    assert!(!b.read(path).contains("order"));
+/// The number of each bud of the level under `parent` on `replica`.
+fn numbers(replica: &Replica, parent: &str) -> BTreeMap<String, Option<i64>> {
+    replica
+        .vault
+        .children(parent)
+        .unwrap()
+        .into_iter()
+        .map(|bud| (bud.path, bud.order))
+        .collect()
 }
 
 #[test]
-fn a_folders_sort_reaches_the_other_replica() {
+fn the_order_of_siblings_reaches_the_other_replica_and_no_file_changes() {
     let (mut a, mut b) = pair();
-    let path = "Gift ideas.md";
+    let (before_a, before_b) = (fingerprint(a.dir.path()), fingerprint(b.dir.path()));
+    let areas = ["Gift ideas.md", "Launch the newsletter.md"].map(String::from);
+    a.vault.reorder(&areas, None).unwrap();
+    exchange(&mut a, &mut b);
+    assert_eq!(order(&b, "Gift ideas.md"), Some(1));
+    assert_eq!(order(&b, "Launch the newsletter.md"), Some(2));
+
+    a.vault.clear_order(None, None).unwrap();
+    exchange(&mut a, &mut b);
+    assert_eq!(order(&b, "Gift ideas.md"), None);
+    assert_eq!(order(&b, "Launch the newsletter.md"), None);
+    assert_eq!(fingerprint(a.dir.path()), before_a);
+    assert_eq!(fingerprint(b.dir.path()), before_b);
+}
+
+#[test]
+fn a_folders_sort_reaches_the_other_replica_and_no_file_changes() {
+    let (mut a, mut b) = pair();
+    let (before_a, before_b) = (fingerprint(a.dir.path()), fingerprint(b.dir.path()));
+    let path = "Launch the newsletter.md";
     a.vault.set_sort(path, Some("oldest")).unwrap();
-    a.rescan_and_sync();
-    send_doc(&a, &mut b, path);
+    exchange(&mut a, &mut b);
     assert_eq!(
         b.vault.bud(path).unwrap().unwrap().sort.as_deref(),
         Some("oldest")
     );
-    assert_eq!(b.read(path), a.read(path));
 
     a.vault.set_sort(path, None).unwrap();
-    a.rescan_and_sync();
-    send_doc(&a, &mut b, path);
+    exchange(&mut a, &mut b);
     assert_eq!(b.vault.bud(path).unwrap().unwrap().sort, None);
-    assert!(!b.read(path).contains("sort:"));
+    assert_eq!(fingerprint(a.dir.path()), before_a);
+    assert_eq!(fingerprint(b.dir.path()), before_b);
+}
+
+#[test]
+fn two_replicas_that_each_move_a_different_bud_on_one_level_converge() {
+    let (mut a, mut b) = pair();
+    let parent = "Launch the newsletter.md";
+    let design = "Launch the newsletter/Design notes.md".to_string();
+    let name = "Launch the newsletter/Pick a name.md".to_string();
+    let sender = "Launch the newsletter/Set up the sender.md".to_string();
+    a.vault
+        .reorder(
+            &[design.clone(), name.clone(), sender.clone()],
+            Some(parent),
+        )
+        .unwrap();
+    exchange(&mut a, &mut b);
+    assert_eq!(numbers(&a, parent), numbers(&b, parent));
+
+    // Apart: one moves the last to the front, the other the first to the end.
+    a.vault
+        .reorder(
+            &[sender.clone(), design.clone(), name.clone()],
+            Some(parent),
+        )
+        .unwrap();
+    b.vault
+        .reorder(
+            &[name.clone(), sender.clone(), design.clone()],
+            Some(parent),
+        )
+        .unwrap();
+    exchange(&mut a, &mut b);
+    let merged = numbers(&a, parent);
+    assert_eq!(merged, numbers(&b, parent));
+    let mut taken: Vec<Option<i64>> = merged.values().copied().collect();
+    taken.sort();
+    assert_eq!(taken, [Some(1), Some(2), Some(3)], "no bud lost its place");
+}
+
+#[test]
+fn a_move_racing_a_trash_converges_with_the_bud_in_the_trash() {
+    let (mut a, mut b) = pair();
+    let parent = "Launch the newsletter.md";
+    let design = "Launch the newsletter/Design notes.md".to_string();
+    let name = "Launch the newsletter/Pick a name.md".to_string();
+    let sender = "Launch the newsletter/Set up the sender.md".to_string();
+    a.vault
+        .reorder(
+            &[design.clone(), name.clone(), sender.clone()],
+            Some(parent),
+        )
+        .unwrap();
+    exchange(&mut a, &mut b);
+
+    a.vault
+        .reorder(
+            &[sender.clone(), design.clone(), name.clone()],
+            Some(parent),
+        )
+        .unwrap();
+    b.vault.trash(&sender).unwrap();
+    b.rescan_and_sync();
+    exchange(&mut a, &mut b);
+    assert!(!a.exists(&sender));
+    assert!(!b.exists(&sender));
+    let merged = numbers(&a, parent);
+    assert_eq!(merged, numbers(&b, parent));
+    assert_eq!(merged.get(&design), Some(&Some(1)));
+    assert_eq!(merged.get(&name), Some(&Some(2)));
 }
