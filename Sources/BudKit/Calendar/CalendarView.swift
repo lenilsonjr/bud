@@ -197,7 +197,8 @@ struct CalendarView: View {
                     }
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            // No narrower bound than zero, so segments wider than the row never widen it.
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             .clipped()
             Button { store.calendarState.layout = layout.to } label: {
                 Image(systemName: layout.symbol)
