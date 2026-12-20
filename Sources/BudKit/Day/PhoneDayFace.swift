@@ -88,31 +88,37 @@ struct PhoneDayFace: View {
         switch last {
         case .row(let item): store.show(item)
         case .bud(let id): store.openAsFile(id)
-        case .elsewhere: break
+        // Only a project pushed over it can have left: close it, or the path brings it back.
+        case .elsewhere: store.closeProject()
         }
     }
 
-    /// The top page as the Mac draws it; a page under it, seen while going back, by its route.
+    /// Each route's page by its own case, on top or under a push, so it keeps one view while
+    /// a page is pushed over it or popped off it: a row's own page, a bud's, the project open
+    /// over them, or the page with no row.
     @ViewBuilder private func destination(_ route: Route) -> some View {
-        if route == Self.path(store).last {
-            DayFace(store: store).page
-        } else {
-            switch route {
-            case .row(.area(let id)):
-                AreaPage(id: id, store: store).id(id)
-            case .bud(let id):
+        switch route {
+        case .row(let item):
+            // An area's row is the area's own page; the folders and pages inside it are pushed.
+            DayFace.rowPage(for: item, page: Self.ownPage(item), store: store)
+        case .bud(let id):
+            if id == store.project, store.tree.bud(id) != nil {
+                DayFace.projectPage(id, store: store)
+            } else {
                 switch store.pageKind(id) {
                 case .area, .folder: AreaPage(id: id, store: store).id(id)
                 case .project, .document, nil: DocumentView(id: id, store: store).id(id)
                 }
-            case .row(.today): DayPage(store: store)
-            case .row(.inbox): InboxDayPage(store: store)
-            case .row(.calendar): CalendarView(store: store)
-            case .row(.projects): ProjectsPage(store: store)
-            default:
-                DayFace(store: store).page
             }
+        case .elsewhere:
+            FilesPage(store: store)
         }
+    }
+
+    /// The bud a row's own page is: an area's, none for the others.
+    private static func ownPage(_ item: SidebarItem) -> UUID? {
+        if case .area(let id) = item { return id }
+        return nil
     }
 
     /// The bar's title: the row's name, the folder's or the document's, or the page's with no row.
