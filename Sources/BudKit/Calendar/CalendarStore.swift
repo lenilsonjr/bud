@@ -205,7 +205,18 @@ extension BudStore {
     /// Moves the calendar back or forward by its range: a day, a week, a month, a quarter or a
     /// year at a time, or a custom range's own months.
     public func shiftCalendar(by steps: Int) {
-        calendarDate = calendarState.range.shift(calendarFocus, by: steps, custom: customRange, calendar: calendar)
+        shiftCalendar(by: steps, stepping: calendarState.range)
+    }
+
+    /// Moves the calendar back or forward by `range` rather than its own: the phone's week
+    /// steps its chosen day.
+    public func shiftCalendar(by steps: Int, stepping range: CalendarRange) {
+        calendarDate = range.shift(calendarFocus, by: steps, custom: customRange, calendar: calendar)
+    }
+
+    /// Looks at `day` in the range on show: a day tapped in the phone's week strip.
+    public func chooseCalendarDay(_ day: Date) {
+        calendarDate = calendar.isDate(day, inSameDayAs: now) ? nil : day
     }
 
     /// Moves the range a rung in or out around the same day: year, quarter, month, week, day.

@@ -131,4 +131,57 @@ struct WeekView: View {
         }
     }
 }
+
+/// The week on a phone: the seven days across the width, as the week's heads draw them, today's
+/// number in the leaf circle and the chosen day's on the leaf's fill; under the strip the chosen
+/// day, its all-day row and its hours, as the day draws them. A tap on a day chooses it.
+struct PhoneWeekView: View {
+    /// The week on show, for its seven days.
+    let week: CalendarDays
+    /// The chosen day with its buds placed.
+    let day: CalendarDays
+    @ObservedObject var store: BudStore
+
+    static let stripHeight: CGFloat = 56
+
+    var body: some View {
+        VStack(spacing: 0) {
+            strip
+            DayView(plan: day, store: store)
+        }
+        .background(Theme.surface)
+        .accessibilityIdentifier("calendar-week")
+    }
+
+    private var chosen: Date? { day.days.first?.date }
+
+    private var strip: some View {
+        HStack(spacing: 0) {
+            ForEach(week.days, id: \.date) { item in
+                let isChosen = item.date == chosen
+                Button { store.chooseCalendarDay(item.date) } label: {
+                    VStack(spacing: 2) {
+                        Text(item.weekday)
+                            .textStyle(TextStyle(typeface: .text, size: 10, weight: 700, tracking: 1.2))
+                            .foregroundStyle(item.isToday ? Theme.leaf : Theme.text3)
+                        Text("\(item.number)")
+                            .textStyle(TextStyle(typeface: .text, size: 14, weight: 600))
+                            .foregroundStyle(item.isToday ? Theme.onLeaf : Theme.text)
+                            .frame(width: 28, height: 28)
+                            .background(item.isToday ? Theme.leaf : isChosen ? Theme.leafFill : .clear, in: Circle())
+                            .overlay { if isChosen && !item.isToday { Circle().stroke(Theme.leafLine, lineWidth: 1) } }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(item.isToday ? "Today, \(item.weekday) \(item.number)" : "\(item.weekday) \(item.number)")
+                .accessibilityAddTraits(isChosen ? .isSelected : [])
+            }
+        }
+        .frame(height: Self.stripHeight)
+        .overlay(alignment: .bottom) { Theme.line.frame(height: 1) }
+    }
+}
 #endif
