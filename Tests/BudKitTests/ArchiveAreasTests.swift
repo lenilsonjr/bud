@@ -222,6 +222,7 @@ final class ArchiveStoreVaultTests: XCTestCase {
         XCTAssertEqual(store.center, routines.id)
         XCTAssertNil(store.litRow, "No sidebar row lit")
         XCTAssertFalse(store.fileInArchive(routines.id), "Archived already")
+        XCTAssertNil(store.modal, "Nothing asks")
     }
 
     func testAFinishedChapterKeepsItsRule() async throws {

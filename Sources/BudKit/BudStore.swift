@@ -3620,7 +3620,9 @@ extension BudStore {
     /// An area moves into the Archive place at once, with everything inside it as it is.
     @discardableResult
     public func fileInArchive(_ id: UUID) -> Bool {
-        guard let bud = tree.bud(id) else { return false }
+        // Only what a drop on the Archive row takes: nothing already in the Archive.
+        guard let bud = tree.bud(id), BudDrag.action(for: id, on: .archive, in: tree, today: today, calendar: calendar) == .archive
+        else { return false }
         if BudDrag.isArea(bud) { return archiveArea(id) }
         if tree.openCount(under: id) > 0 {
             modal = .archiveBranch(id: id)
