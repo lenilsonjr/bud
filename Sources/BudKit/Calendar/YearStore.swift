@@ -16,6 +16,11 @@ extension BudStore {
         calendarState.range.title(for: calendarFocus, custom: customRange, calendar: calendar)
     }
 
+    /// The title on a phone's head, the day's written short.
+    public var calendarPhoneTitle: String {
+        CalendarPhone.title(for: calendarState.range, date: calendarFocus, custom: customRange, calendar: calendar)
+    }
+
     /// The year on show, or the custom range's months, as small months with their buds. Built
     /// from one walk of the tree; a view reads it once a render.
     public var yearGrid: YearGrid {

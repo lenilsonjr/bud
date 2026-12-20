@@ -27,6 +27,13 @@ public enum CalendarPhone {
         return row
     }
 
+    /// The title on a phone's head: the day's with its weekday and month short, "Tue, 3 Nov
+    /// 2026", which fits beside the controls; every other range's as the Mac reads it.
+    public static func title(for range: CalendarRange, date: Date, custom: CustomRange? = nil, calendar: Calendar = .current) -> String {
+        guard range == .day else { return range.title(for: date, custom: custom, calendar: calendar) }
+        return DayText.formatter(format: "EEE, d MMM yyyy", calendar: calendar).string(from: date)
+    }
+
     /// The range a swipe across the grid steps by: on a phone the week shows one day's hours
     /// under its strip, so a swipe steps that day; every other range steps by itself.
     public static func swipeStep(for range: CalendarRange, compact: Bool) -> CalendarRange {

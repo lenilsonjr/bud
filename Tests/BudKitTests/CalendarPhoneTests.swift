@@ -27,6 +27,18 @@ final class CalendarPhoneTests: XCTestCase {
         XCTAssertEqual(fromTimeline.label, "Switch to the calendar")
     }
 
+    func testThePhonesDayTitleIsWrittenShortAndTheOthersAsTheMacs() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        calendar.locale = Locale(identifier: "en_GB")
+        calendar.firstWeekday = 2
+        let date = calendar.date(from: DateComponents(year: 2026, month: 11, day: 3))!
+        XCTAssertEqual(CalendarPhone.title(for: .day, date: date, calendar: calendar), "Tue, 3 Nov 2026")
+        for range in CalendarRange.allCases where range != .day {
+            XCTAssertEqual(CalendarPhone.title(for: range, date: date, calendar: calendar), range.title(for: date, calendar: calendar))
+        }
+    }
+
     // MARK: The swipe
 
     func testASwipeOnThePhonesWeekStepsADay() {
