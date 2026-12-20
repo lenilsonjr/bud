@@ -64,7 +64,7 @@ struct ArchivePage: View {
         .padding(.horizontal, 12)
         .rowHairline()
         .contentShape(Rectangle())
-        .onTapGesture { store.openPage(area.id) }
+        .onTapGesture { _ = store.openPage(area.id) }
         .contextMenu { ArchivedAreaMenuItems(id: area.id, store: store) }
     }
 
