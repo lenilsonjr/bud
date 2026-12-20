@@ -170,6 +170,11 @@ struct AreaPage: View {
 
     // MARK: header
 
+    /// Opens a crumb: the Archive's page for the Archive place, else the folder's.
+    private func openCrumb(_ crumb: UUID) {
+        if crumb == archiveID { store.openArchive() } else { store.openAsFile(crumb) }
+    }
+
     private func header(sort: FolderSort) -> some View {
         let bud = store.tree.bud(id)
         let row = bud.map(AreaRow.init)
@@ -178,15 +183,21 @@ struct AreaPage: View {
             if !crumbs.isEmpty {
                 HStack(spacing: 6) {
                     ForEach(Array(crumbs), id: \.self) { crumb in
-                        // An archived area's page leads back to the Archive.
-                        Button(crumb == archiveID ? store.tree.title(of: crumb) : store.tree.bud(crumb).map { AreaRow($0).name } ?? "") {
-                            if crumb == archiveID { store.openArchive() } else { store.openAsFile(crumb) }
+                        if crumb == archiveID {
+                            // An archived area's page leads back to the Archive, a place with no
+                            // menu that takes no drop.
+                            Button(store.tree.title(of: crumb)) { openCrumb(crumb) }
+                                .buttonStyle(.plain)
+                                .textRole(.label)
+                                .foregroundStyle(Theme.text2)
+                        } else {
+                            Button(store.tree.bud(crumb).map { AreaRow($0).name } ?? "") { openCrumb(crumb) }
+                                .buttonStyle(.plain)
+                                .textRole(.label)
+                                .foregroundStyle(Theme.text2)
+                                .budMenu(crumb, store: store, template: false)
+                                .budDropTarget(accepts: { store.takes($0, into: crumb) }) { store.land($0, on: .into(crumb)) }
                         }
-                            .buttonStyle(.plain)
-                            .textRole(.label)
-                            .foregroundStyle(Theme.text2)
-                            .budMenu(crumb, store: store, template: false)
-                            .budDropTarget(accepts: { store.takes($0, into: crumb) }) { store.land($0, on: .into(crumb)) }
                         Image(systemName: "chevron.right").imageScale(.small).foregroundStyle(Theme.text3)
                     }
                 }
@@ -736,7 +747,7 @@ struct AreaPage: View {
             open(row)
         case .up:
             guard let parent = AreaListing.crumbs(id, in: store.tree).dropLast().last else { return false }
-            store.openAsFile(parent)
+            openCrumb(parent)
         case .trash:
             guard let row, case .bud(let bud) = row.target else { return false }
             selected = DayKeys.after(removing: row.id, in: rows.map(\.id))
