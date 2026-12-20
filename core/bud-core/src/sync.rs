@@ -702,12 +702,14 @@ impl Tree {
     }
 
     /// The level a node is numbered in: its parent, and at the top its place, the finished
-    /// chapters of the Archive counting with the areas. None for the journal and the trash.
+    /// chapters counting with the areas and the archived areas apart from them. None for the
+    /// journal and the trash.
     fn level(&self, node: TreeID) -> Option<Level> {
         match self.tree.parent(node)? {
             TreeParentId::Node(parent) => Some(Level::Under(parent)),
             TreeParentId::Root => match self.place(node).unwrap_or(Place::Everything) {
-                Place::Everything | Place::Archive => Some(Level::Top),
+                Place::Everything => Some(Level::Top),
+                Place::Archive => Some(Level::Archive),
                 Place::Inbox => Some(Level::Inbox),
                 Place::Warehouse => Some(Level::Warehouse),
                 Place::Trash | Place::Journal => None,
@@ -849,6 +851,7 @@ enum Level {
     Under(TreeID),
     Top,
     Inbox,
+    Archive,
     Warehouse,
 }
 
